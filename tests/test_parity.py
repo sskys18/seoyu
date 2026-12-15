@@ -142,6 +142,35 @@ def rewrite_json(path, value):
     write_private(path, json.dumps(value).encode("utf-8"))
 
 
+@pytest.mark.parametrize(
+    "change",
+    [
+        {},
+        {"reviewBy": "2026-12-10T00:00:00Z"},
+        {"phaseBAt": "2026-12-14T00:00:00Z"},
+        {"reviewedAt": None},
+        {"startsAt": "2026-11-30T00:00:00Z"},
+    ],
+)
+def test_bounded_path_exception(tmp_path, change):
+    row = inventory_row("oci:digest", exception_expiry="2026-12-31T00:00:00Z")
+    private, evidence, *_ = prepare(tmp_path, [row])
+    path = evidence / "G0-baseline.json"
+    baseline = json.loads(path.read_text())
+    baseline["pathException"] = {
+        "owner": "operator",
+        "startsAt": "2026-12-01T00:00:00Z",
+        "reviewBy": "2026-12-08T00:00:00Z",
+        "reviewedAt": "2026-12-07T00:00:00Z",
+    } | change
+    rewrite_json(path, baseline)
+    if change:
+        with pytest.raises(ParityError):
+            validate_parity(private, evidence)
+    else:
+        assert validate_parity(private, evidence).rows == 1
+
+
 def test_validates_exact_inventory_coverage_and_reports_only_counts(tmp_path):
     private_root, evidence_root, _manifest, _rows = prepare(tmp_path)
 

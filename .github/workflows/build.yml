@@ -25,6 +25,20 @@ jobs:
       - run: bun install --frozen-lockfile --ignore-scripts
       - run: bunx --no-install biome ci packages/
       - run: bun run typecheck
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24.22.1
+      - uses: astral-sh/setup-uv@e92bafb6253dcd438e0484186d7669ea7a8ca1cc
+        with:
+          version: 0.13.13
+          enable-cache: false
+      - name: Verify offline integrations
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends age
+          age --version
+          command -v age-keygen
+          ops/test.sh
       - run: bun test --isolate packages/
       - run: SEOYU_BENCH=1 bun test packages/gateway/bench
       - run: docker compose --profile '*' config --quiet

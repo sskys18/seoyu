@@ -47,6 +47,7 @@ import {
 	type RequestFrame,
 	reactionAllowlistDescription,
 	resolveReactionEmoji,
+	sourceOffer,
 	validateOriginRef,
 	WORK_JOBS_DEFAULT_LIMIT,
 	WORK_JOBS_MAX_LIMIT,
@@ -2741,6 +2742,7 @@ async function sendChat(
 		(userText === "/new" ||
 			userText === "/reset" ||
 			userText === "/restart" ||
+			userText === "/source" ||
 			userText === "/model" ||
 			userText.startsWith("/model "))
 	)
@@ -2757,6 +2759,38 @@ async function sendChat(
 		typeof params.engagement?.replyTo?.messageId === "string" && params.engagement.replyTo.messageId
 			? params.engagement.replyTo.messageId
 			: undefined;
+	if (userText === "/source") {
+		if (!commandAuthorised(origin, runtime.config, params.engagement, threadFollowUp, connection)) {
+			connection.write({
+				v: PROFILE_VERSION,
+				type: "response",
+				id: request.id,
+				result: { turnId: null, engaged: false },
+			});
+			return;
+		}
+		const payload = {
+			turnId: crypto.randomUUID(),
+			origin,
+			role: "assistant" as const,
+			text: sourceOffer(),
+			final: true,
+			...(replyToMessageId ? { replyToMessageId } : {}),
+		};
+		connection.write({
+			v: PROFILE_VERSION,
+			type: "response",
+			id: request.id,
+			result: { turnId: payload.turnId, engaged: true },
+		});
+		if (origin.platform === "loopback")
+			connection.write({ v: PROFILE_VERSION, type: "event", event: "chat.message", id: request.id, payload });
+		else {
+			const delivery = runtime.delivery.prepare(payload.turnId, origin, payload.text, replyToMessageId);
+			if (delivery) broadcastDelivery(runtime, delivery);
+		}
+		return;
+	}
 	// `/model` is an owner-only control path: it changes the cost and behaviour
 	// of the owner's persona and `show` reveals private preset names. Ordinary
 	// engagement authorisation applies first, then the author must be the
@@ -5229,8 +5263,8 @@ function ownerAuthoredOn(origin: OriginRef, config: GatewayConfig, carrier: unkn
 
 /**
  * Command authorization is exactly ordinary engagement authorization: loopback,
- * DM policy, owner identity, allowlist, and group gates apply before `/new`,
- * `/reset`, or `/model` can mutate persistent session state.
+ * DM policy, owner identity, allowlist, and group gates apply before local
+ * commands bypass model dispatch.
  */
 
 function commandAuthorised(

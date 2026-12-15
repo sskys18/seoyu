@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { sourceOffer } from "@gajae-gateway/protocol";
 import { DEFAULT_ALLOWLIST } from "../src/gate";
 import { TurnTracker } from "../src/turns";
 import { renderIndex } from "../src/ui";
@@ -321,6 +322,20 @@ describe("panels", () => {
 		expect(surface).toContain("discord channel · 1493…5762");
 		// The status bar is a sticky header above main, and it is server-rendered too.
 		expect(document.slice(0, document.indexOf("<main>"))).toContain("alive 4d 6h");
+	});
+
+	test("the corresponding-source offer is prominent before the main panels", async () => {
+		const document = await html();
+		const firstPaint = document.slice(0, document.indexOf("<main>"));
+		const escapedOffer = sourceOffer()
+			.replaceAll("&", "&amp;")
+			.replaceAll("<", "&lt;")
+			.replaceAll(">", "&gt;")
+			.replaceAll('"', "&quot;")
+			.replaceAll("'", "&#39;");
+		expect(firstPaint).toContain(
+			`<aside class="source-offer" aria-label="Corresponding source offer">${escapedOffer}</aside>`,
+		);
 	});
 
 	test("every reconciled panel ships the row markup once, as a template", async () => {

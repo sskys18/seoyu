@@ -1,6 +1,16 @@
 # Deployment evidence
 
 Covers: ops/**
+
+## Offline evidence checks
+
+Run `python -m ops.parity_report --private-root "$P" --evidence-root "$E" --results "$RESULTS"` with independent results bound to the G0 release, profile and inventory digests. The producer requires both proof directions for every row. It does not run workloads or authorize activation.
+
+`ops.recovery_stream.encrypt_stream` takes an already sealed binary stream. It does not establish a consistent snapshot or prove decryption. Validate the restored state separately and use `ops.rollback_check.validate_rollback_pair` for before- and after-release drills. Keep uncertain outcomes blocked.
+
+Verify downloaded bytes offline with `python -m ops.release_verify --manifest "$MANIFEST" --signature "$SIGNATURE" --artifacts-dir "$ARTIFACTS" --trusted-public-key "$PIN" --source-commit "$COMMIT" --platform "$PLATFORM"`. Obtain the Ed25519 pin and expected commit independently of the download. The artifact directory must contain only the six binaries and `source.tar`. Use the `seoyu-release` SSH signature namespace. A verified digest does not establish source correspondence by itself.
+
+`ops.observation.evaluate_observation` checks passive evidence for each cutover phase. Synthetic fixtures are not operational observations. Never create test traffic to fill an empty interval.
 Covers: config/**
 Covers: tests/**
 

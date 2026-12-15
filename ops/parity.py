@@ -13,7 +13,7 @@ import stat
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -222,7 +222,8 @@ def _private_relative_file(root: Path, relative: str) -> Path:
     _require(isinstance(relative, str), "invalid proof path")
     candidate = PurePosixPath(relative)
     _require(
-        relative and candidate.parts
+        relative
+        and candidate.parts
         and not candidate.is_absolute()
         and candidate.as_posix() == relative
         and all(part not in ("", ".", "..") for part in candidate.parts)
@@ -389,6 +390,33 @@ def _validate_timestamp(value: Any) -> str:
     return timestamp
 
 
+def _check_path_exception(row, baseline, captured):
+    expiry = row["exception_expiry"]
+    if expiry in ("none", "N/A"):
+        return
+    policy = baseline.get("pathException")
+    _require(isinstance(policy, dict), "missing path exception")
+    _require(row["phase"] == "A", "path exception outside phase A")
+    _require(policy.get("owner") == "operator", "missing exception owner")
+    start = datetime.fromisoformat(_validate_timestamp(policy.get("startsAt")))
+    deadline = datetime.fromisoformat(_validate_timestamp(expiry))
+    review = datetime.fromisoformat(_validate_timestamp(policy.get("reviewBy")))
+    _require(
+        timedelta(0) < review - start <= timedelta(days=7), "invalid review deadline"
+    )
+    _require(
+        review <= deadline and deadline - start <= timedelta(days=30),
+        "invalid exception deadline",
+    )
+    _require(captured < deadline, "expired path exception")
+    if captured >= review:
+        reviewed = datetime.fromisoformat(_validate_timestamp(policy.get("reviewedAt")))
+        _require(start <= reviewed <= review, "missing timely review")
+    if policy.get("phaseBAt") is not None:
+        phase_b = datetime.fromisoformat(_validate_timestamp(policy["phaseBAt"]))
+        _require(captured < phase_b, "path exception closed by B")
+
+
 def _validate_manifest(
     evidence_root: Path,
     manifest: Any,
@@ -420,7 +448,9 @@ def _validate_manifest(
     _require(
         profile_digest == baseline["profileDigest"], "profile digest pair mismatch"
     )
-    _validate_timestamp(manifest["capturedAt"])
+    captured = datetime.fromisoformat(_validate_timestamp(manifest["capturedAt"]))
+    for entry in inventory.values():
+        _check_path_exception(entry, baseline, captured)
     test_version = _string(manifest["testVersion"])
     _require(bool(test_version), "missing test version")
     evidence_rows = manifest["rows"]
@@ -458,12 +488,8 @@ def _validate_manifest(
         trigger = _string(row["trigger"])
         timezone = _string(row["timezone"], allow_not_applicable=True)
         _validate_timezone(trigger, timezone, source="G2")
-        _require(
-            trigger == source["trigger"], "G0 and G2 trigger differ"
-        )
-        _require(
-            timezone == source["timezone"], "G0 and G2 timezone differ"
-        )
+        _require(trigger == source["trigger"], "G0 and G2 trigger differ")
+        _require(timezone == source["timezone"], "G0 and G2 timezone differ")
         _require(
             _validate_phase(row["phase"], source="G2") == source["phase"],
             "G0 and G2 phase differ",

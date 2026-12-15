@@ -321,12 +321,15 @@ def read_imap_inbox(
     account_id: str,
     mailbox: str = "INBOX",
     limit: int = 100,
+    offset: int = 0,
 ) -> tuple[ImapReference, ...]:
-    """Read durable body-free IMAP references in first-seen order."""
+    """Read references in first-seen order, starting at a zero-based offset."""
     account_id = _identity(account_id, "account_id")
     mailbox = _identity(mailbox, "mailbox")
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
         raise ValueError("limit must be between 1 and 1000")
+    if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+        raise ValueError("offset must be a nonnegative integer")
 
     connection = _connect(database_path)
     try:
@@ -346,8 +349,9 @@ def read_imap_inbox(
         if state[1] != mailbox:
             raise AccountBindingError("IMAP database is bound to a different mailbox")
         rows = connection.execute(
-            "SELECT uidvalidity, uid FROM imap_inbox_messages ORDER BY rowid LIMIT ?",
-            (limit,),
+            "SELECT uidvalidity, uid FROM imap_inbox_messages "
+            "ORDER BY rowid LIMIT ? OFFSET ?",
+            (limit, offset),
         ).fetchall()
         return tuple(
             ImapReference(account_id, mailbox, uidvalidity, uid)

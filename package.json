@@ -13,7 +13,7 @@
 	"scripts": {
 		"postbuild": "sh scripts/sign-dist.sh",
 		"test": "bun test --isolate packages",
-		"build": "bun build --compile packages/gateway/src/main.ts --outfile dist/seoyu-gateway && bun build --compile packages/adapter-discord/src/main.ts --outfile dist/seoyu-discord && bun build --compile packages/adapter-telegram/src/main.ts --outfile dist/seoyu-telegram && bun build --compile packages/adapter-slack/src/main.ts --outfile dist/seoyu-slack && bun build --compile packages/admin/src/main.ts --outfile dist/seoyu-admin && bun build --compile packages/cli/src/main.ts --outfile dist/seoyu && cp packages/gateway/package.json dist/package.json",
+		"build": "bun scripts/build.ts",
 		"typecheck": "tsc --noEmit -p tsconfig.json"
 	},
 	"devDependencies": {

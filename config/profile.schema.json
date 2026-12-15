@@ -35,6 +35,7 @@
         "monitor": {"type": "string", "format": "uuid"},
         "trigger": {"enum": ["cron", "webhook", "watcher", "@reboot", "launchd", "systemd", "timer"]},
         "activationDigest": {"$ref": "#/$defs/digest"},
+        "management": {"const": "external"},
         "activatedBy": {"$ref": "#/$defs/ref"},
         "schedule": {"type": "string", "maxLength": 128, "pattern": "^[0-9*/,-]+( [0-9*/,-]+){4}$"},
         "timezone": {"type": "string", "maxLength": 100, "pattern": "^[A-Za-z0-9_+/-]+$"}

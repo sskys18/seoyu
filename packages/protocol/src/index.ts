@@ -1,3 +1,13 @@
+declare const SEOYU_CORRESPONDING_SOURCE: string;
+
+/** Release builds embed a commit-specific URL, never a runtime override. */
+export function sourceOffer(): string {
+	if (typeof SEOYU_CORRESPONDING_SOURCE === "undefined") {
+		return "AGPL-3.0-only Corresponding Source: local build, not for remote deployment.";
+	}
+	return `AGPL-3.0-only Corresponding Source (free): ${SEOYU_CORRESPONDING_SOURCE}`;
+}
+
 export {
 	type AdapterOwnersParams,
 	type AdapterOwnersResult,

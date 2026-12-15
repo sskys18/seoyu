@@ -11,6 +11,7 @@ import {
 	OrderedFrameWriter,
 	originKey,
 	type PromptImage,
+	sourceOffer,
 	WORK_JOBS_DEFAULT_LIMIT,
 	WORK_JOBS_MAX_LIMIT,
 } from "@gajae-gateway/protocol";
@@ -1398,7 +1399,7 @@ test("ops.redeliver requeues expired rows by id or since and immediately publish
 	client.close();
 });
 
-test("unauthorized direct messages cannot invoke /new or /model", async () => {
+test("unauthorized direct messages cannot invoke /new, /model, or /source", async () => {
 	directory = await mkdtemp(join(tmpdir(), "seoyu-server-command-auth-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
@@ -1435,11 +1436,76 @@ test("unauthorized direct messages cannot invoke /new or /model", async () => {
 		verb: "chat.send",
 		params: { origin, text: "/new", engagement },
 	});
-	await waitFor(client.frames, 3);
-	expect(client.frames.filter((frame) => frame.type === "response" && frame.result?.engaged === false)).toHaveLength(2);
+	client.send({
+		v: "0.1",
+		type: "request",
+		id: "source",
+		verb: "chat.send",
+		params: { origin, text: "/source", engagement },
+	});
+	await waitFor(client.frames, 4);
+	expect(client.frames.filter((frame) => frame.type === "response" && frame.result?.engaged === false)).toHaveLength(3);
+	expect(client.frames.some((frame) => frame.type === "event" && frame.event === "chat.message")).toBe(false);
 	expect(sessionPort.binds).toEqual([]);
 	expect(database.bindings.getSessionRecord("discord/dm/private/peer=intruder")).toBeUndefined();
 	expect(database.bindings.modelGet("discord/dm/private/peer=intruder")).toBeUndefined();
+	client.close();
+});
+
+test("authorized /source replies through chat delivery without dispatching to a persona", async () => {
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-source-command-"));
+	const config: GatewayConfig = {
+		schemaVersion: 1,
+		home: directory,
+		gjc: { agentDir: join(directory, "agent") },
+		configPath: join(directory, "config.json"),
+		socketPath: join(directory, "gateway.sock"),
+		dbPath: join(directory, "gateway.db"),
+		logVerbosity: "info",
+		dmPolicy: "allowlist",
+		mentionAllowlist: ["allowed"],
+		ownerTarget: { origin: { platform: "discord", kind: "dm", conversationId: "owner", peerId: "owner" } },
+	};
+	const database = await Store.open(config.dbPath);
+	const sessionPort = new ScriptedSessionPort({ onBind: (input) => bindWorkFixture(input.originKey, input.epoch) });
+	attachTestBrokerOwnership(database, sessionPort, join(directory, "agent"));
+	server = await startUnixServer({ config, database, sessionPort, onStop: () => database.close() });
+	const client = await connect(config.socketPath);
+	const origin = { platform: "discord" as const, kind: "dm" as const, conversationId: "private", peerId: "allowed" };
+	client.send({ v: "0.1", type: "hello", payload: { supportedVersions: ["0.1"] } });
+	await waitFor(client.frames, 1);
+	client.send({
+		v: "0.1",
+		type: "request",
+		id: "source",
+		verb: "chat.send",
+		params: {
+			origin,
+			text: "/source",
+			engagement: {
+				mentioned: false,
+				group: false,
+				authorId: "allowed",
+				replyTo: { messageId: "1544704223634260038" },
+			},
+		},
+	});
+	await waitFor(client.frames, 3);
+	expect(client.frames.find((frame) => frame.id === "source")).toMatchObject({
+		type: "response",
+		result: { engaged: true },
+	});
+	expect(
+		client.frames.find((frame) => frame.type === "event" && frame.event === "chat.message")?.payload,
+	).toMatchObject({
+		origin,
+		role: "assistant",
+		text: sourceOffer(),
+		final: true,
+		replyToMessageId: "1544704223634260038",
+	});
+	expect(sessionPort.binds).toEqual([]);
+	expect(database.inbox.pendingOldest("discord/dm/private/peer=allowed")).toBeUndefined();
 	client.close();
 });
 

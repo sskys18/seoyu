@@ -44,12 +44,14 @@ jobs:
       - run: bun install --frozen-lockfile --ignore-scripts
       - run: bun run typecheck
       - run: bun test --isolate packages
-      - run: bun run build
+      - run: bun run build --release "$GITHUB_SHA"
       - name: Check release identity and matching source archive
         env:
           TAG: ${{ inputs.tag }}
         run: |
           test "v$(dist/seoyu --version)" = "$TAG"
-          git archive --format=tar --prefix=seoyu/ "$GITHUB_SHA" > source.tar
-          test "$(git get-tar-commit-id < source.tar)" = "$GITHUB_SHA"
-          shasum -a 256 dist/seoyu* source.tar
+          dist/seoyu --help | grep -F "https://github.com/sskys18/seoyu/archive/$GITHUB_SHA.tar.gz"
+          git -c tar.umask=0002 archive --format=tar --prefix=seoyu/ "$GITHUB_SHA" > "$RUNNER_TEMP/source.tar"
+          test "$(git get-tar-commit-id < "$RUNNER_TEMP/source.tar")" = "$GITHUB_SHA"
+          python3 -m ops.source_archive --archive "$RUNNER_TEMP/source.tar" --repository . --source-commit "$GITHUB_SHA"
+          shasum -a 256 dist/seoyu* "$RUNNER_TEMP/source.tar"

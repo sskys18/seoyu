@@ -7,7 +7,8 @@ import os
 import re
 import sqlite3
 import stat
-from collections.abc import Mapping, Sequence
+import time
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from math import isfinite
@@ -43,6 +44,24 @@ class RestoreReport:
     row_counts: tuple[tuple[str, int], ...]
     cursor_checks: int
     epoch_checks: int
+
+
+@dataclass(frozen=True)
+class RestoreExpectation:
+    """Explicit validation inputs for one expected restored database."""
+
+    expected_sha256: str
+    expected_row_counts: Mapping[str, int]
+    cursor_expectations: Sequence[StateExpectation]
+    epoch_expectations: Sequence[StateExpectation]
+
+
+@dataclass(frozen=True)
+class TimedRestoreReport:
+    """Elapsed recovery time and safe reports for each restored database."""
+
+    elapsed_seconds: float
+    reports: tuple[tuple[str, RestoreReport], ...]
 
 
 def _identifier(value: str) -> str:
@@ -329,3 +348,74 @@ def validate_restore(
         raise RestoreCheckError("database validation failed") from None
     finally:
         os.close(fd)
+
+
+def validate_timed_restore(
+    restore: Callable[[], Mapping[str, str | os.PathLike[str]]],
+    *,
+    expected_databases: Mapping[str, RestoreExpectation],
+    max_seconds: float,
+) -> TimedRestoreReport:
+    """Run an offline restore and validate every expected database within a target.
+
+    Timing starts immediately before the callback and ends after the final
+    database validation. Restored paths remain caller-owned on success and
+    failure; this function never removes them.
+    """
+    if not callable(restore):
+        raise RestoreCheckError("an offline restore callback is required")
+    if type(max_seconds) not in (int, float):
+        raise RestoreCheckError("max_seconds must be a finite positive number")
+    try:
+        target_seconds = float(max_seconds)
+    except OverflowError:
+        raise RestoreCheckError(
+            "max_seconds must be a finite positive number"
+        ) from None
+    if not isfinite(target_seconds) or target_seconds <= 0:
+        raise RestoreCheckError("max_seconds must be a finite positive number")
+    if not isinstance(expected_databases, Mapping) or not expected_databases:
+        raise RestoreCheckError("explicit expected databases are required")
+
+    checks = tuple(expected_databases.items())
+    if any(
+        not isinstance(name, str)
+        or not name.strip()
+        or not isinstance(expectation, RestoreExpectation)
+        for name, expectation in checks
+    ):
+        raise RestoreCheckError("invalid expected database checks")
+    expected_names = {name for name, _ in checks}
+
+    started = time.monotonic()
+    restored_paths = restore()
+    if not isinstance(restored_paths, Mapping):
+        raise RestoreCheckError("restore callback must return database paths by name")
+    restored_items = tuple(restored_paths.items())
+    if any(not isinstance(name, str) or not name.strip() for name, _ in restored_items):
+        raise RestoreCheckError("restore callback returned invalid database names")
+    paths_by_name = dict(restored_items)
+    if set(paths_by_name) != expected_names:
+        raise RestoreCheckError("restored database set does not match expectations")
+
+    reports = []
+    for name, expectation in sorted(checks):
+        reports.append(
+            (
+                name,
+                validate_restore(
+                    paths_by_name[name],
+                    expected_sha256=expectation.expected_sha256,
+                    expected_row_counts=expectation.expected_row_counts,
+                    cursor_expectations=expectation.cursor_expectations,
+                    epoch_expectations=expectation.epoch_expectations,
+                ),
+            )
+        )
+
+    elapsed = time.monotonic() - started
+    if not isfinite(elapsed) or elapsed < 0:
+        raise RestoreCheckError("monotonic timer returned an invalid duration")
+    if elapsed > target_seconds:
+        raise RestoreCheckError("recovery validation exceeded the time target")
+    return TimedRestoreReport(elapsed_seconds=elapsed, reports=tuple(reports))

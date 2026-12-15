@@ -17,6 +17,7 @@
  * existing anywhere.
  */
 
+import { sourceOffer } from "@gajae-gateway/protocol";
 import { formatClock, formatClockSeconds, formatDuration } from "./format";
 import type { MutationOperation } from "./gate";
 import { TURN_CEILING_MS, TURN_STALL_MS } from "./turns";
@@ -345,6 +346,13 @@ body{
 }
 .bar__stream[data-tone="warn"]{ color: var(--warn); }
 .bar__stream[data-tone="danger"]{ color: var(--danger); }
+.source-offer{
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface-sunken);
+  border-left: 3px solid var(--active);
+  color: var(--ink); font-size: var(--text-sm); font-weight:600;
+  overflow-wrap:anywhere;
+}
 
 .chip{ font-size: var(--text-sm); color: var(--ink-dim); }
 .chip:empty{ display:none; }
@@ -1023,6 +1031,7 @@ export function renderIndex(
 </head>
 <body>
 ${statusBar(snapshot, ctx)}
+<aside class="source-offer" aria-label="Corresponding source offer">${escapeHtml(sourceOffer())}</aside>
 <main>
 ${panelSection("attention", "Attention", snapshot.attention, ctx, "What needs a human. Ordered by severity, computed on the server so there is only ever one threshold.")}
 ${panelSection("live", "Live work", snapshot.live, ctx, `Turns in flight, against the gateway's ${formatDuration(TURN_CEILING_MS)} ceiling. A row with no progress for ${formatDuration(TURN_STALL_MS)} stops claiming to be alive.`)}

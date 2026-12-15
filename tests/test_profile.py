@@ -107,6 +107,25 @@ def test_timer_activation_is_pinned_and_required(tmp_path):
         validate_projection(tmp_path, "oci", SHA)
 
 
+def test_external_service_is_never_an_activation(tmp_path):
+    external = module("metrics", 1, kind="monitoring", management="external")
+    prepare(tmp_path, [external])
+    with pytest.raises(ValueError, match="management drift"):
+        validate_projection(tmp_path, "oci", SHA)
+    path = tmp_path / "inventory/rows.csv"
+    path.write_text(
+        path.read_text()
+        .replace("timezone\n", "timezone,new_entry\n")
+        .replace("N/A\n", "N/A,observe-only\n")
+    )
+    result = validate_projection(tmp_path, "oci", SHA)
+    assert result["modules"] == []
+    assert result["observations"] == [external]
+    prepare(tmp_path, [external | {"credential": "oci:secret"}])
+    with pytest.raises(ValueError, match="observation-only"):
+        validate_projection(tmp_path, "oci", SHA)
+
+
 def test_isolated_target_and_order(tmp_path):
     base = module("base", 1)
     child = module("child", 2, requires=["oci:base"])

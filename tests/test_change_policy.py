@@ -1,4 +1,5 @@
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -43,6 +44,18 @@ def repository(tmp_path, monkeypatch):
 
 def test_clean_source(repository):
     assert inspect_range(*repository("module.py", b"raise RuntimeError()")) == (1, 1)
+
+
+def test_exact_reviewed_compose_template(repository):
+    template = Path(__file__).resolve().parents[1] / ".env.example"
+    assert inspect_range(*repository(".env.example", template.read_bytes())) == (1, 1)
+
+
+def test_changed_template_rejected_even_if_removed(repository):
+    with pytest.raises(ValueError, match="restricted path"):
+        inspect_range(
+            *repository(".env.example", b"SEOYU_OWNER_IDS=synthetic", remove=True)
+        )
 
 
 @pytest.mark.parametrize(

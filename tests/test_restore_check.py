@@ -3,10 +3,13 @@ import sqlite3
 
 import pytest
 
+from ops import restore_check
 from ops.restore_check import (
     RestoreCheckError,
+    RestoreExpectation,
     StateExpectation,
     validate_restore,
+    validate_timed_restore,
 )
 
 CURSOR_VALUE = "synthetic-cursor-marker"
@@ -57,6 +60,60 @@ def state_expectations(cursor=CURSOR_VALUE, epoch=EPOCH_VALUE):
         StateExpectation("recovery_state", "name", "primary", "cursor", cursor),
         StateExpectation("recovery_state", "name", "primary", "epoch", epoch),
     )
+
+
+def timed_checks(database):
+    cursor, epoch = state_expectations()
+    return {
+        "store": RestoreExpectation(
+            expected_sha256=digest(database),
+            expected_row_counts=expectations(),
+            cursor_expectations=(cursor,),
+            epoch_expectations=(epoch,),
+        )
+    }
+
+
+@pytest.mark.parametrize("duration", [3600, 3600.01])
+def test_restore_deadline_includes_final_validation(
+    recovery_file, monkeypatch, duration
+):
+    expected = timed_checks(recovery_file)
+    clock = [10]
+    monkeypatch.setattr(restore_check.time, "monotonic", lambda: clock[0])
+
+    def restore():
+        clock[0] += 1000
+        return {"store": recovery_file}
+
+    def validate(*args, **kwargs):
+        report = validate_restore(*args, **kwargs)
+        clock[0] += duration - 1000
+        return report
+
+    monkeypatch.setattr(restore_check, "validate_restore", validate)
+    if duration > 3600:
+        with pytest.raises(RestoreCheckError, match="exceeded"):
+            validate_timed_restore(
+                restore, expected_databases=expected, max_seconds=3600
+            )
+    else:
+        result = validate_timed_restore(
+            restore, expected_databases=expected, max_seconds=3600
+        )
+        assert result.elapsed_seconds == duration
+        assert dict(result.reports)["store"].epoch_checks == 1
+    assert digest(recovery_file) == expected["store"].expected_sha256
+
+
+@pytest.mark.parametrize("names", [(), ("store", "extra")])
+def test_restore_requires_exact_database_set(recovery_file, names):
+    with pytest.raises(RestoreCheckError, match="database set"):
+        validate_timed_restore(
+            lambda: {key: recovery_file for key in names},
+            expected_databases=timed_checks(recovery_file),
+            max_seconds=3600,
+        )
 
 
 def check(database, *, row_counts=None, cursors=None, epochs=None, sha256=None):

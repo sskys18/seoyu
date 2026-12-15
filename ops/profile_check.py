@@ -192,6 +192,13 @@ def validate_projection(root: Path, host: str, release: str):
             raise ValueError("cross-host reference")
         if module["kind"] not in HOST_KINDS[host]:
             raise ValueError("module not permitted on host")
+        if "management" in module and (
+            trigger != "systemd"
+            or module["kind"] not in {"monitoring", "blog"}
+            or module["requires"]
+            or {"route", "acl", "credential", "activatedBy"} & module.keys()
+        ):
+            raise ValueError("external services are observation-only")
         state = Path(module["state"])
         if (
             not str(state).isprintable()
@@ -269,6 +276,8 @@ def validate_projection(root: Path, host: str, release: str):
             raise ValueError("invalid inventory row")
         if row["id"] in activations:
             item = activations[row["id"]]
+            if ("management" in item) != (row.get("new_entry") == "observe-only"):
+                raise ValueError("service management drift")
             trigger = row.get("trigger")
             zone = row.get("timezone")
             if not trigger or not zone or "UNKNOWN" in (trigger, zone):
@@ -299,7 +308,8 @@ def validate_projection(root: Path, host: str, release: str):
         "targetDigest": digest,
         "inventoryDigest": hashlib.sha256(inventory.encode()).hexdigest(),
         **({"memory": {"seedDefaultMonitors": False}} if host == "oci" else {}),
-        "modules": ordered,
+        "modules": [item for item in ordered if "management" not in item],
+        "observations": [item for item in modules.values() if "management" in item],
     }
 
 

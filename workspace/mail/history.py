@@ -339,17 +339,19 @@ def poll_history(
 
 
 def read_inbox(
-    database_path: str | Path, *, limit: int = 100
+    database_path: str | Path, *, limit: int = 100, offset: int = 0
 ) -> tuple[MailReference, ...]:
-    """Read body-free local inbox references in first-seen order."""
+    """Read references in first-seen order, starting at a zero-based offset."""
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
         raise ValueError("limit must be between 1 and 1000")
+    if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+        raise ValueError("offset must be a nonnegative integer")
     connection = _connect(database_path)
     try:
         rows = connection.execute(
             "SELECT message_id, thread_id, history_id FROM gmail_inbox_messages "
-            "ORDER BY rowid LIMIT ?",
-            (limit,),
+            "ORDER BY rowid LIMIT ? OFFSET ?",
+            (limit, offset),
         ).fetchall()
         return tuple(MailReference(*row) for row in rows)
     except sqlite3.Error:

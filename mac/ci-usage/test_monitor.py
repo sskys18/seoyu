@@ -1,6 +1,8 @@
 import json
 import plistlib
 import subprocess
+import sys
+import tempfile
 import unittest
 from datetime import UTC, datetime
 from unittest.mock import patch
@@ -50,6 +52,14 @@ class FakeGh:
 
 
 class MonitorTests(unittest.TestCase):
+    @staticmethod
+    def _launchd_input(**activation):
+        return {
+            "label": "example.usage-monitor",
+            "program_arguments": ["/usr/bin/python3", "/opt/monitor.py"],
+            **activation,
+        }
+
     def test_partial_listing_cannot_produce_a_successful_usage_report(self):
         for name in ("owner-name/absent", "owner-name/public-one"):
             fake = FakeGh()
@@ -272,6 +282,130 @@ class MonitorTests(unittest.TestCase):
                     "start_calendar_interval": {"Hour": 24},
                 }
             )
+
+    def test_launchd_renderer_supports_interval_watch_paths_and_calendar_arrays(self):
+        interval = plistlib.loads(
+            launchd.render_launch_agent(
+                self._launchd_input(start_interval=300)
+            ).encode("utf-8")
+        )
+        self.assertEqual(interval["StartInterval"], 300)
+        self.assertFalse(interval["RunAtLoad"])
+
+        watch_paths = ["/Users/example/.config/usage", "/tmp/usage-trigger"]
+        watched = plistlib.loads(
+            launchd.render_launch_agent(
+                self._launchd_input(watch_paths=watch_paths)
+            ).encode("utf-8")
+        )
+        self.assertEqual(watched["WatchPaths"], watch_paths)
+
+        schedules = [{"Hour": 8, "Minute": 5}, {"Weekday": 1, "Hour": 9}]
+        calendar = plistlib.loads(
+            launchd.render_launch_agent(
+                self._launchd_input(
+                    start_calendar_interval=schedules,
+                    run_at_load=True,
+                )
+            ).encode("utf-8")
+        )
+        self.assertEqual(calendar["StartCalendarInterval"], schedules)
+        self.assertTrue(calendar["RunAtLoad"])
+
+        run_at_load = plistlib.loads(
+            launchd.render_launch_agent(
+                self._launchd_input(run_at_load=True)
+            ).encode("utf-8")
+        )
+        self.assertTrue(run_at_load["RunAtLoad"])
+        self.assertNotIn("StartCalendarInterval", run_at_load)
+        self.assertNotIn("StartInterval", run_at_load)
+        self.assertNotIn("WatchPaths", run_at_load)
+
+    def test_launchd_renderer_rejects_contradictory_or_missing_activation(self):
+        activations = (
+            {"start_calendar_interval": {"Hour": 8}, "start_interval": 300},
+            {"start_calendar_interval": {"Hour": 8}, "watch_paths": ["/tmp/a"]},
+            {"start_interval": 300, "watch_paths": ["/tmp/a"]},
+        )
+        for activation in activations:
+            with self.subTest(activation=activation), self.assertRaises(ValueError):
+                launchd.render_launch_agent(self._launchd_input(**activation))
+
+        for activation in ({}, {"run_at_load": False}):
+            with self.subTest(activation=activation), self.assertRaises(ValueError):
+                launchd.render_launch_agent(self._launchd_input(**activation))
+
+    def test_launchd_renderer_validates_calendar_intervals_and_start_interval(self):
+        invalid_schedules = (
+            [],
+            [{}],
+            [{"Minute": True}],
+            [{"Hour": 24}],
+            [{"Day": 0}],
+            [{"Month": 13}],
+            [{"Weekday": 8}],
+            [{"Second": 0}],
+        )
+        for schedule in invalid_schedules:
+            with self.subTest(schedule=schedule), self.assertRaises(ValueError):
+                launchd.render_launch_agent(
+                    self._launchd_input(start_calendar_interval=schedule)
+                )
+
+        for value in (True, False, 0, -1, 1.5, "300", 1 << 63):
+            with self.subTest(start_interval=value), self.assertRaises(ValueError):
+                launchd.render_launch_agent(
+                    self._launchd_input(start_interval=value)
+                )
+        for value in (300, 3600):
+            with self.subTest(start_interval=value):
+                result = plistlib.loads(
+                    launchd.render_launch_agent(
+                        self._launchd_input(start_interval=value)
+                    ).encode("utf-8")
+                )
+                self.assertEqual(result["StartInterval"], value)
+
+    def test_launchd_renderer_requires_absolute_watch_paths_without_traversal(self):
+        for paths in (
+            [],
+            ["relative/path"],
+            ["/var/../tmp/file"],
+            ["/var/log/.."],
+            ["/tmp/with\0nul"],
+            ["/tmp/valid", True],
+        ):
+            with self.subTest(paths=paths), self.assertRaises(ValueError):
+                launchd.render_launch_agent(self._launchd_input(watch_paths=paths))
+
+    def test_launchd_renderer_requires_boolean_run_at_load(self):
+        for value in (0, 1, "true", None):
+            with self.subTest(run_at_load=value), self.assertRaises(ValueError):
+                launchd.render_launch_agent(
+                    self._launchd_input(start_interval=300, run_at_load=value)
+                )
+
+    def test_launchd_renderer_output_passes_darwin_plutil_lint(self):
+        if sys.platform != "darwin":
+            self.skipTest("plutil lint is required only on Darwin")
+        rendered = launchd.render_launch_agent(
+            self._launchd_input(
+                start_calendar_interval=[{"Hour": 8}, {"Weekday": 1, "Minute": 30}]
+            )
+        )
+        with tempfile.NamedTemporaryFile(
+            mode="w", suffix=".plist", encoding="utf-8"
+        ) as plist_file:
+            plist_file.write(rendered)
+            plist_file.flush()
+            result = subprocess.run(
+                ["plutil", "-lint", plist_file.name],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
 
 
 if __name__ == "__main__":

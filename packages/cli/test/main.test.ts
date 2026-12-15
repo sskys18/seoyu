@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, readlink, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { OpsCycleResult, OpsSloResult } from "@gajae-gateway/protocol";
-import { ProtocolError } from "@gajae-gateway/protocol";
+import { ProtocolError, sourceOffer } from "@gajae-gateway/protocol";
 import { SeoyuClient } from "@gajae-gateway/sdk";
 import pkg from "../package.json";
 
@@ -1169,6 +1169,10 @@ describe("cycle rendering", () => {
 	});
 });
 describe("usage guard", () => {
+	test("CLI usage prominently includes the corresponding-source offer", () => {
+		expect(CLI_USAGE).toContain(`\n\n${sourceOffer()}`);
+	});
+
 	test("an empty argv is a usage error, not a dispatchable command", () => {
 		expect(usageFor(undefined)).toBe(CLI_USAGE);
 		expect(parseArgs([]).command).toBeUndefined();
