@@ -15,7 +15,7 @@ export interface HangingStatusRepo {
  * helper does.
  */
 export async function hangingStatusRepo(): Promise<HangingStatusRepo> {
-	const directory = await realpath(await mkdtemp(join(tmpdir(), "gajaeway-git-hang-")));
+	const directory = await realpath(await mkdtemp(join(tmpdir(), "seoyu-git-hang-")));
 	const repo = join(directory, "repo");
 	const pidFile = join(directory, "hook.pid");
 	const hook = join(directory, "fsmonitor.sh");

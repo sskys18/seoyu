@@ -19,7 +19,7 @@ const OCT_9 = Date.UTC(2026, 9, 9);
 const OCT_10_NOON = new Date(Date.UTC(2026, 9, 10, 12));
 
 async function fixture() {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-slo-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-slo-"));
 	directories.push(home);
 	const store = await Store.open(join(home, "gateway.db"));
 	stores.push(store);

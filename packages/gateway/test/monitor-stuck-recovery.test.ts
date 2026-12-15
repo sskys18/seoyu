@@ -51,7 +51,7 @@ async function harness(
 		readonly overlap?: "skip" | "queue";
 	} = {},
 ) {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-monitor-stuck-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-monitor-stuck-"));
 	const db = await Store.open(join(home, "gateway.db"));
 	database = db;
 	const authority = options.initializeAuthority ? initializeTestBrokerAuthority(db, join(home, "agent")) : undefined;

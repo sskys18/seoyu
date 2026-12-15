@@ -14,7 +14,7 @@ const responseFor = (prompt: string) =>
 	]);
 
 test("monitors inherit gateway model/tier by default and may override both per monitor", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-monitor-model-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-monitor-model-"));
 	try {
 		const database = await Store.open(join(home, "gateway.db"));
 		const registry = new MonitorRegistry(database);

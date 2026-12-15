@@ -17,7 +17,7 @@ import {
 } from "../src/services";
 
 async function configuredHome(): Promise<{ home: string; cleanup: () => Promise<void> }> {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-services-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-services-"));
 	await writeFile(join(home, "config.json"), JSON.stringify({ schemaVersion: 1 }), "utf8");
 	return { home, cleanup: () => rm(home, { recursive: true, force: true }) };
 }
@@ -33,7 +33,7 @@ async function generate(platform: "darwin" | "linux") {
 		platform,
 		unitDir: join(home, "units"),
 		launchAgentsDir: join(home, "agents"),
-		env: { HOME: home, GAJAEWAY_HOME: home, SHELL: "/bin/sh" },
+		env: { HOME: home, SEOYU_HOME: home, SHELL: "/bin/sh" },
 		loginPath: undefined,
 		loginPathRunner: () => "/usr/bin:/bin",
 		writeFile: (path, contents) => {
@@ -52,11 +52,11 @@ test("a linux install writes one bound systemd user unit per service", async () 
 			expect(paths).toContain(unitPath);
 			const unit = written.get(unitPath) ?? "";
 			expect(unit).toContain("[Service]");
-			expect(unit).toContain(`Environment="GAJAEWAY_HOME=${home}"`);
+			expect(unit).toContain(`Environment="SEOYU_HOME=${home}"`);
 			if (spec.id === "broker") {
 				expect(unit).toContain(`ConditionPathExists=${join(home, "broker", "provision", "manifest.json")}\n`);
 				// broker.env reaches the child only through the host's validated read, never the
-				// service manager, so it cannot replace GAJAEWAY_HOME before config loads.
+				// service manager, so it cannot replace SEOYU_HOME before config loads.
 				expect(unit).not.toContain("EnvironmentFile");
 				expect(unit).not.toContain("broker.env");
 				expect(unit).toContain("Restart=always");
@@ -113,12 +113,12 @@ test("a darwin update skips a launch agent when its binary is missing", async ()
 	const written = new Map<string, string>();
 	try {
 		await mkdir(binDir);
-		await writeFile(join(binDir, "gajaeway-gateway"), "gateway stub");
+		await writeFile(join(binDir, "seoyu-gateway"), "gateway stub");
 		const paths = await installServices({
 			binDir,
 			platform: "darwin",
 			launchAgentsDir: join(home, "agents"),
-			env: { HOME: home, GAJAEWAY_HOME: home },
+			env: { HOME: home, SEOYU_HOME: home },
 			configuredAdaptersOnly: true,
 			loginPathRunner: () => "/usr/bin:/bin",
 			writeFile: (path, contents) => {
@@ -126,9 +126,9 @@ test("a darwin update skips a launch agent when its binary is missing", async ()
 			},
 		});
 
-		expect(paths).toContain(join(home, "agents", "dev.gajaeway.gateway.plist"));
-		expect(paths).not.toContain(join(home, "agents", "dev.gajaeway.admin.plist"));
-		expect(written.has(join(home, "agents", "dev.gajaeway.admin.plist"))).toBe(false);
+		expect(paths).toContain(join(home, "agents", "dev.seoyu.gateway.plist"));
+		expect(paths).not.toContain(join(home, "agents", "dev.seoyu.admin.plist"));
+		expect(written.has(join(home, "agents", "dev.seoyu.admin.plist"))).toBe(false);
 	} finally {
 		await cleanup();
 	}
@@ -147,7 +147,7 @@ test("compareAndWrite leaves unchanged service definitions untouched", async () 
 		binDir,
 		unitDir,
 		platform: "linux" as const,
-		env: { HOME: home, GAJAEWAY_HOME: home },
+		env: { HOME: home, SEOYU_HOME: home },
 		loginPathRunner: () => "/usr/bin:/bin",
 		writeFile: write,
 	};
@@ -169,7 +169,7 @@ test("an unsupported platform is refused by name", async () => {
 		await expect(
 			installServices({
 				binDir: join(home, "bin"),
-				env: { HOME: home, GAJAEWAY_HOME: home },
+				env: { HOME: home, SEOYU_HOME: home },
 				platform: "plan9" as never,
 				writeFile: () => {},
 			}),
@@ -186,10 +186,10 @@ test("restart-stack is one systemctl call on linux and an ordered kickstart chai
 	]);
 
 	const darwin = restartStackCommands("darwin", 501);
-	expect(darwin[0]).toEqual(["launchctl", "kickstart", "-k", "gui/501/dev.gajaeway.broker"]);
-	expect(darwin.at(-1)).toEqual(["launchctl", "kickstart", "-k", "gui/501/dev.gajaeway.gateway"]);
+	expect(darwin[0]).toEqual(["launchctl", "kickstart", "-k", "gui/501/dev.seoyu.broker"]);
+	expect(darwin.at(-1)).toEqual(["launchctl", "kickstart", "-k", "gui/501/dev.seoyu.gateway"]);
 	expect(darwin).toHaveLength(serviceSpecs().length);
-	const gatewayIndex = darwin.findIndex((command) => command[3] === "gui/501/dev.gajaeway.gateway");
+	const gatewayIndex = darwin.findIndex((command) => command[3] === "gui/501/dev.seoyu.gateway");
 	for (const spec of serviceSpecs().filter((candidate) => candidate.dependsOnGateway)) {
 		expect(darwin).toContainEqual(["launchctl", "kickstart", "-k", `gui/501/${spec.label}`]);
 		expect(darwin.findIndex((command) => command[3] === `gui/501/${spec.label}`)).toBeLessThan(gatewayIndex);
@@ -267,7 +267,7 @@ test("installServices succeeds even when shell discovery returns empty", async (
 			binDir,
 			platform: "linux",
 			unitDir: join(home, "units"),
-			env: { HOME: home, GAJAEWAY_HOME: home },
+			env: { HOME: home, SEOYU_HOME: home },
 			loginPathRunner: failingRunner,
 			writeFile: (path, contents) => {
 				written.set(path, contents);
@@ -312,32 +312,32 @@ async function pinFile(dir: string, name: string, version?: string): Promise<str
 }
 
 test("installPinnedGjcForServices installs the manifest's pin into the private prefix", async () => {
-	const dir = await mkdtemp(join(tmpdir(), "gajaeway-service-pin-"));
+	const dir = await mkdtemp(join(tmpdir(), "seoyu-service-pin-"));
 	try {
 		const installed: string[] = [];
-		const manifestPath = await pinFile(dir, "release.json", "0.19.0");
+		const manifestPath = await pinFile(dir, "release.json", "0.22.0");
 		const version = await installPinnedGjcForServices({
 			home: dir,
 			manifestPath,
 			runner: stubGjcRunner(installed),
 		});
-		expect(version).toBe("0.19.0");
-		expect(installed).toEqual(["0.19.0"]);
-		expect(await readlink(homeLayout(dir).gjcCurrent)).toBe("0.19.0");
+		expect(version).toBe("0.22.0");
+		expect(installed).toEqual(["0.22.0"]);
+		expect(await readlink(homeLayout(dir).gjcCurrent)).toBe("0.22.0");
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}
 });
 
 test("installPinnedGjcForServices propagates an install failure instead of retrying elsewhere", async () => {
-	const dir = await mkdtemp(join(tmpdir(), "gajaeway-service-pin-"));
+	const dir = await mkdtemp(join(tmpdir(), "seoyu-service-pin-"));
 	try {
 		const commands: string[][] = [];
 		const failing: GjcInstallRunner = async (command) => {
 			commands.push([...command]);
 			return { exitCode: 1, stdout: "", stderr: "registry unavailable" };
 		};
-		const manifestPath = await pinFile(dir, "release.json", "0.19.0");
+		const manifestPath = await pinFile(dir, "release.json", "0.22.0");
 		await expect(installPinnedGjcForServices({ home: dir, manifestPath, runner: failing })).rejects.toThrow(
 			"registry unavailable",
 		);
@@ -348,7 +348,7 @@ test("installPinnedGjcForServices propagates an install failure instead of retry
 });
 
 test("installPinnedGjcForServices refuses a manifest without a pin instead of using another one", async () => {
-	const dir = await mkdtemp(join(tmpdir(), "gajaeway-service-pin-"));
+	const dir = await mkdtemp(join(tmpdir(), "seoyu-service-pin-"));
 	try {
 		for (const manifestPath of [join(dir, "missing.json"), await pinFile(dir, "nopin.json")]) {
 			const installed: string[] = [];
@@ -367,18 +367,18 @@ test("servicePinManifest names the release manifest beside the target binaries",
 });
 
 test("service repair installs the target release manifest's pin, not the checkout pin", async () => {
-	const binDir = await mkdtemp(join(tmpdir(), "gajaeway-service-target-"));
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-service-home-"));
+	const binDir = await mkdtemp(join(tmpdir(), "seoyu-service-target-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-service-home-"));
 	try {
-		await writeFile(join(binDir, "package.json"), JSON.stringify({ name: "gajaeway", gjc: { version: "0.19.3" } }));
+		await writeFile(join(binDir, "package.json"), JSON.stringify({ name: "seoyu", gjc: { version: "0.22.0" } }));
 		const installed: string[] = [];
 		const version = await installPinnedGjcForServices({
 			home,
 			manifestPath: servicePinManifest(binDir, { HOME: "/home/op" }),
 			runner: stubGjcRunner(installed),
 		});
-		expect(version).toBe("0.19.3");
-		expect(installed).toEqual(["0.19.3"]);
+		expect(version).toBe("0.22.0");
+		expect(installed).toEqual(["0.22.0"]);
 	} finally {
 		await rm(binDir, { recursive: true, force: true });
 		await rm(home, { recursive: true, force: true });
@@ -386,8 +386,8 @@ test("service repair installs the target release manifest's pin, not the checkou
 });
 
 test("service repair fails closed when a bin dir other than this checkout has no release manifest", async () => {
-	const binDir = await mkdtemp(join(tmpdir(), "gajaeway-service-target-"));
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-service-home-"));
+	const binDir = await mkdtemp(join(tmpdir(), "seoyu-service-target-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-service-home-"));
 	try {
 		// The checkout still carries its own pin; it must not be installed for a target
 		// that cannot supply one, because that target's broker would refuse to start.

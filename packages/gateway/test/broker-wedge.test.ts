@@ -22,7 +22,7 @@ import { Store } from "../src/store";
 import { initializeTestBrokerAuthority, noRelay, ScriptedSessionPort } from "./session-port.fake";
 
 const NOW = Date.parse("2026-09-18T00:00:00.000Z");
-const REPO = "/tmp/gajaeway-broker-wedge-repo";
+const REPO = "/tmp/seoyu-broker-wedge-repo";
 const ORIGIN = "discord/channel/broker-wedge";
 
 const directories: string[] = [];
@@ -60,7 +60,7 @@ async function eventually(predicate: () => boolean, message: string, attempts = 
 }
 
 test("broker discovery liveness distinguishes dead owners, fresh owners, stale heartbeats, and absence", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-broker-wedge-liveness-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-broker-wedge-liveness-"));
 	directories.push(home);
 	const missing = join(home, "missing", "broker.json");
 	expect(await judgeBrokerLiveness(missing, () => true, NOW)).toEqual({ state: "absent" });
@@ -94,7 +94,7 @@ test("broker discovery liveness distinguishes dead owners, fresh owners, stale h
 });
 
 test("a heartbeat seen advancing is live while the reader's wall clock is stepped ahead", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-broker-wedge-clock-step-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-broker-wedge-clock-step-"));
 	directories.push(home);
 	let monotonic = 0;
 	const observer = new BrokerHeartbeatObserver(() => monotonic);
@@ -134,7 +134,7 @@ test("a heartbeat seen advancing is live while the reader's wall clock is steppe
 });
 
 test("a heartbeat written inside a wall-clock step is live to a reader outside it", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-broker-wedge-clock-future-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-broker-wedge-clock-future-"));
 	directories.push(home);
 	let monotonic = 0;
 	const observer = new BrokerHeartbeatObserver(() => monotonic);
@@ -157,7 +157,7 @@ test("a heartbeat written inside a wall-clock step is live to a reader outside i
 });
 
 test("a frozen heartbeat stays wedged under an observer, and advance evidence expires", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-broker-wedge-clock-frozen-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-broker-wedge-clock-frozen-"));
 	directories.push(home);
 	let monotonic = 0;
 	const observer = new BrokerHeartbeatObserver(() => monotonic);
@@ -203,7 +203,7 @@ test("a frozen heartbeat stays wedged under an observer, and advance evidence ex
 });
 
 test("the broker supervisor exposes a discovery-file liveness seam with an injected pid probe", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-broker-wedge-supervisor-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-broker-wedge-supervisor-"));
 	directories.push(home);
 	const agentDir = join(home, "agent");
 	const now = Date.now();
@@ -236,7 +236,7 @@ test("bind hold descriptions identify the wedge cause instead of reporting a bar
 });
 
 test("bind hold notices explicitly identify broker index lock blocks from exit records", async () => {
-	const agentDir = await mkdtemp(join(tmpdir(), "gajaeway-broker-wedge-exit-"));
+	const agentDir = await mkdtemp(join(tmpdir(), "seoyu-broker-wedge-exit-"));
 	directories.push(agentDir);
 	const sdkDir = join(agentDir, "sdk");
 	await mkdir(sdkDir, { recursive: true });
@@ -264,7 +264,7 @@ test("bind hold notices explicitly identify broker index lock blocks from exit r
 });
 
 test("poisoned create-key rotation stops at exactly three rotations and rethrows on the fourth", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-broker-wedge-rotation-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-broker-wedge-rotation-"));
 	directories.push(home);
 	const database = await Store.open(join(home, "gateway.db"));
 	databases.push(database);
@@ -308,7 +308,7 @@ test("poisoned create-key rotation stops at exactly three rotations and rethrows
 });
 
 test("a successful bind resets the durable poisoned-create rotation counter", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-broker-wedge-reset-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-broker-wedge-reset-"));
 	directories.push(home);
 	const database = await Store.open(join(home, "gateway.db"));
 	databases.push(database);
@@ -381,7 +381,7 @@ class FailingBindPort extends ScriptedSessionPort {
 }
 
 test("admissionHold is broker_wedged after BIND_WEDGE_PROBE_STRIKES and clears after a successful bind", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-broker-wedge-persona-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-broker-wedge-persona-"));
 	directories.push(home);
 	const database = await Store.open(join(home, "gateway.db"));
 	databases.push(database);
@@ -446,7 +446,7 @@ test("admissionHold is broker_wedged after BIND_WEDGE_PROBE_STRIKES and clears a
 });
 
 test("admissionHold reflects an emitted non-wedged bind hold reason", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-broker-hold-reason-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-broker-hold-reason-"));
 	directories.push(home);
 	const database = await Store.open(join(home, "gateway.db"));
 	databases.push(database);

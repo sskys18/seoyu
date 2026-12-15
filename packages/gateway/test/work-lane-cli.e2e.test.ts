@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { join } from "node:path";
 import { ProtocolError, type WorkStartResult, type WorkStatusResult } from "@gajae-gateway/protocol";
-import { GajaewayClient } from "../../sdk/src/client";
+import { SeoyuClient } from "../../sdk/src/client";
 import { eventually, repository, WorkFixture } from "./fixtures/work-lane-server";
 
 const fixtures: WorkFixture[] = [];
@@ -27,7 +27,7 @@ function launch(f: WorkFixture, args: string[]) {
 		[process.execPath, join(repository, "packages/cli/src/main.ts"), "--socket", f.socket, "work", ...args],
 		{
 			cwd: repository,
-			env: { ...process.env, GAJAEWAY_HOME: f.home, GJCHOME: f.home },
+			env: { ...process.env, SEOYU_HOME: f.home, GJCHOME: f.home },
 			stdout: "pipe",
 			stderr: "pipe",
 		},
@@ -117,7 +117,7 @@ test("run --notify is a usage error", async () => {
 	const f = await fixture();
 	const invalid = await cli(f, ["run", "invalid", "--notify", "discord/channel/fixture", "forbidden"]);
 	expect(invalid.code).toBe(1);
-	expect(invalid.stderr).toContain("usage: gajaeway work");
+	expect(invalid.stderr).toContain("usage: seoyu work");
 	expect(f.calls("send")).toHaveLength(0);
 });
 
@@ -251,7 +251,7 @@ test("a disconnected caller sees in-memory admission and a same-name start is he
 
 test("SDK request timeout does not cancel a gated start over the real socket", async () => {
 	const f = await fixture();
-	const client = await GajaewayClient.connectSocket(f.socket, { requestTimeoutMs: 1_000 });
+	const client = await SeoyuClient.connectSocket(f.socket, { requestTimeoutMs: 1_000 });
 	try {
 		const gate = f.armBindGate();
 		const request = client
@@ -304,7 +304,7 @@ test("SDK request timeout does not cancel a gated start over the real socket", a
 
 test("a same-name start after terminal settlement creates a distinct operation", async () => {
 	const f = await fixture();
-	const client = await GajaewayClient.connectSocket(f.socket, { requestTimeoutMs: 5_000 });
+	const client = await SeoyuClient.connectSocket(f.socket, { requestTimeoutMs: 5_000 });
 	try {
 		const params = { name: "settled-retry", cwd: f.home, text: "fixture work" };
 		const first = await client.request<WorkStartResult>("work.start", params);

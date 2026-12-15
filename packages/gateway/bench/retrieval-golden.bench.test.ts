@@ -8,14 +8,14 @@ import { searchMemory } from "../src/memory/retrieve";
 type Golden = { query: string; expectedTopPath: string };
 const corpus = join(import.meta.dir, "fixtures/corpus");
 const pinnedHash = "dde74fa6af0b3d76cf8623ddc96ea26dce418bf24d863646f538fa4403cea531";
-const benchmark = process.env.GAJAEWAY_BENCH === "1" ? test : test.skip;
+const benchmark = process.env.SEOYU_BENCH === "1" ? test : test.skip;
 
 benchmark("frozen golden retrieval corpus has Hit@3 of 100%", async () => {
 	const names = (await readdir(corpus)).sort();
 	const contents = await Promise.all(names.map((name) => readFile(join(corpus, name))));
 	const hash = new Bun.CryptoHasher("sha256").update(Buffer.concat(contents)).digest("hex");
 	expect(hash).toBe(pinnedHash);
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-retrieval-bench-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-retrieval-bench-"));
 	try {
 		const root = await initializeMemory(home);
 		await cp(corpus, join(root, "projects"), { recursive: true });

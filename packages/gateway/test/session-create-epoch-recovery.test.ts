@@ -10,7 +10,7 @@ import { Store } from "../src/store";
 import { noRelay } from "./session-port.fake";
 
 test("a poisoned session-create key advances one epoch without retrying the old key", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-create-epoch-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-create-epoch-"));
 	const database = await Store.open(join(home, "gateway.db"));
 	const authority = { canonicalAgentDir: home, identity: `gjc:${home}` };
 	database.transaction((tx) =>
@@ -77,7 +77,7 @@ test("a poisoned session-create key advances one epoch without retrying the old 
 });
 
 test("generic and malformed create failures do not mint a new idempotency key or rotate the epoch", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-create-generic-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-create-generic-"));
 	const database = await Store.open(join(home, "gateway.db"));
 	const authority = { canonicalAgentDir: home, identity: `gjc:${home}` };
 	database.transaction((tx) =>
@@ -194,7 +194,7 @@ test("generic and malformed create failures do not mint a new idempotency key or
 });
 
 test("direct thrown create transport failures preserve the error, epoch, and idempotency key", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-create-thrown-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-create-thrown-"));
 	const database = await Store.open(join(home, "gateway.db"));
 	const authority = { canonicalAgentDir: home, identity: `gjc:${home}` };
 	database.transaction((tx) =>
@@ -277,7 +277,7 @@ function publicUndecidableCreate(referencedKey: string): CliResult {
 }
 
 test("gjc 0.18 operation_failed naming the sent create key as undecidable rotates one epoch to a fresh key", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-create-public-uncertain-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-create-public-uncertain-"));
 	const database = await Store.open(join(home, "gateway.db"));
 	const authority = { canonicalAgentDir: home, identity: `gjc:${home}` };
 	database.transaction((tx) =>
@@ -324,7 +324,7 @@ test("gjc 0.18 operation_failed naming the sent create key as undecidable rotate
 });
 
 test("gjc 0.18 operation_failed naming a different key is not proof about the sent key and retries it", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-create-foreign-ref-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-create-foreign-ref-"));
 	const database = await Store.open(join(home, "gateway.db"));
 	const authority = { canonicalAgentDir: home, identity: `gjc:${home}` };
 	database.transaction((tx) =>

@@ -6,7 +6,7 @@ import { ACK_TIMEOUT_MS, classifyDeliveryError, DeliveryService } from "../src/d
 import { Store } from "../src/store";
 
 test("delivery ledger expires only after the fifth definitive failure", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-ledger-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-ledger-"));
 	try {
 		const database = await Store.open(join(directory, "gateway.db"));
 		const ledger = new DeliveryService(database);
@@ -31,7 +31,7 @@ test("delivery ledger expires only after the fifth definitive failure", async ()
 });
 
 test("adapter failure stages map to the replay label: only a possibly-landed send is labeled", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-ledger-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-ledger-"));
 	try {
 		const database = await Store.open(join(directory, "gateway.db"));
 		const ledger = new DeliveryService(database);
@@ -90,7 +90,7 @@ test("adapter failure stages map to the replay label: only a possibly-landed sen
 });
 
 test("restart barriers can seed every retained unresolved terminal delivery", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-ledger-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-ledger-"));
 	try {
 		const database = await Store.open(join(directory, "gateway.db"));
 		let epoch = 0;
@@ -147,7 +147,7 @@ test("restart barriers can seed every retained unresolved terminal delivery", as
 });
 
 test("a failed attempt records an allowlisted last_error and the scheduled next_retry_at", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-ledger-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-ledger-"));
 	try {
 		const database = await Store.open(join(directory, "gateway.db"));
 		const ledger = new DeliveryService(database);
@@ -209,7 +209,7 @@ test("failure reasons map onto the allowlisted classification codes", () => {
 });
 
 test("ambiguous failures never expire by count", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-ledger-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-ledger-"));
 	try {
 		const database = await Store.open(join(directory, "gateway.db"));
 		const ledger = new DeliveryService(database);
@@ -231,7 +231,7 @@ test("ambiguous failures never expire by count", async () => {
 });
 
 test("retry backoff doubles from two seconds and caps at five minutes", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-ledger-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-ledger-"));
 	try {
 		const database = await Store.open(join(directory, "gateway.db"));
 		const ledger = new DeliveryService(database);
@@ -258,7 +258,7 @@ test("retry backoff doubles from two seconds and caps at five minutes", async ()
 });
 
 test("an age sweep expires stale unsettled rows and returns expiry evidence", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-ledger-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-ledger-"));
 	try {
 		const database = await Store.open(join(directory, "gateway.db"));
 		const ledger = new DeliveryService(database);
@@ -291,7 +291,7 @@ test("an age sweep expires stale unsettled rows and returns expiry evidence", as
 });
 
 test("counts include expired totals and the five newest metadata-only entries", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-ledger-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-ledger-"));
 	try {
 		const database = await Store.open(join(directory, "gateway.db"));
 		const ledger = new DeliveryService(database);
@@ -321,7 +321,7 @@ test("counts include expired totals and the five newest metadata-only entries", 
 });
 
 test("requeue-by-id and requeue-since reset eligible rows without touching confirmed rows", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-ledger-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-ledger-"));
 	try {
 		const database = await Store.open(join(directory, "gateway.db"));
 		const ledger = new DeliveryService(database);
@@ -350,7 +350,7 @@ test("requeue-by-id and requeue-since reset eligible rows without touching confi
 });
 
 test("a deterministic tail delivery id is admitted once across replay", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-ledger-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-ledger-"));
 	try {
 		const database = await Store.open(join(directory, "gateway.db"));
 		const ledger = new DeliveryService(database);
@@ -365,7 +365,7 @@ test("a deterministic tail delivery id is admitted once across replay", async ()
 });
 
 test("timed sweep does not re-broadcast fresh inflight rows until ack timeout expires", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-ledger-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-ledger-"));
 	try {
 		const database = await Store.open(join(directory, "gateway.db"));
 		const ledger = new DeliveryService(database);
@@ -390,7 +390,7 @@ test("timed sweep does not re-broadcast fresh inflight rows until ack timeout ex
 });
 
 test("onConnect sweep replays inflight rows immediately without waiting for ack timeout", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-ledger-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-ledger-"));
 	try {
 		const database = await Store.open(join(directory, "gateway.db"));
 		const ledger = new DeliveryService(database);
@@ -410,7 +410,7 @@ test("onConnect sweep replays inflight rows immediately without waiting for ack 
 });
 
 test("timed sweep re-broadcasts inflight rows after ack timeout for crash/lost-ack recovery", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-ledger-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-ledger-"));
 	try {
 		const database = await Store.open(join(directory, "gateway.db"));
 		const ledger = new DeliveryService(database);

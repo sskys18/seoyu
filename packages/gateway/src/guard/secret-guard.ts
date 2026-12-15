@@ -12,7 +12,7 @@ import { readAuthCredentialData } from "../broker-agent/agent-db";
  * - Format patterns for well-known credential shapes (Slack, Anthropic,
  *   OpenAI, JWT, GitHub, AWS, PEM private keys, OpenGateway, bearer tokens).
  * - Exact values the process can see: secret-named environment variables,
- *   files/directories named in GAJAEWAY_SECRET_GUARD_FILES, and the
+ *   files/directories named in SEOYU_SECRET_GUARD_FILES, and the
  *   credentials gjc keeps in its agent.db. Every 16-character window of each
  *   value, its reversal, its base64 (all three byte alignments, standard and
  *   URL-safe) and its hex is indexed, so whole values, fragments, encodings and
@@ -35,7 +35,7 @@ const IGNORED = /[\s\u200b-\u200d\u2060\ufeff'"`,+|\\]/u;
 /** Env names whose values are credentials (OG_API_KEY, SLACK_BOT_TOKEN, AWS_SECRET_ACCESS_KEY ...). */
 const SECRET_ENV_NAME =
 	/(?:^|_)(?:API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|PRIVATE_KEY|ACCESS_KEY|CREDENTIALS?|AUTH|COOKIE|SESSION)(?:$|_)/i;
-/** ...but not the ones that only point at a secret (SLACK_BOT_TOKEN_FILE, GAJAEWAY_SECRET_GUARD_FILES). */
+/** ...but not the ones that only point at a secret (SLACK_BOT_TOKEN_FILE, SEOYU_SECRET_GUARD_FILES). */
 const POINTER_ENV_NAME = /_(?:FILES?|PATH|DIR|URL|ENV)$/i;
 /** JSON keys whose string values are credentials in credential files and gjc's auth rows. */
 const SECRET_JSON_KEY = /token|secret|key|password|passwd|credential|refresh|access|private|cookie|auth|session/i;
@@ -96,8 +96,8 @@ export function secretSourcesFromEnv(
 			.map((item) => item.trim())
 			.filter(Boolean);
 	return {
-		files: [...(gatewayHome ? [join(gatewayHome, "secrets")] : []), ...list(env.GAJAEWAY_SECRET_GUARD_FILES, /:/)],
-		envNames: list(env.GAJAEWAY_SECRET_GUARD_ENV, /,/),
+		files: [...(gatewayHome ? [join(gatewayHome, "secrets")] : []), ...list(env.SEOYU_SECRET_GUARD_FILES, /:/)],
+		envNames: list(env.SEOYU_SECRET_GUARD_ENV, /,/),
 		env,
 		...(agentDir ? { gjcDatabase: join(agentDir, "agent.db") } : {}),
 	};

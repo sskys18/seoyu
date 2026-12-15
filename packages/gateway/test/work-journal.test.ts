@@ -9,7 +9,7 @@ import { ATTEMPT_UPDATED_SWEEP_SQL, HISTORY_SWEEP_SQL } from "../src/store/group
 const OLD = "2020-01-01T00:00:00.000Z";
 
 async function withDb(run: (path: string, database: Store, raw: Database) => void | Promise<void>) {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-journal-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-journal-"));
 	const path = join(directory, "gateway.db");
 	const database = await Store.open(path);
 	const raw = new Database(path);

@@ -60,7 +60,7 @@ const INSPECT_ENDPOINT_STALE = JSON.stringify({
 });
 
 test("gjc 0.18 endpoint_stale on inspect retires the saved session instead of reusing it", async () => {
-	const home = await tempDir("gajaeway-stale-inspect-");
+	const home = await tempDir("seoyu-stale-inspect-");
 	const database = await Store.open(join(home, "gateway.db"));
 	const authority = { canonicalAgentDir: home, identity: `gjc:${home}` };
 	database.transaction((tx) =>

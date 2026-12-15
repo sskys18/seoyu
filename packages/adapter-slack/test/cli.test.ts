@@ -11,18 +11,18 @@ test("Slack argv is resolved before connection work", () => {
 	expect(parseSlackArgs(["--help", "extra"]).kind).toBe("usage");
 	expect(parseSlackArgs(["--boot-now"])).toEqual({
 		kind: "usage",
-		message: `gajaeway-slack: unexpected argument --boot-now\n${SLACK_USAGE}`,
+		message: `seoyu-slack: unexpected argument --boot-now\n${SLACK_USAGE}`,
 	});
 });
 
 for (const flag of ["--help", "--version", "--boot-now"]) {
 	test(`Slack ${flag} exits without writing a lease`, async () => {
-		const home = await mkdtemp(join(tmpdir(), "gajaeway-slack-cli-"));
+		const home = await mkdtemp(join(tmpdir(), "seoyu-slack-cli-"));
 		try {
 			const child = Bun.spawn(["bun", join(import.meta.dir, "../src/main.ts"), flag], {
 				stdout: "pipe",
 				stderr: "pipe",
-				env: { ...process.env, GAJAEWAY_HOME: home },
+				env: { ...process.env, SEOYU_HOME: home },
 			});
 			const [stdout, stderr, code] = await Promise.all([
 				new Response(child.stdout).text(),

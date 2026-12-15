@@ -1,6 +1,6 @@
 import { access } from "node:fs/promises";
 import { join } from "node:path";
-import { GajaewayClient } from "@gajae-gateway/sdk";
+import { SeoyuClient } from "@gajae-gateway/sdk";
 import type { RunSetupOptions } from "./setup";
 import { enabledAdapters, runSetup } from "./setup";
 
@@ -14,7 +14,7 @@ export interface UpOptions extends Omit<RunSetupOptions, "home"> {
 }
 
 /**
- * `gajaeway up`: One-command setup and start for first-time users.
+ * `seoyu up`: One-command setup and start for first-time users.
  *
  * Checks for existing config.json; if missing, runs interactive setup.
  * Then starts the gateway daemon and enabled adapters in the background.
@@ -60,7 +60,7 @@ export async function runUp(options: UpOptions): Promise<void> {
 	let isRunning = false;
 
 	try {
-		const client = await GajaewayClient.connectSocket(socket);
+		const client = await SeoyuClient.connectSocket(socket);
 		try {
 			await client.status();
 			isRunning = true;
@@ -77,16 +77,16 @@ export async function runUp(options: UpOptions): Promise<void> {
 		log(`✓ Enabled adapters: ${adapters.join(", ")}`);
 		log("\nYou can now:");
 		log("  • Send a message to your bot on Discord/Slack/Telegram");
-		log("  • View status: gajaeway ops cycle");
-		log("  • Search memory: gajaeway memory search <query>");
-		log("\nStop with: gajaeway shutdown");
+		log("  • View status: seoyu ops cycle");
+		log("  • Search memory: seoyu memory search <query>");
+		log("\nStop with: seoyu shutdown");
 	} else {
 		// Try to start the gateway and adapters
 		log("Starting gateway and adapters...");
 
-		// Detect if we're in the source checkout (has dist/gajaeway-gateway)
+		// Detect if we're in the source checkout (has dist/seoyu-gateway)
 		// vs. running from installed binaries
-		const isSourceCheckout = await access(join(options.home, "..", "..", "dist", "gajaeway-gateway"))
+		const isSourceCheckout = await access(join(options.home, "..", "..", "dist", "seoyu-gateway"))
 			.then(() => true)
 			.catch(() => false);
 
@@ -95,7 +95,7 @@ export async function runUp(options: UpOptions): Promise<void> {
 		try {
 			// Start gateway daemon
 			// Use bun packages/gateway/src/main.ts if in source checkout, else use binary
-			const gatewayCmd = isSourceCheckout ? "bun" : "gajaeway-gateway";
+			const gatewayCmd = isSourceCheckout ? "bun" : "seoyu-gateway";
 			const gatewayArgs = isSourceCheckout ? ["packages/gateway/src/main.ts", "daemon"] : ["daemon"];
 
 			const gatewayProcess = spawn(gatewayCmd, gatewayArgs, { cwd: process.cwd() });
@@ -106,7 +106,7 @@ export async function runUp(options: UpOptions): Promise<void> {
 			// Start enabled adapters
 			const adapters = await enabledAdapters(options.home);
 			for (const adapter of adapters) {
-				const adapterCmd = isSourceCheckout ? "dist/gajaeway-" + adapter : "gajaeway-" + adapter;
+				const adapterCmd = isSourceCheckout ? "dist/seoyu-" + adapter : "seoyu-" + adapter;
 				const adapterProcess = spawn(adapterCmd, [], { cwd: process.cwd() });
 				// Don't wait for adapter; let it run in background
 			}
@@ -118,15 +118,15 @@ export async function runUp(options: UpOptions): Promise<void> {
 
 			log("\nYou can now:");
 			log("  • Send a message to your bot on Discord/Slack/Telegram");
-			log("  • View status: gajaeway ops cycle");
-			log("  • Search memory: gajaeway memory search <query>");
-			log("\nStop with: gajaeway shutdown");
+			log("  • View status: seoyu ops cycle");
+			log("  • Search memory: seoyu memory search <query>");
+			log("\nStop with: seoyu shutdown");
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			log(`Failed to start services: ${message}`);
 			log("\nAlternative: start manually in separate terminals:");
 			log("  Terminal 1: bun packages/gateway/src/main.ts daemon");
-			log("  Terminal 2: dist/gajaeway-discord");
+			log("  Terminal 2: dist/seoyu-discord");
 			throw error;
 		}
 	}

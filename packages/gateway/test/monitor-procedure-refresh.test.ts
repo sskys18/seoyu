@@ -49,22 +49,22 @@ async function harness(home: string) {
 const sha256 = (text: string) => new Bun.CryptoHasher("sha256").update(text).digest("hex");
 
 test("a procedure edit reaches the very next firing of a long-lived event-type session (#82)", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-procedure-refresh-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-procedure-refresh-"));
 	try {
 		const { database, registry, pipeline, prompts, sessions } = await harness(home);
-		const procedurePath = join(home, "memory", "ops", "gajaeway-feedback.md");
+		const procedurePath = join(home, "memory", "ops", "seoyu-feedback.md");
 		const before = "# Feedback procedure\nReport new friction items.";
 		await writeFile(procedurePath, before);
 		const monitor = registry.add({
 			name: "feedback",
 			trigger: { kind: "cron", schedule: "40 11 * * *" },
-			eventTypes: ["gajaeway.feedback"],
+			eventTypes: ["seoyu.feedback"],
 			burstPolicy: "serialize",
-			procedureFiles: ["memory/ops/gajaeway-feedback.md"],
+			procedureFiles: ["memory/ops/seoyu-feedback.md"],
 		});
-		expect(registry.get(monitor.monitorId)?.procedureFiles).toEqual(["memory/ops/gajaeway-feedback.md"]);
+		expect(registry.get(monitor.monitorId)?.procedureFiles).toEqual(["memory/ops/seoyu-feedback.md"]);
 
-		await pipeline.submitAwaitable(monitor.monitorId, "gajaeway.feedback", {});
+		await pipeline.submitAwaitable(monitor.monitorId, "seoyu.feedback", {});
 		expect(prompts).toHaveLength(1);
 		expect(prompts[0]).toContain("Report new friction items.");
 
@@ -73,7 +73,7 @@ test("a procedure edit reaches the very next firing of a long-lived event-type s
 		const after = `${before}\n${rule}`;
 		await writeFile(procedurePath, after);
 
-		await pipeline.submitAwaitable(monitor.monitorId, "gajaeway.feedback", {});
+		await pipeline.submitAwaitable(monitor.monitorId, "seoyu.feedback", {});
 		expect(prompts).toHaveLength(2);
 		// Same session, no rotation: the rule still arrives on this firing.
 		expect(sessions.size).toBe(1);
@@ -84,7 +84,7 @@ test("a procedure edit reaches the very next firing of a long-lived event-type s
 		const [second, first] = database.monitors.eventRows(monitor.monitorId);
 		expect(first?.stage).toBe("authored_no_delivery");
 		expect(JSON.parse(first!.procedure_json!)).toEqual([
-			expect.objectContaining({ path: "memory/ops/gajaeway-feedback.md", status: "ok", sha256: sha256(before) }),
+			expect.objectContaining({ path: "memory/ops/seoyu-feedback.md", status: "ok", sha256: sha256(before) }),
 		]);
 		expect(JSON.parse(second!.procedure_json!)).toEqual([
 			expect.objectContaining({ status: "ok", sha256: sha256(after) }),
@@ -96,7 +96,7 @@ test("a procedure edit reaches the very next firing of a long-lived event-type s
 });
 
 test("procedure files are confined to the workspace and report their state instead of failing the firing", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-procedure-confine-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-procedure-confine-"));
 	try {
 		const { database, registry, pipeline, prompts, workspace } = await harness(home);
 		await writeFile(join(home, "outside.md"), "secret doctrine");
@@ -141,7 +141,7 @@ test("procedure files are confined to the workspace and report their state inste
 });
 
 test("a monitor without procedure files keeps the pre-existing prompt and records no version", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-procedure-none-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-procedure-none-"));
 	try {
 		const { database, registry, pipeline, prompts } = await harness(home);
 		const monitor = registry.add({

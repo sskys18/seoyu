@@ -113,7 +113,7 @@ describe("ordinary text is left alone", () => {
 		`![chart](data:image/png;base64,${Buffer.from("PNG fake image bytes ".repeat(40)).toString("base64")})`,
 		"use sk-learn-style pipelines; the sk-ant- prefix marks Anthropic keys",
 		"Bearer tokens must never be posted; the bearer short-token is fine",
-		"https://github.com/Yeachan-Heo/gajae-way/pull/421#issuecomment-1234567890",
+		"https://github.com/sskys18/seoyu/pull/421#issuecomment-1234567890",
 		"형님, 점심은 국밥이 답입니다. eyJ로 시작하면 JWT일 수 있어요.",
 		"AKIA alone, apik_ alone, xoxb- alone, ghp_ alone",
 	];
@@ -162,7 +162,7 @@ describe("exact values", () => {
 		const g = guard({
 			env: {
 				SLACK_BOT_TOKEN_FILE: "/secrets/slack/slack-bot-token",
-				GAJAEWAY_SECRET_GUARD_FILES: "/secrets/slack:/secrets/model-auth",
+				SEOYU_SECRET_GUARD_FILES: "/secrets/slack:/secrets/model-auth",
 				CUSTOM_THING: fake.opaque,
 				SESSION_COOKIE: fake.opaqueRefresh,
 				HOME: "/data/home/with/a/long/path",
@@ -247,13 +247,13 @@ describe("exact values", () => {
 		expect(guard({ gjcDatabase: other }).knownSecrets).toBe(0);
 	});
 
-	test("sources come from GAJAEWAY_SECRET_GUARD_FILES, GAJAEWAY_SECRET_GUARD_ENV and the agent dir", () => {
+	test("sources come from SEOYU_SECRET_GUARD_FILES, SEOYU_SECRET_GUARD_ENV and the agent dir", () => {
 		const sources = secretSourcesFromEnv(
-			{ GAJAEWAY_SECRET_GUARD_FILES: "/secrets/slack:/secrets/model-auth", GAJAEWAY_SECRET_GUARD_ENV: "A, B" },
+			{ SEOYU_SECRET_GUARD_FILES: "/secrets/slack:/secrets/model-auth", SEOYU_SECRET_GUARD_ENV: "A, B" },
 			"/data/home/.gjc/agent",
-			"/data/gajaeway",
+			"/data/seoyu",
 		);
-		expect(sources.files).toEqual(["/data/gajaeway/secrets", "/secrets/slack", "/secrets/model-auth"]);
+		expect(sources.files).toEqual(["/data/seoyu/secrets", "/secrets/slack", "/secrets/model-auth"]);
 		expect(sources.envNames).toEqual(["A", "B"]);
 		expect(sources.gjcDatabase).toBe("/data/home/.gjc/agent/agent.db");
 	});
@@ -373,7 +373,7 @@ describe("frames", () => {
 	});
 });
 
-test("gajaeway-gateway redact filters stdin to stdout with the same sources", async () => {
+test("seoyu-gateway redact filters stdin to stdout with the same sources", async () => {
 	const child = Bun.spawn([process.execPath, join(import.meta.dir, "../src/main.ts"), "redact"], {
 		stdin: new TextEncoder().encode(`post ${fake.opaque} and ${fake.github}\n`),
 		stdout: "pipe",
@@ -386,7 +386,7 @@ test("gajaeway-gateway redact filters stdin to stdout with the same sources", as
 });
 
 test("integration: a persona reply leaves the gateway socket redacted", async () => {
-	const directory = tempDir("gajaeway-secret-guard-");
+	const directory = tempDir("seoyu-secret-guard-");
 	const secretFile = join(directory, "og-key");
 	writeFileSync(secretFile, fake.opaque);
 	const config: GatewayConfig = {

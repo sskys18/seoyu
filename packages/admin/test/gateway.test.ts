@@ -163,7 +163,7 @@ function retryScheduler() {
 }
 
 test("admin startup retries with its own backoff until the gateway is available", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-admin-startup-retry-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-admin-startup-retry-"));
 	const path = join(directory, "gateway.sock");
 	const retries = retryScheduler();
 	const logs: string[] = [];
@@ -195,7 +195,7 @@ test("admin startup retries with its own backoff until the gateway is available"
 });
 
 test("the admin gateway reconnects without replaying work and reattaches events once", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-admin-gateway-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-admin-gateway-"));
 	const path = join(directory, "gateway.sock");
 	let first: ReturnType<typeof listenGateway> | undefined;
 	let second: ReturnType<typeof listenGateway> | undefined;
@@ -267,7 +267,7 @@ test("the admin gateway reconnects without replaying work and reattaches events 
 });
 
 test("reconnect backoff escalates through crash loops and resets only after stable uptime", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-admin-retry-backoff-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-admin-retry-backoff-"));
 	const path = join(directory, "gateway.sock");
 	let initial: ReturnType<typeof listenGateway> | undefined;
 	let replacement: ReturnType<typeof listenGateway> | undefined;
@@ -340,7 +340,7 @@ test("reconnect backoff escalates through crash loops and resets only after stab
 });
 
 test("disconnect and shutdown cancel stability timers and stale callbacks cannot reset backoff", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-admin-stability-fence-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-admin-stability-fence-"));
 	const path = join(directory, "gateway.sock");
 	let initial: ReturnType<typeof listenGateway> | undefined;
 	let gateway: AdminGateway | undefined;
@@ -377,7 +377,7 @@ test("disconnect and shutdown cancel stability timers and stale callbacks cannot
 });
 
 test("shutdown clears a scheduled retry", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-admin-retry-close-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-admin-retry-close-"));
 	const path = join(directory, "gateway.sock");
 	let initial: ReturnType<typeof listenGateway> | undefined;
 	let replacement: ReturnType<typeof listenGateway> | undefined;
@@ -404,7 +404,7 @@ test("shutdown clears a scheduled retry", async () => {
 });
 
 test("shutdown clears the stability timer for an attached gateway", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-admin-stability-close-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-admin-stability-close-"));
 	const path = join(directory, "gateway.sock");
 	let server: ReturnType<typeof listenGateway> | undefined;
 	let gateway: AdminGateway | undefined;
@@ -425,7 +425,7 @@ test("shutdown clears the stability timer for an attached gateway", async () => 
 });
 
 test("throwing connection observers cannot block shutdown or later notifications", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-admin-connection-observer-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-admin-connection-observer-"));
 	const path = join(directory, "gateway.sock");
 	let server: ReturnType<typeof listenGateway> | undefined;
 	let gateway: AdminGateway | undefined;
@@ -453,7 +453,7 @@ test("throwing connection observers cannot block shutdown or later notifications
 });
 
 test("shutdown aborts an in-flight reconnect negotiation", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-admin-negotiation-close-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-admin-negotiation-close-"));
 	const path = join(directory, "gateway.sock");
 	let initial: ReturnType<typeof listenGateway> | undefined;
 	let negotiating: ReturnType<typeof listenGateway> | undefined;

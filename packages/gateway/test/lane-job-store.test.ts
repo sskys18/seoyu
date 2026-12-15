@@ -27,7 +27,7 @@ afterAll(async () => {
 /** Opens a database in a persistent directory so repeated calls simulate restarts of the SAME deployment. */
 async function openDatabase(): Promise<Store> {
 	if (directories.length === 0) {
-		directories.push(await mkdtemp(join(tmpdir(), "gajaeway-lanejob-")));
+		directories.push(await mkdtemp(join(tmpdir(), "seoyu-lanejob-")));
 	}
 	return Store.open(join(directories[0], "gateway.db"));
 }

@@ -33,10 +33,10 @@ import {
 	ProtocolError,
 	WORK_JOBS_MAX_LIMIT,
 } from "@gajae-gateway/protocol";
-import { GajaewayClient } from "@gajae-gateway/sdk";
+import { SeoyuClient } from "@gajae-gateway/sdk";
 import pkg from "../package.json";
 
-import type { GjcInstallRunner } from "./gjc-install";
+import { type GjcInstallRunner, readPinnedGjcVersion } from "./gjc-install";
 import {
 	columnNames,
 	type ListOptions,
@@ -67,7 +67,6 @@ import {
 	serviceUsage,
 } from "./services";
 import { type RunSetupOptions, runSetup } from "./setup";
-import { parseUpdateArgs, readPinnedGjcVersion, renderUpdate, runUpdate, type UpdateDeps } from "./update";
 
 /**
  * Replaces C0 control characters (0x00–0x1f) and DEL (0x7f) with a space.
@@ -89,8 +88,8 @@ function stripControlCharacters(value: string): string {
 async function connectGatewaySocket(
 	path: string,
 	options: { readonly requestTimeoutMs?: number } = {},
-): Promise<GajaewayClient> {
-	return GajaewayClient.connectSocketWithBackoff(path, { ...options, deadlineMs: 30_000 });
+): Promise<SeoyuClient> {
+	return SeoyuClient.connectSocketWithBackoff(path, { ...options, deadlineMs: 30_000 });
 }
 
 function successorRefusalMessage(error: unknown): string | undefined {
@@ -121,8 +120,8 @@ function successorRefusalMessage(error: unknown): string | undefined {
 	return undefined;
 }
 
-export function socketPath(home = process.env.GAJAEWAY_HOME): string {
-	return `${home ?? `${process.env.HOME ?? "~"}/.gajaeway`}/gateway.sock`;
+export function socketPath(home = process.env.SEOYU_HOME): string {
+	return `${home ?? `${process.env.HOME ?? "~"}/.seoyu`}/gateway.sock`;
 }
 
 /**
@@ -143,14 +142,13 @@ export const COMMANDS = [
 	"work",
 	"services",
 	"migrate",
-	"update",
 	"setup",
 ] as const;
 
 export const CLI_USAGE =
-	"usage: gajaeway [--version] [--socket PATH] status|shutdown|chat|daemon run|sessions list [--json] [--fields a,b,c] [--limit N] [--offset N]|sessions inspect <originKey-or-index>|memory audit|memory search <query>|monitors ... (settle <eventId>|retry <eventId>|test <id> [--type T] [--payload J] [--wait[=SECONDS]])|work run|start <name> [--cwd DIR] [--repo PATH|URL [--base REF]] [--resume] [--model ID|--preset NAME] [--notify originKey (start only)] [--successor-of NAME --source-op REF --source-session ID --acknowledge-unresolved (start only; requires --repo and --base FULL_SHA; no --cwd/--resume)] <text>|work status <name>|work steer <name> <text>|work retire [--force] <name>|work retire --all-dead|work jobs [--limit N] [--offset N]|ops backup <path>|ops deliveries [--since ISO] [--state S] [--limit N] [--json]|ops redeliver <deliveryId>|ops redeliver --since <iso>|ops cycle [--limit N] [--offset N] [--json]|ops integrity|ops restart-stack [--status|--recover --confirm-service-manager-settled]|services install|repair --bin-dir DIR [--launch-agents-dir DIR] [--unit-dir DIR] [--platform darwin|linux]|migrate [--source PATH] [--target PATH] [--dry-run]|update [--check] [--force] [--bin-dir DIR] [--no-restart]|setup [--from-env] [--adapters discord,slack,telegram] [--owner ID] [--discord-app-id ID]|setup --status|setup --broker-agent [--from DIR] (work run waits for a response; caller timeout does not end the attempt); cron timezone is an IANA zone and defaults to the gateway host's local timezone";
+	"usage: seoyu [--version] [--socket PATH] status|shutdown|chat|daemon run|sessions list [--json] [--fields a,b,c] [--limit N] [--offset N]|sessions inspect <originKey-or-index>|memory audit|memory search <query>|monitors ... (settle <eventId>|retry <eventId>|test <id> [--type T] [--payload J] [--wait[=SECONDS]])|work run|start <name> [--cwd DIR] [--repo PATH|URL [--base REF]] [--resume] [--model ID|--preset NAME] [--notify originKey (start only)] [--successor-of NAME --source-op REF --source-session ID --acknowledge-unresolved (start only; requires --repo and --base FULL_SHA; no --cwd/--resume)] <text>|work status <name>|work steer <name> <text>|work retire [--force] <name>|work retire --all-dead|work jobs [--limit N] [--offset N]|ops backup <path>|ops deliveries [--since ISO] [--state S] [--limit N] [--json]|ops redeliver <deliveryId>|ops redeliver --since <iso>|ops cycle [--limit N] [--offset N] [--json]|ops integrity|ops restart-stack [--status|--recover --confirm-service-manager-settled]|services install|repair --bin-dir DIR [--launch-agents-dir DIR] [--unit-dir DIR] [--platform darwin|linux]|migrate [--source PATH] [--target PATH] [--dry-run]|setup [--from-env] [--adapters discord,slack,telegram] [--owner ID] [--discord-app-id ID]|setup --status|setup --broker-agent [--from DIR] (work run waits for a response; caller timeout does not end the attempt); cron timezone is an IANA zone and defaults to the gateway host's local timezone";
 
-/** Usage errors exit 2, as `gajaeway-gateway` does; 1 stays a runtime failure. */
+/** Usage errors exit 2, as `seoyu-gateway` does; 1 stays a runtime failure. */
 export const USAGE_EXIT_CODE = 2;
 
 /** The usage text when `command` cannot be dispatched, undefined when it can. */
@@ -159,7 +157,7 @@ export function usageFor(command: string | undefined): string | undefined {
 }
 
 export function parseArgs(args: string[]): { command?: string; rest: string[]; socket: string } {
-	let socket = process.env.GAJAEWAY_SOCKET_PATH ?? socketPath();
+	let socket = process.env.SEOYU_SOCKET_PATH ?? socketPath();
 	const rest: string[] = [];
 	for (let i = 0; i < args.length; i++) {
 		if (args[i] === "--socket") socket = args[++i] ?? socket;
@@ -169,7 +167,7 @@ export function parseArgs(args: string[]): { command?: string; rest: string[]; s
 }
 
 function gatewayHome(): string {
-	return process.env.GAJAEWAY_HOME ?? `${process.env.HOME ?? "~"}/.gajaeway`;
+	return process.env.SEOYU_HOME ?? `${process.env.HOME ?? "~"}/.seoyu`;
 }
 
 export interface MainOptions {
@@ -183,8 +181,6 @@ export interface MainOptions {
 		readonly launch?: Omit<LaunchRestartOptions, "home">;
 		readonly run?: Omit<RunRestartOptions, "home" | "id">;
 	};
-	/** Test seams for `update`; the real path hits GitHub and the service manager. */
-	readonly update?: UpdateDeps;
 }
 
 export type ServicesAction = "install" | "repair";
@@ -235,7 +231,7 @@ interface ParsedMonitorUpdateArgs {
 }
 
 const MONITOR_UPDATE_USAGE =
-	"usage: gajaeway monitors update <id> (--json '<partial MonitorSpec JSON>'|--schedule '<cron>' [--enabled true|false]|--enabled true|false [--schedule '<cron>'])";
+	"usage: seoyu monitors update <id> (--json '<partial MonitorSpec JSON>'|--schedule '<cron>' [--enabled true|false]|--enabled true|false [--schedule '<cron>'])";
 
 function parseMonitorUpdateArgs(args: readonly string[]): ParsedMonitorUpdateArgs {
 	const [monitorId, ...options] = args;
@@ -289,9 +285,9 @@ interface ParsedMonitorTestArgs {
 	readonly waitSeconds?: number;
 }
 
-const MONITOR_TEST_USAGE = "usage: gajaeway monitors test <id> [--type T] [--payload J] [--wait[=SECONDS]]";
+const MONITOR_TEST_USAGE = "usage: seoyu monitors test <id> [--type T] [--payload J] [--wait[=SECONDS]]";
 const MONITOR_WAIT_ERROR = `${MONITOR_TEST_USAGE}\n--wait expects a finite non-negative integer up to 86400`;
-const MONITOR_OPERATOR_USAGE = "usage: gajaeway monitors settle <eventId>|retry <eventId>";
+const MONITOR_OPERATOR_USAGE = "usage: seoyu monitors settle <eventId>|retry <eventId>";
 
 function parseMonitorEventOperatorArgs(args: readonly string[]): string {
 	const eventId = args[0];
@@ -340,7 +336,7 @@ function parseMonitorTestArgs(args: readonly string[]): ParsedMonitorTestArgs {
 
 const TERMINAL_MONITOR_STAGES = new Set(["delivered", "authored_no_delivery", "failed", "failed_no_retry", "skipped"]);
 
-function waitForMonitorStage(client: GajaewayClient, eventId: string, timeoutSeconds: number): Promise<string> {
+function waitForMonitorStage(client: SeoyuClient, eventId: string, timeoutSeconds: number): Promise<string> {
 	return new Promise((resolve) => {
 		let stage = "admitted";
 		let settled = false;
@@ -360,7 +356,7 @@ function waitForMonitorStage(client: GajaewayClient, eventId: string, timeoutSec
 			stage = event.stage;
 			if (TERMINAL_MONITOR_STAGES.has(stage)) finish();
 		});
-		// GajaewayClient.on may synchronously replay an event held before the
+		// SeoyuClient.on may synchronously replay an event held before the
 		// monitor.test response; if that event was terminal, clean up the now
 		// installed listener rather than starting the timeout.
 		if (settled) unsubscribe();
@@ -368,7 +364,7 @@ function waitForMonitorStage(client: GajaewayClient, eventId: string, timeoutSec
 	});
 }
 /**
- * Operator runtime-cycle view (`gajaeway ops cycle`).
+ * Operator runtime-cycle view (`seoyu ops cycle`).
  *
  * Rendering contract:
  * - The aggregate phase line always prints.
@@ -489,7 +485,7 @@ export function renderCycle(cycle: OpsCycleResult): string[] {
 }
 
 /**
- * Exit-code contract for `gajaeway ops cycle`: 0 only when the projection is
+ * Exit-code contract for `seoyu ops cycle`: 0 only when the projection is
  * healthy. Extracted so the automation-facing contract is pinned by tests.
  */
 export function cycleExitCode(cycle: OpsCycleResult): number {
@@ -521,9 +517,9 @@ export function sloExitCode(result: OpsSloResult): number {
 }
 
 const OPS_USAGE =
-	"usage: gajaeway ops backup <path>|deliveries [--since ISO] [--state S] [--limit N] [--json]|redeliver <deliveryId>|redeliver --since <iso>|slo [--days N] [--json]|cycle [--limit N] [--offset N] [--json]|integrity|restart-stack [--status|--recover --confirm-service-manager-settled]";
+	"usage: seoyu ops backup <path>|deliveries [--since ISO] [--state S] [--limit N] [--json]|redeliver <deliveryId>|redeliver --since <iso>|slo [--days N] [--json]|cycle [--limit N] [--offset N] [--json]|integrity|restart-stack [--status|--recover --confirm-service-manager-settled]";
 
-const OPS_CYCLE_USAGE = "usage: gajaeway ops cycle [--limit N] [--offset N] [--json]";
+const OPS_CYCLE_USAGE = "usage: seoyu ops cycle [--limit N] [--offset N] [--json]";
 
 function parseOpsCycleArgs(args: readonly string[]): { params: OpsCycleParams; json: boolean } {
 	const params: { limit?: number; offset?: number } = {};
@@ -634,7 +630,7 @@ export function renderDeliveries(result: OpsDeliveriesResult): string[] {
 const CHAT_TURN_TIMEOUT_MS = 30 * 60_000;
 
 async function chat(socket: string): Promise<void> {
-	let client: GajaewayClient;
+	let client: SeoyuClient;
 	try {
 		client = await connectGatewaySocket(socket);
 	} catch {
@@ -704,7 +700,7 @@ export interface PollMemoryOpClock {
  * If the CLI wait expires before completion, report 'still running' instead of failure.
  */
 export async function pollMemoryOp(
-	client: Pick<GajaewayClient, "request">,
+	client: Pick<SeoyuClient, "request">,
 	opRef: string,
 	maxWaitMs = 300_000, // 5 min default CLI timeout
 	pollIntervalMs = 1_000,
@@ -739,7 +735,7 @@ export async function pollMemoryOp(
 	// CLI wait expired, but operation may still be running on the server
 	const waitedMs = now() - startTime;
 	console.error(
-		`memory operation still running (${Math.round(operationElapsedMs / 1000)}s operation elapsed; CLI wait ended after ${Math.round(waitedMs / 1000)}s).\nCheck status: gajaeway memory status ${opRef}`,
+		`memory operation still running (${Math.round(operationElapsedMs / 1000)}s operation elapsed; CLI wait ended after ${Math.round(waitedMs / 1000)}s).\nCheck status: seoyu memory status ${opRef}`,
 	);
 	return { status: "still_running", elapsedMs: operationElapsedMs };
 }
@@ -781,7 +777,7 @@ export async function main(args = process.argv.slice(2), options: MainOptions = 
 			case "daemon":
 				if (parsed.rest[0] === "run")
 					console.log("Launch the gateway out-of-band with: bun packages/gateway/src/main.ts daemon");
-				else throw new Error("usage: gajaeway daemon run");
+				else throw new Error("usage: seoyu daemon run");
 				break;
 			// Flag validation happens before the socket connect so a bad
 			// `--fields`/`--limit` fails fast without a running gateway.
@@ -834,7 +830,7 @@ export async function main(args = process.argv.slice(2), options: MainOptions = 
 						console.log(`bootstrapDiagnostics: ${session.bootstrap.diagnostics.join(", ") || "-"}`);
 					} else
 						throw new Error(
-							`usage: gajaeway sessions list [--json] [--fields ${columnNames(SESSION_COLUMNS).join(",")}] [--limit N] [--offset N]|inspect <originKey-or-index>`,
+							`usage: seoyu sessions list [--json] [--fields ${columnNames(SESSION_COLUMNS).join(",")}] [--limit N] [--offset N]|inspect <originKey-or-index>`,
 						);
 				} finally {
 					await client.close();
@@ -856,15 +852,15 @@ export async function main(args = process.argv.slice(2), options: MainOptions = 
 					// has to come back, so it must not need the gateway to answer first.
 					// It also runs detached: restarting the gateway kills a persona turn that
 					// invoked it, which must not end the sequence half-applied (issue #54).
-					const usage = "usage: gajaeway ops restart-stack [--status]|--recover --confirm-service-manager-settled";
+					const usage = "usage: seoyu ops restart-stack [--status]|--recover --confirm-service-manager-settled";
 					const home = gatewayHome();
 					const flag = parsed.rest[1];
 					if (flag === "--run" && parsed.rest.length === 3 && parsed.rest[2]) {
 						// Resolve the gjc version to pin after broker restart: the explicit
 						// env override wins, otherwise read the release manifest's pin.
-						let gjcVersionToPinAfterBrokerRestart = process.env.GAJAEWAY_GJC_VERSION_TO_PIN;
+						let gjcVersionToPinAfterBrokerRestart = process.env.SEOYU_GJC_VERSION_TO_PIN;
 						if (gjcVersionToPinAfterBrokerRestart === undefined) {
-							const binDir = process.env.GAJAEWAY_BIN_DIR;
+							const binDir = process.env.SEOYU_BIN_DIR;
 							if (binDir !== undefined) {
 								try {
 									gjcVersionToPinAfterBrokerRestart = await readPinnedGjcVersion(join(binDir, "package.json"));
@@ -879,9 +875,9 @@ export async function main(args = process.argv.slice(2), options: MainOptions = 
 							home,
 							id: parsed.rest[2],
 							gatewaySocketPath: parsed.socket,
-							...(process.env.GAJAEWAY_LAUNCH_AGENTS_DIR === undefined
+							...(process.env.SEOYU_LAUNCH_AGENTS_DIR === undefined
 								? {}
-								: { launchAgentsDir: process.env.GAJAEWAY_LAUNCH_AGENTS_DIR }),
+								: { launchAgentsDir: process.env.SEOYU_LAUNCH_AGENTS_DIR }),
 							...(gjcVersionToPinAfterBrokerRestart === undefined ? {} : { gjcVersionToPinAfterBrokerRestart }),
 						});
 						for (const line of renderRestartReceipt(receipt)) console.log(line);
@@ -912,7 +908,7 @@ export async function main(args = process.argv.slice(2), options: MainOptions = 
 							gatewaySocketPath: parsed.socket,
 						});
 						console.log(`restart-stack ${receipt.id}: queued (supervisor pid ${supervisorPid})`);
-						console.log("read the outcome with: gajaeway ops restart-stack --status");
+						console.log("read the outcome with: seoyu ops restart-stack --status");
 					} else throw new Error(usage);
 					break;
 				}
@@ -926,7 +922,7 @@ export async function main(args = process.argv.slice(2), options: MainOptions = 
 						Number.isFinite(Date.parse(parsed.rest[2]))
 					)
 						redeliverParams = { since: parsed.rest[2] };
-					else throw new Error("usage: gajaeway ops redeliver <deliveryId>|--since <iso>");
+					else throw new Error("usage: seoyu ops redeliver <deliveryId>|--since <iso>");
 				}
 				const client = await connectGatewaySocket(parsed.socket);
 				try {
@@ -959,7 +955,7 @@ export async function main(args = process.argv.slice(2), options: MainOptions = 
 				break;
 			}
 			case "memory": {
-				const usage = "usage: gajaeway memory audit|autolink|search <query>|status <opRef>";
+				const usage = "usage: seoyu memory audit|autolink|search <query>|status <opRef>";
 				// An unrecognised argument is refused before the socket is opened rather
 				// than ignored: a run of `memory audit --fix` that silently degraded to a
 				// plain audit would read as a repair attempt that reproduced the failure.
@@ -1050,8 +1046,8 @@ export async function main(args = process.argv.slice(2), options: MainOptions = 
 							console.error(
 								`invalid monitor ${escapedId} (${escapedName})${bad.loadable ? "" : " does not run"}: ${escapedReason}. ${
 									bad.loadable
-										? `Fix it with: gajaeway monitors update ${escapedId} --schedule "<five-field cron>"`
-										: `Remove it with: gajaeway monitors remove ${escapedId}`
+										? `Fix it with: seoyu monitors update ${escapedId} --schedule "<five-field cron>"`
+										: `Remove it with: seoyu monitors remove ${escapedId}`
 								}`,
 							);
 						}
@@ -1088,7 +1084,7 @@ export async function main(args = process.argv.slice(2), options: MainOptions = 
 						if (!result.done) process.exitCode = 1;
 					} else
 						throw new Error(
-							`usage: gajaeway monitors add --json '<MonitorSpec json>'|update <id> (--json '<partial MonitorSpec JSON>'|--schedule '<cron>' [--enabled true|false]|--enabled true|false [--schedule '<cron>'])|list [--json] [--fields ${columnNames(MONITOR_COLUMNS).join(",")}] [--limit N] [--offset N]|inspect <id>|remove <id>|settle <eventId>|retry <eventId>|test <id> [--type T] [--payload J] [--wait[=SECONDS]]`,
+							`usage: seoyu monitors add --json '<MonitorSpec json>'|update <id> (--json '<partial MonitorSpec JSON>'|--schedule '<cron>' [--enabled true|false]|--enabled true|false [--schedule '<cron>'])|list [--json] [--fields ${columnNames(MONITOR_COLUMNS).join(",")}] [--limit N] [--offset N]|inspect <id>|remove <id>|settle <eventId>|retry <eventId>|test <id> [--type T] [--payload J] [--wait[=SECONDS]]`,
 						);
 				} finally {
 					await client.close();
@@ -1098,13 +1094,13 @@ export async function main(args = process.argv.slice(2), options: MainOptions = 
 			case "work": {
 				const [command, ...args] = parsed.rest;
 				const usage =
-					'usage: gajaeway work run|start <name> [--cwd DIR] [--repo PATH|URL [--base REF]] [--resume] [--model ID|--preset NAME] [--successor-of NAME --source-op REF --source-session ID --acknowledge-unresolved (start only; requires --repo and --base FULL_SHA; no --cwd/--resume)] "<task text>"|status <name>|steer <name> <text>|retire <name>|jobs|directive add "<text>"|directive list|directive remove <id>';
+					'usage: seoyu work run|start <name> [--cwd DIR] [--repo PATH|URL [--base REF]] [--resume] [--model ID|--preset NAME] [--successor-of NAME --source-op REF --source-session ID --acknowledge-unresolved (start only; requires --repo and --base FULL_SHA; no --cwd/--resume)] "<task text>"|status <name>|steer <name> <text>|retire <name>|jobs|directive add "<text>"|directive list|directive remove <id>';
 				if (command === "dispose") {
 					const [name, ...flags] = args;
 					const values: Record<string, string> = {};
 					let dryRun = false;
 					const disposeUsage =
-						"usage: gajaeway work dispose <name> --op-ref REF --reason TEXT --evidence REF --key KEY [--dry-run]";
+						"usage: seoyu work dispose <name> --op-ref REF --reason TEXT --evidence REF --key KEY [--dry-run]";
 					if (!name || name.startsWith("--")) throw new Error(disposeUsage);
 					for (let i = 0; i < flags.length; i++) {
 						const flag = flags[i];
@@ -1451,17 +1447,6 @@ export async function main(args = process.argv.slice(2), options: MainOptions = 
 			case "migrate":
 				await migrate(parseMigrateArgs(parsed.rest));
 				break;
-			case "update": {
-				const update = parseUpdateArgs(parsed.rest);
-				const result = await runUpdate({
-					args: update,
-					home: gatewayHome(),
-					gatewaySocketPath: parsed.socket,
-					...(options.update === undefined ? {} : { deps: options.update }),
-				});
-				for (const line of renderUpdate(result)) console.log(line);
-				break;
-			}
 			case "setup": {
 				// Socket-free: setup runs before any gateway exists.
 				await runSetup(parsed.rest, { home: gatewayHome(), ...options.setup });

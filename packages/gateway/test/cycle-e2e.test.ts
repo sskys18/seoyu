@@ -54,7 +54,7 @@ function testConfig(dir: string): GatewayConfig {
 }
 
 test("projector reads durable rows through the database and stays fail-closed", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-cycle-db-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-cycle-db-"));
 	const database = await Store.open(join(directory, "gateway.db"));
 	try {
 		const key = "discord/dm/c1/peer=p1";
@@ -138,7 +138,7 @@ test("projector reads durable rows through the database and stays fail-closed", 
 });
 
 test("origins unbound by a broker cutover stay ungated until a later rebind touches them", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-cycle-cutover-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-cycle-cutover-"));
 	const database = await Store.open(join(directory, "gateway.db"));
 	try {
 		const key = "discord/dm/c1/peer=p1";
@@ -180,7 +180,7 @@ class FailingBindPort extends ScriptedSessionPort {
 }
 
 test("a cutover origin whose post-cutover inbound turn fails its first bind is gated again", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-cycle-cutover-bind-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-cycle-cutover-bind-"));
 	const database = await Store.open(join(directory, "gateway.db"));
 	const canonicalAgentDir = join(directory, "canonical-agent");
 	const key = "discord/dm/c1/peer=p1";
@@ -242,7 +242,7 @@ test("a cutover origin whose post-cutover inbound turn fails its first bind is g
 });
 
 test("monitor events admitted after a cutover gate exactly the session origin dispatch would bind", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-cycle-cutover-monitor-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-cycle-cutover-monitor-"));
 	const database = await Store.open(join(directory, "gateway.db"));
 	try {
 		const key = "monitor/eventtype/build.done/parent=m1";
@@ -302,7 +302,7 @@ test("monitor events admitted after a cutover gate exactly the session origin di
 });
 
 test("starvation is judged per origin from turn_state: an old accepted trigger is busy, an old unbound row alone is starved", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-cycle-starve-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-cycle-starve-"));
 	const database = await Store.open(join(directory, "gateway.db"));
 	try {
 		const key = "discord/dm/c1/peer=p1";
@@ -364,7 +364,7 @@ test("starvation is judged per origin from turn_state: an old accepted trigger i
 });
 
 test("monitor authoring loss gates ops.cycle while delivery stays healthy, and clears on recovery (#160)", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-cycle-monitor-loss-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-cycle-monitor-loss-"));
 	const database = await Store.open(join(directory, "gateway.db"));
 	try {
 		const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
@@ -417,7 +417,7 @@ test("monitor authoring loss gates ops.cycle while delivery stays healthy, and c
 });
 
 test("issue #189: consecutive failed_no_retry monitor events degrade the projection; one delivery clears it", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-cycle-monitor-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-cycle-monitor-"));
 	const database = await Store.open(join(directory, "gateway.db"));
 	try {
 		const fire = (id: string) =>
@@ -465,7 +465,7 @@ test("issue #189: consecutive failed_no_retry monitor events degrade the project
 });
 
 test("issue #369: contract-unmet events are terminal dispatch failures, not pre-author losses", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-cycle-contract-unmet-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-cycle-contract-unmet-"));
 	const database = await Store.open(join(directory, "gateway.db"));
 	try {
 		const fire = (id: string) =>
@@ -511,7 +511,7 @@ test("issue #369: contract-unmet events are terminal dispatch failures, not pre-
 });
 
 test("ops.cycle serves a fresh fail-closed snapshot and broker provisioning status without a BrokerClient", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-cycle-e2e-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-cycle-e2e-"));
 	const config = testConfig(directory);
 	const database = await Store.open(config.dbPath);
 	const key = "discord/dm/c1/peer=p1";
@@ -584,7 +584,7 @@ test("ops.cycle serves a fresh fail-closed snapshot and broker provisioning stat
 });
 
 test("session_rebound dispatch failure cause reaches ops.cycle diagnostics (#600)", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-cycle-600-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-cycle-600-"));
 	const config = testConfig(directory);
 	const database = await Store.open(config.dbPath);
 	let databaseClosed = false;
@@ -790,7 +790,7 @@ test("session_rebound dispatch failure cause reaches ops.cycle diagnostics (#600
 });
 
 test("ops.cycle pages 1200 session rows under the frame cap without hiding whole-home gates (#574)", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-cycle-574-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-cycle-574-"));
 	const config = testConfig(directory);
 	const database = await Store.open(config.dbPath);
 	let databaseClosed = false;

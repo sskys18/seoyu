@@ -422,7 +422,7 @@ function withoutAgentDir(args: readonly string[]): string[] {
 }
 
 function stubReply(_prompt: string): string {
-	return process.env.GAJAEWAY_TEST_STUB_REPLY ?? "stub reply";
+	return process.env.SEOYU_TEST_STUB_REPLY ?? "stub reply";
 }
 
 /** A fake `Bun.spawn` child whose stdin lines drive the relay and whose stdout carries its frames. */

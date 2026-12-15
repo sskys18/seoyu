@@ -139,7 +139,7 @@ test("next cron fire reports the configured wall-clock time as a UTC instant", (
 });
 
 test("cron timezone validation rejects invalid zones and defaults to the gateway local zone", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-cron-timezone-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-cron-timezone-"));
 	const database = await Store.open(join(directory, "gateway.db"));
 	try {
 		const registry = new MonitorRegistry(database);
@@ -218,8 +218,8 @@ test("webhook refuses non-loopback exposure without explicit opt-in", () => {
 });
 
 test("watcher and script honor allowlists and ActionGuard", async () => {
-	const root = await mkdtemp(join(tmpdir(), "gajaeway-trigger-"));
-	const outside = await mkdtemp(join(tmpdir(), "gajaeway-outside-"));
+	const root = await mkdtemp(join(tmpdir(), "seoyu-trigger-"));
+	const outside = await mkdtemp(join(tmpdir(), "seoyu-outside-"));
 	try {
 		const paths: string[] = [];
 		const stop = await startWatcher(root, [root], (path) => paths.push(path), 5);
@@ -258,28 +258,31 @@ test("default memory monitors seed per-name and respect operator removals", asyn
 	const { MonitorRegistry: Registry } = await import("../src/monitors/registry");
 	const { seedDefaultMonitors } = await import("../src/monitors/defaults");
 
-	// Fresh DB seeds all 3 monitors
-	const dir = await mkTemp(joinPath(tmp(), "gajaeway-seed-"));
+	// Seeding is an explicit opt-in, and a disabled call consumes no flags.
+	const dir = await mkTemp(joinPath(tmp(), "seoyu-seed-"));
 	const database = await Db.open(joinPath(dir, "gateway.db"));
 	const registry = new Registry(database);
-	expect(seedDefaultMonitors(registry, database)).toBe(3);
+	expect(seedDefaultMonitors(registry, database, false)).toBe(0);
+	expect(registry.list()).toEqual([]);
+	expect(database.core.metaGet("default_monitor_seeded:memory-canonicalize")).toBeUndefined();
+	expect(seedDefaultMonitors(registry, database, true)).toBe(3);
 	const names = registry.list().map((monitor) => monitor.name);
 	expect(names).toContain("memory-canonicalize");
 	expect(names).toContain("memory-audit");
 	expect(names).toContain("memory-debloat");
 
 	// Second boot: per-name flags prevent reseeding
-	expect(seedDefaultMonitors(registry, database)).toBe(0);
+	expect(seedDefaultMonitors(registry, database, true)).toBe(0);
 
 	// Operator removal survives later boots
 	const canonical = registry.list().find((monitor) => monitor.name === "memory-canonicalize");
 	registry.remove(canonical?.monitorId ?? "");
-	expect(seedDefaultMonitors(registry, database)).toBe(0);
+	expect(seedDefaultMonitors(registry, database, true)).toBe(0);
 	expect(registry.list().map((monitor) => monitor.name)).not.toContain("memory-canonicalize");
 	database.close();
 
 	// Old-flag DB with legacy global flag: seeds only memory-debloat
-	const dir2 = await mkTemp(joinPath(tmp(), "gajaeway-seed-legacy-"));
+	const dir2 = await mkTemp(joinPath(tmp(), "seoyu-seed-legacy-"));
 	const database2 = await Db.open(joinPath(dir2, "gateway.db"));
 	database2.core.metaSet("default_monitors_seeded", new Date().toISOString());
 	const registry2 = new Registry(database2);
@@ -289,7 +292,7 @@ test("default memory monitors seed per-name and respect operator removals", asyn
 	registry2.add(DEFAULT_MEMORY_MONITORS[0]!);
 
 	// Only the new default arrives; the removed legacy default stays removed.
-	expect(seedDefaultMonitors(registry2, database2)).toBe(1);
+	expect(seedDefaultMonitors(registry2, database2, true)).toBe(1);
 	expect(
 		registry2
 			.list()
@@ -297,17 +300,17 @@ test("default memory monitors seed per-name and respect operator removals", asyn
 			.sort(),
 	).toEqual(["memory-canonicalize", "memory-debloat"]);
 	registry2.remove(registry2.list().find((monitor) => monitor.name === "memory-debloat")!.monitorId);
-	expect(seedDefaultMonitors(registry2, database2)).toBe(0);
+	expect(seedDefaultMonitors(registry2, database2, true)).toBe(0);
 	database2.close();
 
 	// A default the operator already created by name counts as seeded, so removing it is final.
-	const dir3 = await mkTemp(joinPath(tmp(), "gajaeway-seed-existing-"));
+	const dir3 = await mkTemp(joinPath(tmp(), "seoyu-seed-existing-"));
 	const database3 = await Db.open(joinPath(dir3, "gateway.db"));
 	const registry3 = new Registry(database3);
 	registry3.add(DEFAULT_MEMORY_MONITORS[2]!);
-	expect(seedDefaultMonitors(registry3, database3)).toBe(2);
+	expect(seedDefaultMonitors(registry3, database3, true)).toBe(2);
 	registry3.remove(registry3.list().find((monitor) => monitor.name === "memory-debloat")!.monitorId);
-	expect(seedDefaultMonitors(registry3, database3)).toBe(0);
+	expect(seedDefaultMonitors(registry3, database3, true)).toBe(0);
 	expect(registry3.list().map((monitor) => monitor.name)).not.toContain("memory-debloat");
 	database3.close();
 });

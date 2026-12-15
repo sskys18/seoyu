@@ -37,7 +37,7 @@ if (command === "config" && args[0] === "check") {
 	process.stdout.write(guard.redact(await Bun.stdin.text()).text);
 } else if (command === "broker") {
 	if (args.length > 0) {
-		console.error("usage: gajaeway-gateway broker");
+		console.error("usage: seoyu-gateway broker");
 		process.exitCode = 2;
 	} else {
 		try {
@@ -66,7 +66,7 @@ if (command === "config" && args[0] === "check") {
 	}
 } else if (command === "cutover") {
 	if (args.length !== 2 || args[0] !== "--agent-dir") {
-		console.error("usage: gajaeway-gateway cutover --agent-dir <dir>");
+		console.error("usage: seoyu-gateway cutover --agent-dir <dir>");
 		process.exitCode = 2;
 	} else {
 		try {
@@ -82,7 +82,7 @@ if (command === "config" && args[0] === "check") {
 	}
 } else if (command === "census") {
 	if (args.length !== 0) {
-		console.error("usage: gajaeway-gateway census");
+		console.error("usage: seoyu-gateway census");
 		process.exitCode = 2;
 	} else {
 		try {
@@ -101,7 +101,7 @@ if (command === "config" && args[0] === "check") {
 	const abort = args.includes("--abort");
 	const backup = args.filter((arg) => arg !== "--abort");
 	if (backup.length > 1 || args.filter((arg) => arg === "--abort").length > 1) {
-		console.error("usage: gajaeway-gateway restore <backup> [--abort]");
+		console.error("usage: seoyu-gateway restore <backup> [--abort]");
 		process.exitCode = 2;
 	} else {
 		process.exitCode = await runRestore(backup[0], { home: gatewayHome(), abort });
@@ -189,7 +189,7 @@ if (command === "config" && args[0] === "check") {
 	}
 } else {
 	console.error(
-		"usage: gajaeway-gateway daemon [--stdio] | broker | broker-agent ... | cutover --agent-dir <dir> | census | restore <backup> [--abort] | config check [path] | redact < text",
+		"usage: seoyu-gateway daemon [--stdio] | broker | broker-agent ... | cutover --agent-dir <dir> | census | restore <backup> [--abort] | config check [path] | redact < text",
 	);
 	process.exitCode = 2;
 }

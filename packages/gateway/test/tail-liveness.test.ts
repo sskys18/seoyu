@@ -62,7 +62,7 @@ class FakeRelay implements SessionRelayStream {
 }
 
 test("persona state stays running until a terminal tail event is injected", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-tail-state-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-tail-state-"));
 	const database = await Store.open(join(home, "gateway.db"));
 	const port = new ScriptedSessionPort();
 	attachTestBrokerOwnership(database, port, join(home, "agent"));
@@ -218,7 +218,7 @@ test("streaming message_update deltas are progress, not unrecognized runtime eve
 });
 
 test("chat.progress is emitted only from observed tail activity and preserves tail counters", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-tail-progress-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-tail-progress-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home,

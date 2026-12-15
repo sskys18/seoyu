@@ -4,8 +4,8 @@ import { type FileHandle, mkdir, open, readFile } from "node:fs/promises";
 import { homeLayout, type LeaseName } from "./layout";
 
 /**
- * The one ownership primitive in gajae-way. A lease is an exclusive,
- * non-blocking kernel flock on a permanent file under $GAJAEWAY_HOME/leases.
+ * The one ownership primitive in seoyu. A lease is an exclusive,
+ * non-blocking kernel flock on a permanent file under $SEOYU_HOME/leases.
  * Only the kernel releases it (close or process exit); the file is never
  * unlinked and no PID liveness check ever decides ownership. The owner record
  * inside the file is diagnostic only.

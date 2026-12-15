@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Seoyu private deployment profile",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "release", "targets"],
+  "properties": {
+    "schema": {"const": "seoyu-profile/1"},
+    "release": {"type": "string", "pattern": "^[a-f0-9]{40}$"},
+    "targets": {
+      "type": "object", "additionalProperties": false,
+      "required": ["mac", "oci"],
+      "properties": {
+        "mac": {"$ref": "#/$defs/digest"},
+        "oci": {"$ref": "#/$defs/digest"}
+      }
+    }
+  },
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "ref": {"type": "string", "pattern": "^(mac|oci):[a-z][a-z0-9-]{0,62}$"},
+    "module": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "kind", "inventory", "enabled", "state", "requires"],
+      "properties": {
+        "id": {"$ref": "#/$defs/ref"},
+        "inventory": {"type": "string", "pattern": "^(monitor|service|mac|cron):[0-9a-f]{64}$"},
+        "kind": {"enum": ["gateway", "telegram", "spread", "digest", "knowledge", "blog", "youtube", "calendar", "mail", "research", "monitoring", "ci-usage", "four-pillars", "backup", "dispatch", "maintenance", "inventory", "status", "sessions", "usage", "search", "collaboration", "control", "broker", "admin", "discord", "slack", "triage", "stars", "study", "tutor", "jobs", "security", "memory", "health", "brief", "images"]},
+        "enabled": {"type": "boolean"},
+        "state": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*(/[a-z0-9][a-z0-9_-]*)*$"},
+        "requires": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/ref"}},
+        "route": {"$ref": "#/$defs/ref"},
+        "acl": {"$ref": "#/$defs/ref"},
+        "credential": {"$ref": "#/$defs/ref"},
+        "monitor": {"type": "string", "format": "uuid"},
+        "trigger": {"enum": ["cron", "webhook", "watcher", "@reboot", "launchd", "systemd", "timer"]},
+        "activationDigest": {"$ref": "#/$defs/digest"},
+        "activatedBy": {"$ref": "#/$defs/ref"},
+        "schedule": {"type": "string", "maxLength": 128, "pattern": "^[0-9*/,-]+( [0-9*/,-]+){4}$"},
+        "timezone": {"type": "string", "maxLength": 100, "pattern": "^[A-Za-z0-9_+/-]+$"}
+      },
+      "dependentRequired": {"route": ["acl"], "acl": ["route"], "schedule": ["trigger", "timezone"], "timezone": ["schedule"]}
+    },
+    "target": {
+      "type": "object", "additionalProperties": false,
+      "required": ["host", "release", "modules"],
+      "properties": {
+        "host": {"enum": ["mac", "oci"]},
+        "release": {"$ref": "#/properties/release"},
+        "modules": {"type": "array", "items": {"$ref": "#/$defs/module"}}
+      }
+    }
+  }
+}

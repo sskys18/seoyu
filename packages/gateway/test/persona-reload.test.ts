@@ -111,7 +111,7 @@ function preambleAt(seen: readonly string[], index: number): string {
 }
 
 test("persona USER.md edits are included on the next turn", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-persona-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-persona-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home,
@@ -185,7 +185,7 @@ test("persona USER.md edits are included on the next turn", async () => {
 });
 
 test("fresh persona workspace discovers the bundled self-ops skill without preamble bulk", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-self-ops-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-self-ops-"));
 	try {
 		const persona = new PersonaLoader(home);
 		await Promise.all([persona.ensureWorkspace(), persona.ensureWorkspace()]);
@@ -206,7 +206,7 @@ test("fresh persona workspace discovers the bundled self-ops skill without pream
 });
 
 test("seeded self-ops restart docs carry the escalated-hold drain exception and the current schema", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-self-ops-docs-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-self-ops-docs-"));
 	try {
 		const persona = new PersonaLoader(home);
 		await persona.ensureWorkspace();
@@ -239,7 +239,7 @@ test("operator docs state the current schema as LATEST_SCHEMA_VERSION", async ()
 	}
 	// The files known to state it must keep doing so; a dropped statement would pass an equality check.
 	for (const file of [
-		"docs/runbooks/gajaeway-v1.md",
+		"docs/runbooks/seoyu-v1.md",
 		"docs/deployment.md",
 		"docs/architecture.md",
 		"packages/gateway/src/persona/self-ops/config-and-restarts.md",
@@ -249,7 +249,7 @@ test("operator docs state the current schema as LATEST_SCHEMA_VERSION", async ()
 });
 
 test("persona workspace maps relative memory writes to the canonical corpus", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-persona-memory-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-persona-memory-"));
 	try {
 		const persona = new PersonaLoader(home);
 		await Promise.all([persona.ensureWorkspace(), persona.ensureWorkspace()]);
@@ -264,7 +264,7 @@ test("persona workspace maps relative memory writes to the canonical corpus", as
 });
 
 test("self-ops workspace amendments survive later seeding", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-self-ops-amendment-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-self-ops-amendment-"));
 	try {
 		const persona = new PersonaLoader(home);
 		await persona.ensureWorkspace();
@@ -278,7 +278,7 @@ test("self-ops workspace amendments survive later seeding", async () => {
 });
 
 test("persona workspace refuses a pre-existing memory directory without modifying it", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-persona-memory-conflict-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-persona-memory-conflict-"));
 	try {
 		await mkdir(join(home, "workspace", "memory"), { recursive: true });
 		await writeFile(join(home, "workspace", "memory", "stray.md"), "preserve me");
@@ -290,7 +290,7 @@ test("persona workspace refuses a pre-existing memory directory without modifyin
 });
 
 test("persona workspace refuses a memory symlink that escapes the canonical corpus", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-persona-memory-escape-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-persona-memory-escape-"));
 	try {
 		await mkdir(join(home, "workspace"), { recursive: true });
 		await mkdir(join(home, "outside"), { recursive: true });
@@ -304,7 +304,7 @@ test("persona workspace refuses a memory symlink that escapes the canonical corp
 test("persona workspace accepts a workspace that itself links to the corpus's parent", async () => {
 	// Live shape on jip: workspace -> ~/clawd and memory -> ~/clawd/memory, so
 	// workspace/memory is a real directory that IS the canonical corpus.
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-persona-memory-parent-link-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-persona-memory-parent-link-"));
 	try {
 		await mkdir(join(home, "clawd", "memory"), { recursive: true });
 		await symlink(join(home, "clawd"), join(home, "workspace"), "dir");
@@ -316,7 +316,7 @@ test("persona workspace accepts a workspace that itself links to the corpus's pa
 });
 
 test("#377 AGENTS.md is removed from persona preamble so gjc discovery owns it uniquely", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-agents-once-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-agents-once-"));
 	try {
 		const persona = new PersonaLoader(home);
 		await persona.ensureWorkspace();
@@ -343,7 +343,7 @@ test("#377 AGENTS.md is removed from persona preamble so gjc discovery owns it u
 });
 
 test("fresh session leaves AGENTS.md to gjc project-context discovery", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-agents-fresh-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-agents-fresh-"));
 	const seen: string[] = [];
 	let gateway: Awaited<ReturnType<typeof startAgentsGateway>> | undefined;
 	let client: Awaited<ReturnType<typeof connectLoopbackClient>> | undefined;
@@ -372,7 +372,7 @@ test("fresh session leaves AGENTS.md to gjc project-context discovery", async ()
 });
 
 test("AGENTS.md edits and deletion supersede the session-start copy once per turn", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-agents-updated-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-agents-updated-"));
 	const agentsPath = join(home, "workspace", "AGENTS.md");
 	const seen: string[] = [];
 	let gateway: Awaited<ReturnType<typeof startAgentsGateway>> | undefined;
@@ -414,7 +414,7 @@ test("AGENTS.md edits and deletion supersede the session-start copy once per tur
 });
 
 test("a new session epoch establishes the current AGENTS.md as its baseline", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-agents-new-epoch-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-agents-new-epoch-"));
 	const agentsPath = join(home, "workspace", "AGENTS.md");
 	const seen: string[] = [];
 	let gateway: Awaited<ReturnType<typeof startAgentsGateway>> | undefined;
@@ -446,7 +446,7 @@ test("a new session epoch establishes the current AGENTS.md as its baseline", as
 });
 
 test("legacy bootstrapped sessions receive an AGENTS.md deletion notice once", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-agents-legacy-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-agents-legacy-"));
 	const agentsPath = join(home, "workspace", "AGENTS.md");
 	const seen: string[] = [];
 	let gateway: Awaited<ReturnType<typeof startAgentsGateway>> | undefined;
@@ -485,7 +485,7 @@ test("legacy bootstrapped sessions receive an AGENTS.md deletion notice once", a
 });
 
 test("AGENTS.md baseline survives a gateway and database reload", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-agents-restart-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-agents-restart-"));
 	const agentsPath = join(home, "workspace", "AGENTS.md");
 	const seen: string[] = [];
 	let gateway: Awaited<ReturnType<typeof startAgentsGateway>> | undefined;
@@ -529,7 +529,7 @@ test("AGENTS.md baseline survives a gateway and database reload", async () => {
 });
 
 test("an AGENTS.md update survives a pre-send retry in the same epoch (#676 review)", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-agents-presend-retry-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-agents-presend-retry-"));
 	const agentsPath = join(home, "workspace", "AGENTS.md");
 	const seen: string[] = [];
 	let gateway: Awaited<ReturnType<typeof startAgentsGateway>> | undefined;

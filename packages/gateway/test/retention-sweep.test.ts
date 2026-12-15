@@ -12,7 +12,7 @@ const OLD = new Date(NOW.getTime() - HISTORY_RETENTION_MS - 86_400_000).toISOStr
 const RECENT = new Date(NOW.getTime() - 86_400_000).toISOString();
 
 async function withDb(run: (database: Store, raw: Database) => void | Promise<void>) {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-retention-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-retention-"));
 	const path = join(directory, "gateway.db");
 	const database = await Store.open(path);
 	const raw = new Database(path);

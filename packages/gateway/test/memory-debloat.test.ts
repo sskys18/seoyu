@@ -11,7 +11,7 @@ afterEach(async () => {
 });
 
 async function corpus(files: Record<string, string>): Promise<string> {
-	const root = await mkdtemp(join(tmpdir(), "gajaeway-debloat-"));
+	const root = await mkdtemp(join(tmpdir(), "seoyu-debloat-"));
 	roots.push(root);
 	for (const [path, text] of Object.entries(files)) {
 		await mkdir(dirname(join(root, path)), { recursive: true });
@@ -57,5 +57,5 @@ test("skips generated surfaces and non-corpus files but still checks ordinary in
 });
 
 test("a missing corpus has nothing to de-bloat", async () => {
-	expect(await oversizedMemoryFiles(join(tmpdir(), "gajaeway-debloat-missing", crypto.randomUUID()), 1)).toEqual([]);
+	expect(await oversizedMemoryFiles(join(tmpdir(), "seoyu-debloat-missing", crypto.randomUUID()), 1)).toEqual([]);
 });

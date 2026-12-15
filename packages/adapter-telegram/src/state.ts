@@ -99,6 +99,12 @@ export class TelegramAdapterState {
 	}
 
 	async rememberOrigin(origin: OriginRef, messageThreadId?: number): Promise<void> {
+		// Private topics are encoded in their DM origin and route deterministically; do not
+		// persist a duplicate route entry for a conversation that can be reconstructed.
+		if (origin.platform === "telegram" && origin.kind === "dm" && origin.conversationId.includes(".")) {
+			if (!this.routeFor(origin)) throw new Error("Invalid private Telegram route");
+			return;
+		}
 		const route: TelegramReplyRoute = {
 			chatId: origin.parentId ?? origin.conversationId,
 			...(messageThreadId === undefined ? {} : { messageThreadId }),
@@ -113,11 +119,26 @@ export class TelegramAdapterState {
 	}
 
 	routeFor(origin: OriginRef): TelegramReplyRoute | undefined {
+		if (origin.platform !== "telegram") return undefined;
+		if (origin.kind === "dm" && origin.conversationId.includes(".")) {
+			const match = /^([1-9]\d*)\.([1-9]\d*)$/.exec(origin.conversationId);
+			if (!match || match[1] !== origin.peerId) return undefined;
+			const messageThreadId = Number(match[2]);
+			return Number.isSafeInteger(messageThreadId) ? { chatId: match[1]!, messageThreadId } : undefined;
+		}
+		if (origin.kind !== "topic") return this.#routes.get(originKey(origin));
+		const parentId = origin.parentId;
+		if (!parentId || !/^(?:[1-9]\d*|-[1-9]\d*)$/.test(parentId)) return undefined;
+		const prefix = `${parentId}.`;
+		if (!origin.conversationId.startsWith(prefix)) return undefined;
+		const suffix = origin.conversationId.slice(prefix.length);
+		if (!/^[1-9]\d*$/.test(suffix) || !Number.isSafeInteger(Number(suffix))) return undefined;
 		const known = this.#routes.get(originKey(origin));
 		if (known) return known;
-		if (origin.kind !== "topic") return undefined;
 		const topic = this.#topics.get(origin.conversationId);
-		return topic ? { chatId: topic.parentId, messageThreadId: topic.messageThreadId } : undefined;
+		if (topic?.parentId === parentId) return { chatId: topic.parentId, messageThreadId: topic.messageThreadId };
+		const messageThreadId = Number(suffix);
+		return { chatId: parentId, messageThreadId };
 	}
 
 	async save(): Promise<void> {

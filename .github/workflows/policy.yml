@@ -1,0 +1,36 @@
+name: Trusted change policy
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review]
+permissions:
+  contents: read
+concurrency:
+  group: policy-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  inspect:
+    if: github.repository == 'sskys18/seoyu' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      BASE: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PR: ${{ github.event.pull_request.number }}
+      GIT_TERMINAL_PROMPT: '0'
+      GIT_CONFIG_NOSYSTEM: '1'
+      GIT_CONFIG_GLOBAL: /dev/null
+    steps:
+      - name: Fetch public objects without credentials and check out only the base
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ $BASE =~ ^[0-9a-f]{40}$ && $HEAD_SHA =~ ^[0-9a-f]{40}$ && $PR =~ ^[1-9][0-9]*$ ]]
+          git init -q
+          git remote add origin https://github.com/sskys18/seoyu.git
+          git -c fetch.fsckObjects=true fetch --no-tags --no-recurse-submodules origin "$BASE" "refs/pull/$PR/head:refs/policy/proposed"
+          test "$(git rev-parse refs/policy/proposed)" = "$HEAD_SHA"
+          git checkout --detach "$BASE"
+          test "$(git rev-parse HEAD)" = "$BASE"
+      - name: Inspect commit trees with trusted Python only
+        run: python3 -I ops/change_policy.py "$BASE" "$HEAD_SHA"

@@ -54,7 +54,7 @@ describe("composeSpeakerLabel", () => {
 
 describe("composeReplyLabel", () => {
 	test("marks our own message so the persona knows it is being answered", () => {
-		expect(composeReplyLabel({ replyTo: { messageId: "900", authorName: "gajaeway", fromSelf: true } })).toBe(
+		expect(composeReplyLabel({ replyTo: { messageId: "900", authorName: "seoyu", fromSelf: true } })).toBe(
 			"reply to our msg:900",
 		);
 	});
@@ -134,7 +134,7 @@ describe("composeTurnHeader", () => {
 	test("a reply appends the relationship to the same single line", () => {
 		const header = composeTurnHeader({
 			...base,
-			engagement: { replyTo: { messageId: "900", authorName: "gajaeway", fromSelf: true } },
+			engagement: { replyTo: { messageId: "900", authorName: "seoyu", fromSelf: true } },
 		});
 		expect(header).toBe("[형님 (@yeachanheo) | #playground-ko | GAJAE (author:660473, msg:13, reply to our msg:900)]");
 		expect(header).not.toContain("\n");

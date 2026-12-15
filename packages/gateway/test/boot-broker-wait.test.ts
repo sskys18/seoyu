@@ -35,7 +35,7 @@ function brokerRecoveringAfter(failures: number, home: string) {
 }
 
 test("boot waits out a shared broker that is still recovering instead of exiting (#182)", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-broker-wait-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-broker-wait-"));
 	directories.push(home);
 	const lines: string[] = [];
 	const sleeps: number[] = [];
@@ -105,8 +105,8 @@ test("failures that will not heal are not waited on", async () => {
 });
 
 test("the persona workspace is resolved through a symlink so gjc accepts it as a session cwd", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-workspace-"));
-	const target = await mkdtemp(join(tmpdir(), "gajaeway-workspace-real-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-workspace-"));
+	const target = await mkdtemp(join(tmpdir(), "seoyu-workspace-real-"));
 	directories.push(home, target);
 	await symlink(target, join(home, "workspace"));
 
@@ -115,7 +115,7 @@ test("the persona workspace is resolved through a symlink so gjc accepts it as a
 	expect(await resolvePersonaWorkspace(home)).toBe(await realpath(target));
 
 	// A workspace that does not exist yet is created rather than fatal.
-	const fresh = await mkdtemp(join(tmpdir(), "gajaeway-workspace-fresh-"));
+	const fresh = await mkdtemp(join(tmpdir(), "seoyu-workspace-fresh-"));
 	directories.push(fresh);
 	expect(await resolvePersonaWorkspace(fresh)).toBe(await realpath(join(fresh, "workspace")));
 });

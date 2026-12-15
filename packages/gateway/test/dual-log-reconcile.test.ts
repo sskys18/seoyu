@@ -10,7 +10,7 @@ import { Store } from "../src/store";
 import { sessionPortFromScript } from "./session-port.fake";
 
 test("reconciliation uses retained authored output and otherwise re-dispatches", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-reconcile-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-reconcile-"));
 	try {
 		const database = await Store.open(join(directory, "gateway.db"));
 		const registry = new MonitorRegistry(database);
@@ -85,7 +85,7 @@ test("reconciliation uses retained authored output and otherwise re-dispatches",
 });
 
 test("reconcile replays same-millisecond events oldest-first", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-reconcile-order-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-reconcile-order-"));
 	try {
 		const database = await Store.open(join(directory, "gateway.db"));
 		const registry = new MonitorRegistry(database);
@@ -143,7 +143,7 @@ test("a monitor without its own channel target reports authored notes to the own
 	const { MonitorRegistry } = await import("../src/monitors/registry");
 	const { MonitorPropagator } = await import("../src/monitors/propagate");
 	const { DeliveryService } = await import("../src/delivery/delivery");
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-ownertarget-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-ownertarget-"));
 	const database = await Store.open(join(directory, "gateway.db"));
 	const registry = new MonitorRegistry(database);
 	const monitor = registry.add({

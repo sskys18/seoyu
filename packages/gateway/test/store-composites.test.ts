@@ -88,7 +88,7 @@ function settleWorkAttempt(
 }
 
 async function withDatabase(operation: (database: Store, raw: Database) => void): Promise<void> {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-store-composites-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-store-composites-"));
 	const path = join(directory, "gateway.db");
 	const database = await Store.open(path);
 	const raw = new Database(path);

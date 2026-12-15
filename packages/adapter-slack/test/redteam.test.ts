@@ -39,9 +39,9 @@ import { liveGateway, stopLiveGatewaysAfterEach } from "./live-gateways";
 
 stopLiveGatewaysAfterEach();
 
-// The adapter defaults its recovery store to $GAJAEWAY_HOME; a test must never
+// The adapter defaults its recovery store to $SEOYU_HOME; a test must never
 // be able to reach a real operator home, whatever a fixture forgets to pass.
-process.env.GAJAEWAY_HOME = join(tmpdir(), `slack-test-home-${crypto.randomUUID()}`);
+process.env.SEOYU_HOME = join(tmpdir(), `slack-test-home-${crypto.randomUUID()}`);
 
 const origin = { platform: "slack", kind: "channel", conversationId: "C1" } as const;
 const engagement = { mentioned: false, group: true, authorId: "U1" };
@@ -600,7 +600,7 @@ test("RT-SLACK-19 credential prefixes fail without secrets, relative files resol
 	await Bun.write(join(home, "adapter-slack.json"), JSON.stringify(config));
 	await Bun.write(join(home, "bot"), "xoxb-good\n");
 	await Bun.write(join(home, "app"), "xapp-good\n");
-	const loaded = await loadSlackAdapterConfig({ GAJAEWAY_HOME: home });
+	const loaded = await loadSlackAdapterConfig({ SEOYU_HOME: home });
 	expect(loaded.botTokenFile).toBe(join(home, "bot"));
 	expect(loaded.appTokenFile).toBe(join(home, "app"));
 	for (const [file, good] of [
@@ -611,7 +611,7 @@ test("RT-SLACK-19 credential prefixes fail without secrets, relative files resol
 		await Bun.write(join(home, file!), secret);
 		let error: unknown;
 		try {
-			await loadSlackAdapterConfig({ GAJAEWAY_HOME: home });
+			await loadSlackAdapterConfig({ SEOYU_HOME: home });
 		} catch (caught) {
 			error = caught;
 		}
@@ -623,7 +623,7 @@ test("RT-SLACK-19 credential prefixes fail without secrets, relative files resol
 		join(home, "adapter-slack.json"),
 		JSON.stringify({ ...config, channels: { C1: { engagement: "open", unknown: true } } }),
 	);
-	await expect(loadSlackAdapterConfig({ GAJAEWAY_HOME: home })).rejects.toThrow("channels");
+	await expect(loadSlackAdapterConfig({ SEOYU_HOME: home })).rejects.toThrow("channels");
 });
 
 test("RT-SLACK-25 already_reacted Web API response confirms delivery", async () => {

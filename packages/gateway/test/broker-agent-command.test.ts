@@ -14,7 +14,7 @@ afterEach(async () => {
 });
 
 async function fixture() {
-	const root = await realpath(await mkdtemp(join(tmpdir(), "gajaeway-agent-command-")));
+	const root = await realpath(await mkdtemp(join(tmpdir(), "seoyu-agent-command-")));
 	roots.push(root);
 	const home = join(root, "home");
 	const source = join(root, "source");

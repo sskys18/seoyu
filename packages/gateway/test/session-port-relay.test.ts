@@ -51,7 +51,7 @@ async function fixture(options: {
 	readonly relayReply: (request: ScriptedRelayRequest) => ScriptedRelayReply;
 	readonly cliReply: (args: readonly string[]) => CliResult;
 }) {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-relay-control-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-relay-control-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const authority = initializeTestBrokerAuthority(database, join(home, "agent"));
 	const repo = join(home, "workspace");

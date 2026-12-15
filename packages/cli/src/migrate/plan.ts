@@ -6,12 +6,12 @@ export type MigrationSource = (typeof MIGRATION_SOURCES)[number];
 
 export type MigrationCategory = "persona" | "memory" | "channels" | "credentials" | "monitors" | "skills" | "other";
 
-/** One file the migration produces, relative to the gajae-way home. */
+/** One file the migration produces, relative to the seoyu home. */
 export interface SourceFile {
 	readonly category: MigrationCategory;
 	/** Source path(s) this output derives from, for the report. */
 	readonly sources: readonly string[];
-	/** Target path relative to the gajae-way home. */
+	/** Target path relative to the seoyu home. */
 	readonly target: string;
 	readonly content: string | Uint8Array;
 	/** Credential material: written 0600 under secrets/, never printed. */
@@ -178,7 +178,7 @@ export function deliveryOrigin(platform: string, rawTarget: string): OriginRef |
 		if (!valid) return `${platform} target ${JSON.stringify(target)} is not a channel id`;
 		return { platform, kind: "channel", conversationId: id };
 	}
-	return `delivery platform ${JSON.stringify(platform)} has no gajae-way adapter`;
+	return `delivery platform ${JSON.stringify(platform)} has no seoyu adapter`;
 }
 
 /** Channel credential names this migration can carry. */
@@ -315,7 +315,7 @@ export function emitMonitors(extract: SourceExtract): void {
 	});
 }
 
-/** Relative to the gajae-way home; the gateway reads the same path (packages/gateway/src/monitors/migrated.ts). */
+/** Relative to the seoyu home; the gateway reads the same path (packages/gateway/src/monitors/migrated.ts). */
 export const MIGRATED_MONITORS_FILE = "migration/monitors.json";
 
 /** Custom memory axis that holds imported curated memory, so the audit does not report it as orphaned. */

@@ -1,11 +1,11 @@
 ---
 name: self-ops
-description: Operate and diagnose a Gajaeway host safely before service control, channel-config changes, or lost-reply investigation.
+description: Operate and diagnose a Seoyu host safely before service control, channel-config changes, or lost-reply investigation.
 ---
 
-# Gajaeway self operations
+# Seoyu self operations
 
-Use this skill before restarting a Gajaeway service, before editing channel policy, or when a reply appears lost.
+Use this skill before restarting a Seoyu service, before editing channel policy, or when a reply appears lost.
 
 1. Read `service-control.md` before any service-manager command.
 2. Read `config-and-restarts.md` before changing configuration or verifying a restart.

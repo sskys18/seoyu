@@ -9,14 +9,14 @@ import { MonitorRegistry } from "../../src/monitors/registry";
 import { Store } from "../../src/store";
 import { sessionPortFromScript } from "../session-port.fake";
 
-const stress = process.env.GAJAEWAY_STRESS === "1";
+const stress = process.env.SEOYU_STRESS === "1";
 
 if (!stress) {
-	test.skip("200-event burst stress requires GAJAEWAY_STRESS=1", () => {});
+	test.skip("200-event burst stress requires SEOYU_STRESS=1", () => {});
 } else {
 	test("processes 200 monitor events and receipts each memory closure within the contractual burst bounds", async () => {
 		const started = performance.now();
-		const directory = await mkdtemp(join(tmpdir(), "gajaeway-burst-stress-"));
+		const directory = await mkdtemp(join(tmpdir(), "seoyu-burst-stress-"));
 		try {
 			const database = await Store.open(join(directory, "gateway.db"));
 			const registry = new MonitorRegistry(database);

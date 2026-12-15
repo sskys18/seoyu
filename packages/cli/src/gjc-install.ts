@@ -5,15 +5,19 @@ import {
 	lstat,
 	mkdir,
 	mkdtemp,
+	opendir,
 	readdir,
+	readFile,
 	readlink,
+	realpath,
 	rename,
 	rm,
 	symlink,
 	writeFile,
 } from "node:fs/promises";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { homeLayout } from "@gajae-gateway/home";
+import engineLock from "./gjc.lock.txt" with { type: "text" };
 
 export interface GjcInstallRunResult {
 	readonly exitCode: number;
@@ -24,6 +28,26 @@ export interface GjcInstallRunResult {
 export type GjcInstallRunner = (command: readonly string[], cwd: string) => Promise<GjcInstallRunResult>;
 
 const VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+
+export async function readPinnedGjcVersion(path: string): Promise<string> {
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(await readFile(path, "utf8"));
+	} catch (error) {
+		throw new Error(
+			`could not read pinned gjc version from ${path}: ${error instanceof Error ? error.message : String(error)}`,
+		);
+	}
+	if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
+		throw new Error(`invalid release package metadata at ${path}`);
+	const gjc = (parsed as { gjc?: unknown }).gjc;
+	if (typeof gjc !== "object" || gjc === null || Array.isArray(gjc))
+		throw new Error(`release package metadata at ${path} has no gjc.version`);
+	const version = (gjc as { version?: unknown }).version;
+	if (typeof version !== "string" || version.trim() === "")
+		throw new Error(`release package metadata at ${path} has no gjc.version`);
+	return version;
+}
 
 async function defaultRunner(command: readonly string[], cwd: string): Promise<GjcInstallRunResult> {
 	const child = Bun.spawn([...command], { cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
@@ -85,18 +109,43 @@ async function pruneVersions(prefix: string, keep: readonly string[]): Promise<v
 		if (!retained.has(version)) await rm(join(prefix, version), { recursive: true, force: true });
 }
 
-/**
- * Install the gateway-pinned gjc into its versioned private prefix without
- * flipping the current symlink. This is used by `gajaeway update` which
- * defers the pin flip until after the broker restart succeeds.
- */
-export async function installPinnedGjcWithoutFlip(options: {
+// Compare against a fresh frozen installation, never a checksum stored beside the cached executable.
+async function verifyTree(expected: string, actual: string): Promise<void> {
+	const pending = [""];
+	for (const relative of pending) {
+		const from = join(expected, relative);
+		const to = join(actual, relative);
+		const entries = new Set(await readdir(to));
+		for await (const entry of await opendir(from)) {
+			const name = join(relative, entry.name);
+			const left = join(expected, name);
+			const right = join(actual, name);
+			const mismatch = new Error(`cached gjc integrity mismatch: ${name}`);
+			if (!entries.delete(entry.name)) throw mismatch;
+			const [a, b] = await Promise.all([lstat(left), lstat(right)]);
+			if (a.mode !== b.mode) throw mismatch;
+			if (a.isDirectory()) pending.push(name);
+			else if (a.isSymbolicLink()) {
+				if ((await readlink(left)) !== (await readlink(right))) throw mismatch;
+			} else if (!a.isFile() || a.size !== b.size || !(await readFile(left)).equals(await readFile(right))) {
+				throw mismatch;
+			}
+		}
+		if (entries.size) throw new Error(`unexpected files in cached gjc: ${relative}`);
+	}
+}
+
+/** Install the gateway-pinned gjc into its versioned private prefix without flipping the current symlink. */
+async function installGjcWithoutFlip(options: {
 	readonly home: string;
 	readonly version: string;
 	readonly runner?: GjcInstallRunner;
 }): Promise<string> {
 	const { home, version } = options;
 	if (!VERSION_PATTERN.test(version)) throw new Error(`invalid pinned gjc version: ${version}`);
+	const lock = Bun.JSONC.parse(engineLock) as { workspaces: { "": { dependencies: { "gajae-code": string } } } };
+	const pin = lock.workspaces[""].dependencies["gajae-code"];
+	if (version !== pin) throw new Error(`no reviewed gjc dependency lock for ${version}`);
 	const layout = homeLayout(home);
 	const runner = options.runner ?? defaultRunner;
 	await mkdir(layout.gjcPrefix, { recursive: true, mode: 0o700 });
@@ -114,26 +163,36 @@ export async function installPinnedGjcWithoutFlip(options: {
 			if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 		}
 
+		staging = await mkdtemp(join(layout.gjcPrefix, ".staging-"));
+		await chmod(staging, 0o700);
+		await writeFile(join(staging, "bun.lock"), engineLock, { mode: 0o600 });
+		await writeFile(
+			join(staging, "package.json"),
+			`${JSON.stringify({ private: true, dependencies: { "gajae-code": version } }, null, 2)}\n`,
+			{ mode: 0o600 },
+		);
+		const installCommand = [
+			"bun",
+			"install",
+			"--production",
+			"--frozen-lockfile",
+			"--ignore-scripts",
+			"--backend",
+			"copyfile",
+			"--no-cache",
+		];
+		assertSuccessful(installCommand, await runner(installCommand, staging));
+		const binDir = join(staging, "bin");
+		await mkdir(binDir, { mode: 0o700 });
+		await symlink("../node_modules/.bin/gjc", join(binDir, "gjc"), "file");
+		const executable = join(binDir, "gjc");
+		if (!(await realpath(executable)).startsWith(`${await realpath(staging)}${sep}node_modules${sep}`))
+			throw new Error("gjc executable escapes the private install");
+		if (installed) await verifyTree(staging, versionDir);
+		await verifyGjc(executable, staging, version, runner);
 		if (!installed) {
-			staging = await mkdtemp(join(layout.gjcPrefix, ".staging-"));
-			await chmod(staging, 0o700);
-			await writeFile(
-				join(staging, "package.json"),
-				`${JSON.stringify({ private: true, dependencies: { "gajae-code": version } }, null, 2)}\n`,
-				{ mode: 0o600 },
-			);
-			const installCommand = ["bun", "install", "--production"];
-			assertSuccessful(installCommand, await runner(installCommand, staging));
-			const installedBin = join(staging, "node_modules", ".bin", "gjc");
-			await access(installedBin);
-			const binDir = join(staging, "bin");
-			await mkdir(binDir, { mode: 0o700 });
-			await symlink("../node_modules/.bin/gjc", join(binDir, "gjc"), "file");
-			await verifyGjc(join(binDir, "gjc"), staging, version, runner);
 			await rename(staging, versionDir);
 			staging = undefined;
-		} else {
-			await verifyGjc(join(versionDir, "bin", "gjc"), versionDir, version, runner);
 		}
 
 		return layout.gjcExecutable();
@@ -144,7 +203,7 @@ export async function installPinnedGjcWithoutFlip(options: {
 
 /**
  * Flip the gjc/current symlink to point to the specified version.
- * The version must already be installed via installPinnedGjcWithoutFlip.
+ * The version must already exist in the versioned private prefix.
  */
 export async function flipGjcPin(options: { readonly home: string; readonly version: string }): Promise<void> {
 	const { home, version } = options;
@@ -179,7 +238,7 @@ export async function installPinnedGjc(options: {
 	readonly runner?: GjcInstallRunner;
 }): Promise<string> {
 	const { home, version } = options;
-	await installPinnedGjcWithoutFlip(options);
+	await installGjcWithoutFlip(options);
 	await flipGjcPin({ home, version });
 	return homeLayout(home).gjcExecutable();
 }

@@ -42,7 +42,7 @@ afterEach(async () => {
 });
 
 async function openStore(): Promise<Store> {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-restart-notice-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-restart-notice-"));
 	database = await Store.open(join(home, "gateway.db"));
 	return database;
 }
@@ -278,11 +278,11 @@ test("restart notice templates are validated per phase", () => {
 	expect(invalid([])).toThrow("restartNotice.messages must be an object");
 });
 
-test("notice text uses the configured name and templates, else neutral defaults named Gajaeway", () => {
+test("notice text uses the configured name and templates, else neutral defaults named Seoyu", () => {
 	expect(restartNoticeText(undefined, "restarting")).toBe(
-		"⚠️ Gajaeway is restarting. Messages sent meanwhile are kept and answered after restart.",
+		"⚠️ Seoyu is restarting. Messages sent meanwhile are kept and answered after restart.",
 	);
-	expect(restartNoticeText(undefined, "online")).toBe("♻️ Gajaeway is back online.");
+	expect(restartNoticeText(undefined, "online")).toBe("♻️ Seoyu is back online.");
 	expect(restartNoticeText({ personaName: "카미" }, "online")).toBe("♻️ 카미 is back online.");
 	const messages = { online: "♻️ {name} 복귀했습니다. {name} 대기 중." };
 	expect(restartNoticeText({ personaName: "카미", messages }, "online")).toBe("♻️ 카미 복귀했습니다. 카미 대기 중.");
@@ -290,7 +290,7 @@ test("notice text uses the configured name and templates, else neutral defaults 
 	expect(restartNoticeText({ personaName: "카미", messages }, "cancelled")).toBe(
 		"↩️ 카미's restart was cancelled. Queued messages are being answered now.",
 	);
-	expect(restartNoticeText({ messages }, "online")).toBe("♻️ Gajaeway 복귀했습니다. Gajaeway 대기 중.");
+	expect(restartNoticeText({ messages }, "online")).toBe("♻️ Seoyu 복귀했습니다. Seoyu 대기 중.");
 });
 
 function serverConfig(directory: string, restartNotice?: GatewayConfig["restartNotice"]): GatewayConfig {
@@ -349,7 +349,7 @@ async function restartAcrossServers(
 	readonly before: string[];
 	readonly after: string[];
 }> {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-restart-notice-server-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-restart-notice-server-"));
 	if (soul !== undefined) {
 		await mkdir(join(home, "workspace"), { recursive: true });
 		await writeFile(join(home, "workspace", "SOUL.md"), soul);
@@ -428,8 +428,8 @@ test("a stack restart sends nothing when restart notices are disabled", async ()
 
 test("a SOUL.md document title is never posted as the persona name", async () => {
 	const { before, after } = await restartAcrossServers(undefined, "# SOUL.md — Who You Are\n\nYou are Kami.\n");
-	expect(before).toEqual(["⚠️ Gajaeway is restarting. Messages sent meanwhile are kept and answered after restart."]);
-	expect(after.filter((text) => text === "♻️ Gajaeway is back online.")).toHaveLength(1);
+	expect(before).toEqual(["⚠️ Seoyu is restarting. Messages sent meanwhile are kept and answered after restart."]);
+	expect(after.filter((text) => text === "♻️ Seoyu is back online.")).toHaveLength(1);
 	expect([...before, ...after].some((text) => text.includes("SOUL.md"))).toBe(false);
 });
 

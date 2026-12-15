@@ -46,7 +46,7 @@ async function settle(): Promise<void> {
  * command is a held one that keeps its pool slot until `release()`.
  */
 async function fixture(inspect: () => Promise<CliResult>) {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-dead-sweep-budget-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-dead-sweep-budget-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const agentDir = join(home, "agent");
 	const repo = join(home, "workspace");

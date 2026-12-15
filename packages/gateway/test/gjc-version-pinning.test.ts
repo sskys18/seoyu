@@ -23,8 +23,8 @@ interface PinLayout {
 const CHECKOUT_PIN = "8.8.8";
 
 async function pinLayout(): Promise<PinLayout> {
-	const root = await mkdtemp(join(tmpdir(), "gajaeway-gjc-pin-"));
-	const execPath = join(root, "bin", "gajaeway-gateway");
+	const root = await mkdtemp(join(tmpdir(), "seoyu-gjc-pin-"));
+	const execPath = join(root, "bin", "seoyu-gateway");
 	await mkdir(dirname(execPath), { recursive: true });
 	await writeFile(execPath, "");
 	const checkoutManifest = join(root, "checkout", "packages", "gateway", "package.json");
@@ -44,7 +44,7 @@ function pinInputs(
 	layout: PinLayout,
 	mode: "compiled" | "source",
 ): { readonly compiled: boolean; readonly modulePath: string; readonly candidates: readonly string[] } {
-	const modulePath = mode === "compiled" ? "/$bunfs/root/gajaeway-gateway" : layout.sourceModulePath;
+	const modulePath = mode === "compiled" ? "/$bunfs/root/seoyu-gateway" : layout.sourceModulePath;
 	return {
 		compiled: isCompiledRelease(modulePath),
 		modulePath,
@@ -57,7 +57,7 @@ const BROKEN_RELEASE_MANIFESTS: readonly { readonly state: string; readonly writ
 	[
 		{ state: "missing", write: async () => {} },
 		{ state: "malformed", write: (path) => writeFile(path, "{ not json") },
-		{ state: "pin-less", write: (path) => writeFile(path, JSON.stringify({ name: "gajaeway" })) },
+		{ state: "pin-less", write: (path) => writeFile(path, JSON.stringify({ name: "seoyu" })) },
 	];
 
 describe("GJC version pinning", () => {
@@ -97,10 +97,10 @@ describe("GJC version pinning", () => {
 			preflightGjcRuntime(mockRun, "0.16.0", undefined, {
 				pinnedVersion,
 			}),
-		).rejects.toThrow(/version mismatch.*Run 'gajaeway update'/);
+		).rejects.toThrow(/version mismatch.*Install the verified release-pinned GJC runtime/);
 	});
 
-	it("treats the pin as a floor so a gjc upgraded underneath the gateway still boots", async () => {
+	it("admits only the exact pinned client release", async () => {
 		const runVersion =
 			(version: string): CliRunner =>
 			async (args) =>
@@ -108,11 +108,10 @@ describe("GJC version pinning", () => {
 					? { exitCode: 0, stdout: `gjc/${version}\n`, stderr: "" }
 					: { exitCode: 1, stdout: "", stderr: "unknown command" };
 		const pinned = { pinnedVersion: "0.18.6" };
-		for (const newer of ["0.18.7", "0.19.0", "1.0.0"])
-			expect((await preflightGjcRuntime(runVersion(newer), "0.16.0", undefined, pinned)).version).toBe(newer);
-		for (const older of ["0.18.5", "0.17.9"])
-			await expect(preflightGjcRuntime(runVersion(older), "0.16.0", undefined, pinned)).rejects.toThrow(
-				"requires >= 0.18.6",
+		expect((await preflightGjcRuntime(runVersion("0.18.6"), "0.16.0", undefined, pinned)).version).toBe("0.18.6");
+		for (const other of ["0.18.7", "0.19.0", "1.0.0", "0.18.5", "0.17.9", "0.18.6-rc.1", "0.18.6\n0.19.0"])
+			await expect(preflightGjcRuntime(runVersion(other), "0.16.0", undefined, pinned)).rejects.toThrow(
+				"requires exactly 0.18.6",
 			);
 		await expect(
 			preflightGjcRuntime(runVersion("0.18.6"), "0.16.0", undefined, { pinnedVersion: "0.18" }),
@@ -144,7 +143,7 @@ describe("GJC version pinning", () => {
 	});
 
 	it("reads the pin beside an installed binary when the build-time checkout is gone", async () => {
-		const directory = await mkdtemp(join(tmpdir(), "gajaeway-gjc-pin-"));
+		const directory = await mkdtemp(join(tmpdir(), "seoyu-gjc-pin-"));
 		try {
 			const beside = join(directory, "package.json");
 			await writeFile(beside, JSON.stringify({ name: "@gajae-gateway/gateway", gjc: { version: "9.9.9" } }));
@@ -155,11 +154,11 @@ describe("GJC version pinning", () => {
 	});
 
 	it("keeps the release beside the binary authoritative when the checkout manifest is readable too", async () => {
-		const directory = await mkdtemp(join(tmpdir(), "gajaeway-gjc-pin-"));
+		const directory = await mkdtemp(join(tmpdir(), "seoyu-gjc-pin-"));
 		try {
 			const beside = join(directory, "package.json");
-			await writeFile(beside, JSON.stringify({ name: "gajaeway", gjc: { version: "9.9.9" } }));
-			const candidates = pinnedGjcCandidatePaths(join(directory, "gajaeway-gateway"));
+			await writeFile(beside, JSON.stringify({ name: "seoyu", gjc: { version: "9.9.9" } }));
+			const candidates = pinnedGjcCandidatePaths(join(directory, "seoyu-gateway"));
 			// Both manifests are readable and disagree: the checkout candidate still pins the
 			// version this repository builds against. The release beside the binary must win, or
 			// the broker refuses its own install with broker_host_version_mismatch.
@@ -177,24 +176,24 @@ describe("GJC version pinning", () => {
 	});
 
 	it("offers the running binary's own directory as the first pin location", () => {
-		const candidates = pinnedGjcCandidatePaths("/opt/gajaeway/bin/gajaeway-gateway");
-		expect(candidates[0]).toBe("/opt/gajaeway/bin/package.json");
+		const candidates = pinnedGjcCandidatePaths("/opt/seoyu/bin/seoyu-gateway");
+		expect(candidates[0]).toBe("/opt/seoyu/bin/package.json");
 		expect(candidates[1]).toBe(join(import.meta.dir, "..", "package.json"));
 	});
 
 	it("detects the delivery mode from how the running module is embedded", () => {
 		expect(isCompiledRelease(join(import.meta.dir, "..", "src", "orchestrator", "broker.ts"))).toBe(false);
-		expect(isCompiledRelease("/$bunfs/root/gajaeway-gateway")).toBe(true);
+		expect(isCompiledRelease("/$bunfs/root/seoyu-gateway")).toBe(true);
 		expect(isEmbeddedModuleDir("C:\\~BUN\\root")).toBe(true);
 	});
 
 	it("gives a compiled release no checkout candidate", () => {
 		const sourceModule = join(import.meta.dir, "..", "src", "orchestrator", "broker.ts");
-		expect(pinnedGjcCandidatePaths("/opt/gajaeway/bin/gajaeway-gateway", "/$bunfs/root/gajaeway-gateway")).toEqual([
-			"/opt/gajaeway/bin/package.json",
+		expect(pinnedGjcCandidatePaths("/opt/seoyu/bin/seoyu-gateway", "/$bunfs/root/seoyu-gateway")).toEqual([
+			"/opt/seoyu/bin/package.json",
 		]);
-		expect(pinnedGjcCandidatePaths("/opt/gajaeway/bin/gajaeway-gateway", sourceModule)).toEqual([
-			"/opt/gajaeway/bin/package.json",
+		expect(pinnedGjcCandidatePaths("/opt/seoyu/bin/seoyu-gateway", sourceModule)).toEqual([
+			"/opt/seoyu/bin/package.json",
 			join(import.meta.dir, "..", "package.json"),
 		]);
 	});
@@ -211,7 +210,7 @@ describe("GJC version pinning", () => {
 				// release refuses to borrow it.
 				expect(() => readPinnedGjcVersion(candidates, modulePath)).toThrow(layout.releaseManifest);
 				expect(() => readPinnedGjcVersion(candidates, modulePath)).toThrow(
-					`gajaeway update --force --bin-dir ${dirname(layout.execPath)}`,
+					`restore the verified release manifest in ${dirname(layout.execPath)}`,
 				);
 			} finally {
 				await rm(layout.root, { recursive: true, force: true });
@@ -235,7 +234,7 @@ describe("GJC version pinning", () => {
 	it("keeps a valid release manifest authoritative for a compiled release", async () => {
 		const layout = await pinLayout();
 		try {
-			await writeFile(layout.releaseManifest, JSON.stringify({ name: "gajaeway", gjc: { version: "9.9.9" } }));
+			await writeFile(layout.releaseManifest, JSON.stringify({ name: "seoyu", gjc: { version: "9.9.9" } }));
 			const { compiled, modulePath, candidates } = pinInputs(layout, "compiled");
 			expect(compiled).toBe(true);
 			expect(readPinnedGjcVersion(candidates, modulePath)).toBe("9.9.9");

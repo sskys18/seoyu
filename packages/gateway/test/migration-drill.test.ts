@@ -27,7 +27,7 @@ function dropBrokerAuthoritySchema(database: Database): void {
 }
 
 test("migrates a migration-001 database to the latest schema", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-migration-drill-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-migration-drill-"));
 	const path = join(directory, "gateway.db");
 	try {
 		const legacy = new Database(path);
@@ -67,7 +67,7 @@ test("migrates a migration-001 database to the latest schema", async () => {
 });
 
 test("migration 40 preserves existing monitors with unset context roll tokens and persists new budgets", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-migration-context-roll-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-migration-context-roll-"));
 	const path = join(directory, "gateway.db");
 	try {
 		const initial = await Store.open(path);
@@ -99,7 +99,7 @@ test("migration 40 preserves existing monitors with unset context roll tokens an
 });
 
 test("migration 40 is idempotent when context roll tokens already exist", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-migration-context-roll-partial-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-migration-context-roll-partial-"));
 	const path = join(directory, "gateway.db");
 	try {
 		const initial = await Store.open(path);
@@ -123,7 +123,7 @@ test("migration 40 is idempotent when context roll tokens already exist", async 
 });
 
 test("migration 38 is idempotent when a partially upgraded database already has thread mutes", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-migration-v38-idempotent-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-migration-v38-idempotent-"));
 	const path = join(directory, "gateway.db");
 	const threadKey = "discord/thread/thread-1/parent=channel-1";
 	try {
@@ -155,7 +155,7 @@ test("migration 38 is idempotent when a partially upgraded database already has 
 });
 
 test("upgrades a deployed lane-jobs schema 10 database to combined schema 12 without losing jobs", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-migration-v10-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-migration-v10-"));
 	const path = join(directory, "gateway.db");
 	try {
 		const latest = await Store.open(path);
@@ -208,7 +208,7 @@ DELETE FROM schema_migrations WHERE version > 10;
 });
 
 test("upgrades live schema 12 through bootstrap schema 14 without losing current data", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-migration-v12-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-migration-v12-"));
 	const path = join(directory, "gateway.db");
 	try {
 		const latest = await Store.open(path);
@@ -267,7 +267,7 @@ DELETE FROM schema_migrations WHERE version > 12;
 });
 
 test("upgrades a schema 14 monitors table to 15 without losing existing monitors", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-migration-v14-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-migration-v14-"));
 	const path = join(directory, "gateway.db");
 	try {
 		const latest = await Store.open(path);
@@ -303,7 +303,7 @@ DELETE FROM schema_migrations WHERE version > 14;
 });
 
 test("online backup copy retains a session row", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-backup-drill-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-backup-drill-"));
 	const path = join(directory, "gateway.db");
 	const backupPath = join(directory, "gateway-backup.db");
 	try {
@@ -496,7 +496,7 @@ INSERT INTO inbound_messages (message_id, origin_key, origin_ref_json, body, eng
 });
 
 test("upgrades schema 23 to the latest: overlap column, skipped stage, rows and quarantine triggers preserved (issue #83)", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-migration-v23-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-migration-v23-"));
 	const path = join(directory, "gateway.db");
 	try {
 		(await Store.open(path)).close();
@@ -544,7 +544,7 @@ DELETE FROM schema_migrations WHERE version > 23;
 });
 
 test("a database that recorded migration 25 before the AGENTS.md columns were added heals on open", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-drill-agents-md-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-drill-agents-md-"));
 	const path = join(directory, "gateway.db");
 	try {
 		const current = await Store.open(path);

@@ -1,11 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { GajaewayClient } from "../../sdk/src/index";
+import { SeoyuClient } from "../../sdk/src/index";
 import { eventually, repository, WorkFixture } from "./fixtures/work-lane-server";
 
 const fixtures: WorkFixture[] = [];
-const clients: GajaewayClient[] = [];
+const clients: SeoyuClient[] = [];
 const children = new Set<ReturnType<typeof Bun.spawn>>();
 afterEach(async () => {
 	for (const client of clients.splice(0)) await client.close();
@@ -24,7 +24,7 @@ async function fixture(options: { allowNested?: boolean; rootless?: boolean } = 
 }
 async function sdk(f: WorkFixture) {
 	// Unix socket ownership and fixture broker identity are the real local trust boundary.
-	const client = await GajaewayClient.connectSocket(f.socket, { requestTimeoutMs: 12_000 });
+	const client = await SeoyuClient.connectSocket(f.socket, { requestTimeoutMs: 12_000 });
 	clients.push(client);
 	return client;
 }
@@ -33,7 +33,7 @@ function cli(f: WorkFixture, args: string[]) {
 		[process.execPath, join(repository, "packages/cli/src/main.ts"), "--socket", f.socket, "work", ...args],
 		{
 			cwd: repository,
-			env: { ...process.env, GAJAEWAY_HOME: f.home, GJCHOME: f.home },
+			env: { ...process.env, SEOYU_HOME: f.home, GJCHOME: f.home },
 			stdout: "pipe",
 			stderr: "pipe",
 		},

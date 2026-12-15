@@ -35,7 +35,7 @@ async function fixture(
 		readonly brokerGeneration?: () => number;
 	} = {},
 ): Promise<Fixture> {
-	const home = await realpath(await mkdtemp(join(tmpdir(), "gajaeway-coverage-audit-")));
+	const home = await realpath(await mkdtemp(join(tmpdir(), "seoyu-coverage-audit-")));
 	const database = await Store.open(join(home, "gateway.db"));
 	const port = attachTestBrokerOwnership(
 		database,

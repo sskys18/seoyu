@@ -122,7 +122,7 @@ afterEach(async () => {
 });
 
 test("restart observes an accepted nonterminal turn on the same live session without another send", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-restart-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-restart-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const port = new ScriptedSessionPort({ onBind: (input) => `session-${input.epoch + 1}` });
 	attachTestBrokerOwnership(database, port, join(home, "canonical-agent"));
@@ -145,7 +145,7 @@ test("restart observes an accepted nonterminal turn on the same live session wit
 });
 
 test("bounded shutdown keeps an accepted turn alive past the old cutoff and defers new input until restart", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-restart-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-restart-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const port = new ScriptedSessionPort({ onBind: (input) => `session-${input.epoch + 1}` });
 	attachTestBrokerOwnership(database, port, join(home, "canonical-agent"));
@@ -197,7 +197,7 @@ test("bounded shutdown keeps an accepted turn alive past the old cutoff and defe
 }, 15_000);
 
 test("restart drain waits for all active turns and holds new persona dispatches", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-restart-drain-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-restart-drain-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const port = new ScriptedSessionPort({ onBind: ({ originKey, epoch }) => `${originKey}-${epoch}` });
 	attachTestBrokerOwnership(database, port, join(home, "canonical-agent"));
@@ -240,7 +240,7 @@ test("restart drain waits for all active turns and holds new persona dispatches"
 });
 
 test("restart drain reaches its deadline and keeps new dispatches held for durable recovery", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-restart-drain-timeout-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-restart-drain-timeout-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const port = new ScriptedSessionPort({ onBind: ({ originKey, epoch }) => `${originKey}-${epoch}` });
 	attachTestBrokerOwnership(database, port, join(home, "canonical-agent"));
@@ -259,7 +259,7 @@ test("restart drain reaches its deadline and keeps new dispatches held for durab
 });
 
 test("a transferred restart drain rejects assertions from the prior supervisor", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-restart-transfer-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-restart-transfer-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const port = new ScriptedSessionPort({ onBind: ({ originKey, epoch }) => `${originKey}-${epoch}` });
 	attachTestBrokerOwnership(database, port, join(home, "canonical-agent"));
@@ -275,7 +275,7 @@ test("a transferred restart drain rejects assertions from the prior supervisor",
 });
 
 test("client_ref_conflict reconciles the same deterministic op-ref without a second accepted send, including after restart", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-restart-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-restart-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const port = new ScriptedSessionPort({ onBind: (input) => `session-${input.epoch + 1}` });
 	attachTestBrokerOwnership(database, port, join(home, "canonical-agent"));
@@ -312,7 +312,7 @@ test("client_ref_conflict reconciles the same deterministic op-ref without a sec
 });
 
 test("a bound turn whose operation is unknown stays held and is never resent", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-restart-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-restart-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const port = new ScriptedSessionPort({ onBind: (input) => `session-${input.epoch + 1}` });
 	attachTestBrokerOwnership(database, port, join(home, "canonical-agent"));
@@ -343,7 +343,7 @@ test("a bound turn whose operation is unknown stays held and is never resent", a
 });
 
 test("dead plus active is a sticky hold and never silently resumes or resends", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-restart-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-restart-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const port = new ScriptedSessionPort({ onBind: (input) => `session-${input.epoch + 1}` });
 	attachTestBrokerOwnership(database, port, join(home, "canonical-agent"));
@@ -363,7 +363,7 @@ test("dead plus active is a sticky hold and never silently resumes or resends", 
 });
 
 test("an inspect authority shift holds the turn rather than trusting a stale active operation", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-restart-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-restart-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const port = new AuthorityShiftingPort({ onBind: (input) => `session-${input.epoch + 1}` });
 	attachTestBrokerOwnership(database, port, join(home, "canonical-agent"));
@@ -381,7 +381,7 @@ test("an inspect authority shift holds the turn rather than trusting a stale act
 });
 
 test("dead terminal saved authority resumes, holds once, then reconciles from status when tail evidence is unavailable", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-restart-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-restart-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const port = new ScriptedSessionPort({ onBind: (input) => `session-${input.epoch + 1}` });
 	attachTestBrokerOwnership(database, port, join(home, "canonical-agent"));
@@ -413,7 +413,7 @@ test("dead terminal saved authority resumes, holds once, then reconciles from st
 });
 
 test("resume-impossible remains an explicit hold without terminal tail evidence", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-restart-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-restart-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const port = new ScriptedSessionPort({ onBind: (input) => `session-${input.epoch + 1}` });
 	attachTestBrokerOwnership(database, port, join(home, "canonical-agent"));
@@ -432,7 +432,7 @@ test("resume-impossible remains an explicit hold without terminal tail evidence"
 });
 
 test("a retired hold reattaches after restart and does not block the new epoch", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-restart-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-restart-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const port = new ScriptedSessionPort({ onBind: (input) => `session-${input.epoch + 1}` });
 	attachTestBrokerOwnership(database, port, join(home, "canonical-agent"));
@@ -461,7 +461,7 @@ test("a retired hold reattaches after restart and does not block the new epoch",
 });
 
 test("a recovered failed operation settles without replay and accepts genuinely new input", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-restart-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-restart-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const port = new ScriptedSessionPort({ onBind: (input) => `session-${input.epoch + 1}` });
 	attachTestBrokerOwnership(database, port, join(home, "canonical-agent"));
@@ -506,7 +506,7 @@ class UnreadableStorePort extends ScriptedSessionPort {
 }
 
 test("a bound turn on an unreadable session retains its original identity across Store reopen until exact terminal recovery", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-restart-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-restart-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const port = new UnreadableStorePort({ onBind: (input) => `session-${input.epoch + 1}` });
 	registerFixtureBindings(port);
@@ -593,7 +593,7 @@ class ColdBindFlakyPort extends ScriptedSessionPort {
 }
 
 test("a dispatch whose bind initially fails is retried after a backoff without stranding the pending row", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-restart-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-restart-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const port = new ColdBindFlakyPort({
 		onBind: (input) => `session-${input.epoch + 1}`,
@@ -634,7 +634,7 @@ class DisownedButInspectablePort extends ScriptedSessionPort {
 }
 
 test("a bound turn whose id the Router disowns retains its original identity across Store reopen until exact terminal recovery", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-restart-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-restart-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const port = new DisownedButInspectablePort({ onBind: (input) => `session-${input.epoch + 1}` });
 	registerFixtureBindings(port);
@@ -727,7 +727,7 @@ class PoisonedBindEpochPort extends ScriptedSessionPort {
 }
 
 test("a poisoned terminal_uncertain bind epoch is rotated after the bounded burst; the pending row is sent once on the new epoch", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-restart-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-restart-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const port = new PoisonedBindEpochPort();
 	attachTestBrokerOwnership(database, port, join(home, "canonical-agent"));
@@ -808,7 +808,7 @@ class ModelSetFlakyPort extends ScriptedSessionPort {
 }
 
 test("model.set failure happens before send: the row returns to pending and retries instead of becoming an ambiguous bound hold", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-restart-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-restart-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const port = new ModelSetFlakyPort();
 	attachTestBrokerOwnership(database, port, join(home, "canonical-agent"));
@@ -874,7 +874,7 @@ class ModelSetSessionGonePort extends ScriptedSessionPort {
 }
 
 test("model.set session_unavailable rotates the epoch immediately before retrying the still-pending row", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-restart-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-restart-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const port = new ModelSetSessionGonePort();
 	attachTestBrokerOwnership(database, port, join(home, "canonical-agent"));

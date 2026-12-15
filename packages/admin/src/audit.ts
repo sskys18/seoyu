@@ -29,7 +29,7 @@ export function memoryAuditLog(): AuditLog {
 }
 
 /**
- * Append-only JSONL at `$GAJAEWAY_HOME/admin-audit.jsonl`. Appends are
+ * Append-only JSONL at `$SEOYU_HOME/admin-audit.jsonl`. Appends are
  * serialised through a promise chain so two concurrent mutations cannot
  * interleave partial lines, and a malformed line never hides the rest of the
  * file from the reader.

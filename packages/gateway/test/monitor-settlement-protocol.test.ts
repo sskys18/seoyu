@@ -29,7 +29,7 @@ async function startWithMonitor(): Promise<{
 	eventIds: [string, string];
 	deliveryId: string;
 }> {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-settle-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-settle-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,

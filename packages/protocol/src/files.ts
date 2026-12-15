@@ -1,7 +1,7 @@
 import type { OriginPlatform } from "./origin";
 
 /**
- * Outbound file attachments for the gajaeway profile.
+ * Outbound file attachments for the seoyu profile.
  *
  * A reply may carry `MEDIA:<absolute path>` directives, each on a line of its
  * own (the Hermes Agent convention, also used by the Discord adapter's native

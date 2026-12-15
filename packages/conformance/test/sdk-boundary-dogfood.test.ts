@@ -151,7 +151,7 @@ describe("sdk-boundary-dogfood", () => {
 		expect(violations).toEqual([]);
 	});
 
-	test("images package has a public npm build contract", () => {
+	test("images package retains local build exports without publishing", () => {
 		const pkgDir = join(ROOT, "packages/images");
 		const manifest = JSON.parse(readFileSync(join(pkgDir, "package.json"), "utf8")) as {
 			private?: boolean;
@@ -162,16 +162,16 @@ describe("sdk-boundary-dogfood", () => {
 			scripts?: Record<string, string>;
 			dependencies?: Record<string, string>;
 		};
-		expect(manifest.private).not.toBe(true);
+		expect(manifest.private).toBe(true);
 		expect(manifest.main).toBe("./dist/index.js");
 		expect(manifest.types).toBe("./src/index.ts");
 		expect(manifest.exports).toEqual({
 			".": { bun: "./src/index.ts", types: "./src/index.ts", default: "./dist/index.js" },
 		});
-		expect(manifest.publishConfig?.access).toBe("public");
+		expect(manifest.publishConfig).toBeUndefined();
 		expect(manifest.scripts?.build).toContain("bun build src/index.ts");
 		expect(manifest.scripts?.build).toContain("tsc -p tsconfig.build.json");
-		expect(manifest.scripts?.prepublishOnly).toBe("bun run build");
+		expect(manifest.scripts?.prepublishOnly).toBeUndefined();
 		expect(statSync(join(pkgDir, "tsconfig.build.json")).isFile()).toBe(true);
 		expect(manifest.dependencies).toMatchObject({
 			"@gajae-gateway/protocol": "workspace:*",

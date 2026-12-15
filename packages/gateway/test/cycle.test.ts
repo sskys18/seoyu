@@ -167,8 +167,8 @@ describe("runtime cycle projection", () => {
 		const observed = observeAgentDisk(tmpdir());
 		expect(observed.freeBytes).toBeGreaterThan(0);
 		expect(observed.totalBytes).toBeGreaterThanOrEqual(observed.freeBytes as number);
-		expect(observeAgentDisk(join(tmpdir(), "gajaeway-missing-agent-dir-15"))).toEqual({
-			path: join(tmpdir(), "gajaeway-missing-agent-dir-15"),
+		expect(observeAgentDisk(join(tmpdir(), "seoyu-missing-agent-dir-15"))).toEqual({
+			path: join(tmpdir(), "seoyu-missing-agent-dir-15"),
 			freeBytes: null,
 			totalBytes: null,
 		});
@@ -272,7 +272,7 @@ describe("runtime cycle projection", () => {
 	});
 
 	test("runtime-cycle snapshot reads the broker exit file from agentDir without changing GJC state", async () => {
-		const directory = await mkdtemp(join(tmpdir(), "gajaeway-cycle-broker-exit-"));
+		const directory = await mkdtemp(join(tmpdir(), "seoyu-cycle-broker-exit-"));
 		const database = await Store.open(join(directory, "gateway.db"));
 		try {
 			const agentDir = join(directory, "agent");
@@ -628,7 +628,7 @@ describe("runtime cycle projection", () => {
 	});
 
 	test("runtime-cycle diagnostics include only the five newest monitor failures", async () => {
-		const directory = await mkdtemp(join(tmpdir(), "gajaeway-cycle-monitor-failures-"));
+		const directory = await mkdtemp(join(tmpdir(), "seoyu-cycle-monitor-failures-"));
 		const database = await Store.open(join(directory, "gateway.db"));
 		try {
 			for (let index = 0; index < 6; index++) {

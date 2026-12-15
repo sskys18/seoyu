@@ -37,7 +37,7 @@ class DeadHostPort extends ScriptedSessionPort {
 }
 
 test("a fresh epoch after escalation never re-renders the held request or its claimed context as unread (#686)", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-escalation-context-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-escalation-context-"));
 	const workspace = join(home, "workspace");
 	await mkdir(workspace, { recursive: true });
 	const config: GatewayConfig = {
@@ -142,7 +142,7 @@ interface Fixture {
 }
 
 async function fixture(name: string, unresolvedHoldMs = 60_000): Promise<Fixture> {
-	home = await realpath(await mkdtemp(join(tmpdir(), `gajaeway-escalation-${name}-`)));
+	home = await realpath(await mkdtemp(join(tmpdir(), `seoyu-escalation-${name}-`)));
 	const workspace = join(home, "workspace");
 	await mkdir(workspace, { recursive: true });
 	const config: GatewayConfig = {
@@ -396,7 +396,7 @@ test("a queued message the held prompt carried as context is closed as its input
 }, 30_000);
 
 test("an escalation notice's receipt is confirmed only for a confirmed row, missing for no row, unconfirmed otherwise", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-escalation-confirmed-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-escalation-confirmed-"));
 	const db = await Store.open(join(home, "gateway.db"));
 	try {
 		const originKey = "discord/dm/escalation/peer=owner";
@@ -449,7 +449,7 @@ test("an escalation notice's receipt is confirmed only for a confirmed row, miss
 });
 
 test("outbox retention keeps a confirmed escalation notice while its hold is linked, prunes it after, and never keeps an expired one", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-escalation-retention-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-escalation-retention-"));
 	const db = await Store.open(join(home, "gateway.db"));
 	try {
 		const originKey = "discord/dm/escalation/peer=owner";
@@ -506,7 +506,7 @@ test("outbox retention keeps a confirmed escalation notice while its hold is lin
 });
 
 test("boot links the confirmed notice of every open legacy escalated hold before the first prune, and only those", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-escalation-backfill-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-escalation-backfill-"));
 	const db = await Store.open(join(home, "gateway.db"));
 	try {
 		const origin = (name: string) => ({

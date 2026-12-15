@@ -84,7 +84,7 @@ test("renders the caption on its own line and the attachment after it", () => {
 });
 
 test("prepares only bytes read from the stored local image path", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-telegram-image-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-telegram-image-"));
 	try {
 		const path = join(home, "fresh.jpg");
 		const source = new Uint8Array([0xff, 0xd8, 0xff]);
@@ -106,7 +106,7 @@ test("prepares only bytes read from the stored local image path", async () => {
 });
 
 test("rejects unavailable and oversized stored images before preparation", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-telegram-image-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-telegram-image-"));
 	try {
 		const path = join(home, "oversized.jpg");
 		await writeFile(path, new Uint8Array());
@@ -127,7 +127,7 @@ test("rejects unavailable and oversized stored images before preparation", async
 });
 
 test("stores the download owner-only under the chat directory with a sanitized name", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-telegram-attachments-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-telegram-attachments-"));
 	try {
 		const store = new TelegramAttachmentStore(home, fakeApi({ file_path: "documents/../x.PNG" }));
 		const stored = await store.save({ ...photo, fileUniqueId: "../evil" }, "-100/1", 9);
@@ -260,7 +260,7 @@ test("aborts a getFile request that outlives the timeout", async () => {
 });
 
 test("prunes attachments past retention and drops emptied chat directories", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-telegram-attachments-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-telegram-attachments-"));
 	try {
 		const now = Date.now();
 		await mkdir(join(home, "a"));

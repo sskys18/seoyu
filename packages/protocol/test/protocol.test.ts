@@ -159,7 +159,7 @@ describe("origin normalization", () => {
 	test("work lane origins are valid and round-trip", () => {
 		// The gateway stores its own lane sessions as `work/task/<name>`
 		// (WORK_LANE_PREFIX) and writes that ref into sessions.origin_ref_json, so
-		// omitting the pair here made `gajaeway sessions list` fail on a gateway
+		// omitting the pair here made `seoyu sessions list` fail on a gateway
 		// that has any lane history: "unknown platform: work".
 		const origin = { platform: "work", kind: "task", conversationId: "gw-smoke" } as const;
 		expect(validateOriginRef(origin)).toEqual(origin);

@@ -64,7 +64,7 @@ afterEach(async () => {
 });
 
 test("a mid-turn message issues one steer, keeps one send, and is attributed in the running tail transcript", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-steering-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-steering-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const port = attachTestBrokerOwnership(
 		database,
@@ -140,7 +140,7 @@ test("a mid-turn message issues one steer, keeps one send, and is attributed in 
 });
 
 test("an image-bearing message stays pending while busy and is sent with its images as the next turn", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-steer-image-pending-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-steer-image-pending-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const port = attachTestBrokerOwnership(
 		database,
@@ -193,7 +193,7 @@ test("an image-bearing message stays pending while busy and is sent with its ima
 });
 
 test("an image-bearing row already in context is not closed as consumed input", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-steer-image-context-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-steer-image-context-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const port = attachTestBrokerOwnership(
 		database,
@@ -242,7 +242,7 @@ test("an image-bearing row already in context is not closed as consumed input", 
 });
 
 test("malformed persisted image data stays pending instead of being steered as text", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-steer-image-malformed-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-steer-image-malformed-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const port = attachTestBrokerOwnership(
 		database,
@@ -317,7 +317,7 @@ test("only a group message without a mention or a reply to the persona counts as
 });
 
 test("a mid-turn group message that did not address the persona is steered with the may-stay-silent framing", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-steer-undirected-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-steer-undirected-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const port = attachTestBrokerOwnership(
 		database,
@@ -352,7 +352,7 @@ test("a mid-turn group message that did not address the persona is steered with 
 });
 
 test("a steered message is answered in its own mid-work reply, which closes the turn's steer window", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-steer-reply-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-steer-reply-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const port = attachTestBrokerOwnership(
 		database,
@@ -399,7 +399,7 @@ test("a steered message is answered in its own mid-work reply, which closes the 
 });
 
 test("a message arriving after a consumer-visible reply waits for the next turn instead of steering the answered turn", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-post-reply-boundary-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-post-reply-boundary-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const port = attachTestBrokerOwnership(
 		database,
@@ -465,7 +465,7 @@ class TornSteerPort extends ScriptedSessionPort {
 }
 
 test("a torn steer transport is replayed on the same clientRef, never rebinds the session, and the message is steered once", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-steering-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-steering-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const port = attachTestBrokerOwnership(
 		database,
@@ -502,7 +502,7 @@ test("a torn steer transport is replayed on the same clientRef, never rebinds th
 });
 
 test("a steer transport that stays torn HOLDS the row - the message may already be in the turn, so it is never re-sent elsewhere", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-steering-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-steering-"));
 	database = await Store.open(join(home, "gateway.db"));
 	class DeadTransportPort extends ScriptedSessionPort {
 		attempts = 0;
@@ -555,7 +555,7 @@ test("a steer transport that stays torn HOLDS the row - the message may already 
 });
 
 test("a held steer survives the old turn's terminal and a restart: it is never dispatched as a new turn while its outcome is unknown", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-steering-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-steering-"));
 	database = await Store.open(join(home, "gateway.db"));
 	class TornPort extends ScriptedSessionPort {
 		torn = true;
@@ -623,7 +623,7 @@ test("a held steer survives the old turn's terminal and a restart: it is never d
 // Live 2026-09-25: after a broker restart, held steers on finished turns retried
 // every sweep for an hour with `host hello did not arrive` - their session was gone.
 test("a held steer on a finished turn whose session is gone is closed with that turn, never re-sent or held forever", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-steering-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-steering-"));
 	database = await Store.open(join(home, "gateway.db"));
 	class DeadAfterTurnPort extends ScriptedSessionPort {
 		torn = true;
@@ -685,7 +685,7 @@ test("a held steer on a finished turn whose session is gone is closed with that 
 
 for (const outcome of ["accepted", "refused"] as const) {
 	test(`recovery alone resolves a terminal turn's only held steer as ${outcome} on the original clientRef`, async () => {
-		home = await mkdtemp(join(tmpdir(), "gajaeway-held-only-recovery-"));
+		home = await mkdtemp(join(tmpdir(), "seoyu-held-only-recovery-"));
 		const dbPath = join(home, "gateway.db");
 		database = await Store.open(dbPath);
 		class HeldPort extends ScriptedSessionPort {
@@ -769,7 +769,7 @@ for (const outcome of ["accepted", "refused"] as const) {
 }
 
 test("a torn steer whose replay returns a definitive refusal waits for terminal then sends once on the same session", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-steering-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-steering-"));
 	database = await Store.open(join(home, "gateway.db"));
 	class TornThenRefusedPort extends ScriptedSessionPort {
 		attempts = 0;

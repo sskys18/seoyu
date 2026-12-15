@@ -6,6 +6,13 @@ export interface TelegramAdapterConfig {
 	readonly tokenFile: string;
 	readonly gatewaySocket?: string;
 	readonly chats?: Readonly<Record<string, { readonly engagement?: "open" }>>;
+	/**
+	 * Authorized button presses are acknowledged first, then sent as JSON to this absolute argv without a shell.
+	 * Command output is ignored.
+	 */
+	readonly callbackCommand?: readonly string[];
+	/** Chat ids whose incoming messages, reactions, and callbacks are consumed without action. */
+	readonly ignoreChats?: readonly string[];
 }
 
 export interface LoadedTelegramAdapterConfig extends TelegramAdapterConfig {
@@ -21,7 +28,7 @@ export class TelegramAdapterStartupError extends Error {
 }
 
 export function adapterHome(env: NodeJS.ProcessEnv = process.env): string {
-	return env.GAJAEWAY_HOME || join(homedir(), ".gajaeway");
+	return env.SEOYU_HOME || join(homedir(), ".seoyu");
 }
 
 export async function loadTelegramAdapterConfig(
@@ -43,6 +50,25 @@ export async function loadTelegramAdapterConfig(
 	}
 	if (raw.gatewaySocket !== undefined && typeof raw.gatewaySocket !== "string") {
 		throw new TelegramAdapterStartupError("Telegram adapter gatewaySocket must be a string when set.");
+	}
+	if (
+		raw.callbackCommand !== undefined &&
+		!(
+			Array.isArray(raw.callbackCommand) &&
+			raw.callbackCommand.length > 0 &&
+			raw.callbackCommand.every((part) => typeof part === "string" && part !== "") &&
+			isAbsolute(raw.callbackCommand[0])
+		)
+	) {
+		throw new TelegramAdapterStartupError(
+			"Telegram adapter callbackCommand must be a non-empty argv array whose first entry is an absolute path.",
+		);
+	}
+	if (
+		raw.ignoreChats !== undefined &&
+		!(Array.isArray(raw.ignoreChats) && raw.ignoreChats.every((id) => typeof id === "string" && /^-?\d+$/.test(id)))
+	) {
+		throw new TelegramAdapterStartupError("Telegram adapter ignoreChats must be an array of numeric chat id strings.");
 	}
 	if (raw.chats !== undefined && !validChats(raw.chats)) {
 		throw new TelegramAdapterStartupError('Telegram adapter chats entries may only set engagement to "open".');

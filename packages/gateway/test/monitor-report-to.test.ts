@@ -21,13 +21,13 @@ function eventsFromPrompt(text: string): Array<{ eventId: string; eventType: str
 }
 
 async function openTestStore() {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-monitor-report-to-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-monitor-report-to-"));
 	const database = await Store.open(join(home, "gateway.db"));
 	return { home, database };
 }
 
 test("reportTo survives a store reopen on the current schema", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-monitor-report-reopen-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-monitor-report-reopen-"));
 	const path = join(home, "gateway.db");
 	let database: Store | undefined = await Store.open(path);
 	try {
@@ -324,7 +324,7 @@ test("mixed silent and contract-echo batches preserve monitor readiness failure 
 });
 
 test("the runtime routes a monitor report into the target conversation's persona session", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-monitor-report-session-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-monitor-report-session-"));
 	const agentDir = join(home, "agent");
 	const config: GatewayConfig = {
 		schemaVersion: 1,

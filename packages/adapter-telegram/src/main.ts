@@ -12,7 +12,7 @@ import {
 	type PromptImage,
 	ProtocolError,
 } from "@gajae-gateway/protocol";
-import { GajaewayClient } from "@gajae-gateway/sdk";
+import { SeoyuClient } from "@gajae-gateway/sdk";
 import {
 	describeInboundBody,
 	prepareTelegramImage,
@@ -34,6 +34,7 @@ import {
 	telegramHtmlToPlainText,
 } from "./format";
 import { type TelegramMessageOriginShape, telegramMessageOrigin } from "./origin";
+import { TelegramPresence } from "./presence";
 import { telegramReactionFor } from "./reactions";
 import { resolveTelegramReplyContext, type TelegramReplyMessageShape } from "./reply";
 import { TelegramAdapterState } from "./state";
@@ -102,10 +103,53 @@ export interface TelegramMessageReactionUpdated {
 	readonly new_reaction: readonly TelegramReactionType[];
 }
 
+export interface TelegramCallbackQuery {
+	readonly id: string;
+	readonly from: { readonly id: number | string; readonly username?: string; readonly first_name?: string };
+	readonly data?: string;
+	readonly inline_message_id?: string;
+	readonly message?: {
+		readonly message_id: number;
+		readonly from?: { readonly id: number | string };
+		readonly chat: { readonly id: number | string; readonly type?: string };
+		readonly message_thread_id?: number;
+	};
+}
+
 export interface TelegramUpdate {
 	readonly update_id: number;
 	readonly message?: TelegramMessage;
 	readonly message_reaction?: TelegramMessageReactionUpdated;
+	readonly callback_query?: TelegramCallbackQuery;
+}
+
+export interface TelegramCallbackPress {
+	readonly data: string;
+	readonly fromId: string;
+	readonly chatId: string | null;
+	readonly messageId: number | null;
+	readonly threadId: number | null;
+}
+
+export type TelegramCallbackRunner = (press: TelegramCallbackPress) => Promise<void>;
+export type TelegramCallbackAuthorizer = (fromId: string) => Promise<boolean>;
+
+const CALLBACK_COMMAND_TIMEOUT_MS = 150_000;
+
+/** Spawn the configured argv directly; never interpolate callback data into a shell command. */
+export function commandCallbackRunner(argv: readonly string[]): TelegramCallbackRunner {
+	return async (press) => {
+		const child = Bun.spawn([...argv], { stdin: "pipe", stdout: "ignore", stderr: "ignore" });
+		const timer = setTimeout(() => child.kill(), CALLBACK_COMMAND_TIMEOUT_MS);
+		try {
+			child.stdin.write(JSON.stringify(press));
+			await child.stdin.end();
+			const code = await child.exited;
+			if (code !== 0) throw new Error(`Telegram callback command exited with status ${code}`);
+		} finally {
+			clearTimeout(timer);
+		}
+	};
 }
 
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -258,14 +302,13 @@ export class TelegramBotApi implements TelegramFileApi {
 	}
 
 	getUpdates(offset?: number): Promise<TelegramUpdate[]> {
-		// `allowed_updates` REPLACES Telegram's default set, so "message" has to be
-		// listed explicitly to keep the existing text path working while opting into
-		// "message_reaction" (which is never in the default set).
+		// `allowed_updates` REPLACES Telegram's default set, so list each supported
+		// update type explicitly, including reactions which are not in the default set.
 		return this.call(
 			"getUpdates",
 			{
 				timeout: TELEGRAM_POLL_SECONDS,
-				allowed_updates: ["message", "message_reaction"],
+				allowed_updates: ["message", "message_reaction", "callback_query"],
 				...(offset === undefined ? {} : { offset }),
 			},
 			undefined,
@@ -279,11 +322,13 @@ export class TelegramBotApi implements TelegramFileApi {
 		text: string,
 		messageThreadId?: number,
 		parseMode?: typeof TELEGRAM_PARSE_MODE,
+		question?: number,
 	): Promise<unknown> {
 		return this.call("sendMessage", {
 			chat_id: chatId,
 			text,
 			...(messageThreadId === undefined ? {} : { message_thread_id: messageThreadId }),
+			...(question === undefined ? {} : { reply_parameters: { message_id: question } }),
 			...(parseMode === undefined ? {} : { parse_mode: parseMode }),
 		});
 	}
@@ -351,12 +396,16 @@ async function sendTelegramHtml(
 	chatId: string,
 	html: string,
 	messageThreadId: number | undefined,
+	question?: number,
 ): Promise<void> {
 	try {
-		await bot.sendMessage(chatId, html, messageThreadId, TELEGRAM_PARSE_MODE);
+		if (question !== undefined) await bot.sendMessage(chatId, html, messageThreadId, TELEGRAM_PARSE_MODE, question);
+		else await bot.sendMessage(chatId, html, messageThreadId, TELEGRAM_PARSE_MODE);
 	} catch (error) {
 		if (!isEntityParseError(error)) throw error;
-		await bot.sendMessage(chatId, telegramHtmlToPlainText(html), messageThreadId);
+		if (question !== undefined)
+			await bot.sendMessage(chatId, telegramHtmlToPlainText(html), messageThreadId, undefined, question);
+		else await bot.sendMessage(chatId, telegramHtmlToPlainText(html), messageThreadId);
 	}
 }
 
@@ -432,6 +481,7 @@ export class TelegramDeliveryProgress {
 }
 
 export interface TelegramSettleOptions {
+	readonly presence?: TelegramPresence;
 	/** Shared across settlements so retries resume; a fresh one remembers nothing. */
 	readonly progress?: TelegramDeliveryProgress;
 	readonly sleep?: (ms: number) => Promise<void>;
@@ -464,10 +514,12 @@ export async function settleTelegramDelivery(
 		await gateway.request("delivery.confirm", { deliveryId });
 		return;
 	}
+	const reply = options.presence?.delivery(message);
 	let chunks: readonly string[];
 	try {
 		chunks = known?.chunks ?? telegramDeliveryChunks(message.text);
 	} catch (error) {
+		reply?.failed();
 		// Nothing was sent, so a reply that cannot be rendered is definitively not
 		// delivered; the ledger's definitive-failure cap ends it.
 		await gateway.request("delivery.fail", {
@@ -499,6 +551,7 @@ export async function settleTelegramDelivery(
 					route.chatId,
 					entry.uncertain ? DUPLICATE_WARNING_PREFIX + chunk : chunk,
 					route.messageThreadId,
+					reply?.question,
 				);
 			} catch (error) {
 				const waitMs = floodWaitMs(error);
@@ -511,11 +564,13 @@ export async function settleTelegramDelivery(
 			entry.uncertain = false;
 			progress.remember(deliveryId, entry);
 		}
+		reply?.sent();
 		// A fully posted reply only absorbs replays: keep a chunkless marker
 		// (0 of 0 sent) instead of up to a megabyte of rendered text.
 		if (entry.chunks.length > 0) progress.remember(deliveryId, { chunks: [], sent: 0, uncertain: false, stalls: 0 });
 		await gateway.request("delivery.confirm", { deliveryId });
 	} catch (error) {
+		reply?.failed();
 		const transport = deliveryFailureIsAmbiguous(error);
 		const posted = entry.sent === entry.chunks.length;
 		if (!posted && entry.sent > 0) {
@@ -776,6 +831,7 @@ export function subscribeTelegramDeliveries(
 	state: TelegramAdapterState,
 	order: TelegramDeliveryOrder = new TelegramDeliveryOrder(),
 	progress: TelegramDeliveryProgress = new TelegramDeliveryProgress(),
+	presence?: TelegramPresence,
 ): () => void {
 	return gateway.onChatMessage((message) => {
 		if (message.origin.platform !== "telegram" || !message.deliveryId) return;
@@ -786,7 +842,7 @@ export function subscribeTelegramDeliveries(
 				? settleTelegramReaction(gateway, bot, state, message)
 				: message.file
 					? settleTelegramFile(gateway, bot, state, message)
-					: settleTelegramDelivery(gateway, bot, state, message, { progress }),
+					: settleTelegramDelivery(gateway, bot, state, message, { progress, presence }),
 		);
 	});
 }
@@ -796,13 +852,72 @@ export class TelegramAdapter {
 		readonly state: TelegramAdapterState,
 		readonly botUsername: string,
 		readonly botUserId: string,
-		readonly config: Pick<LoadedTelegramAdapterConfig, "chats">,
+		readonly config: Pick<LoadedTelegramAdapterConfig, "chats" | "ignoreChats">,
 		readonly attachments: TelegramAttachmentSaver,
+		readonly onCallback?: TelegramCallbackRunner,
+		readonly answerCallback: (id: string, text: string) => Promise<unknown> = async () => undefined,
+		readonly authorizeCallback: TelegramCallbackAuthorizer = async () => false,
+		readonly presence?: TelegramPresence,
 	) {}
 
 	async handleUpdate(gateway: Pick<GatewayClientLike, "request">, update: TelegramUpdate): Promise<boolean> {
 		if (!Number.isSafeInteger(update.update_id)) throw new Error("Telegram update_id must be a safe integer");
 		if (this.state.updateId !== undefined && update.update_id <= this.state.updateId) return false;
+		const callback = update.callback_query;
+		if (callback) {
+			if (!(await this.state.acceptUpdate(update.update_id))) return false;
+			if (typeof callback.id !== "string" || callback.id === "") return true;
+			try {
+				// Stop Telegram's spinner before any policy lookup or optional local work.
+				await this.answerCallback(callback.id, "");
+			} catch {
+				console.error("Telegram callback acknowledgement failed; command was not run.");
+				return true;
+			}
+
+			const fromId = normalizedTelegramId(callback.from?.id);
+			const message = callback.message;
+			const chatId = message ? normalizedTelegramId(message.chat?.id) : null;
+			const messageId = message?.message_id;
+			const threadId = message?.message_thread_id;
+			const sourceIsBotMessage = message
+				? normalizedTelegramId(message.from?.id) === this.botUserId &&
+					chatId !== undefined &&
+					Number.isSafeInteger(messageId) &&
+					(messageId as number) > 0
+				: typeof callback.inline_message_id === "string" && callback.inline_message_id !== "";
+			if (
+				!this.onCallback ||
+				typeof callback.data !== "string" ||
+				callback.data === "" ||
+				fromId === undefined ||
+				!sourceIsBotMessage ||
+				(chatId !== null && chatId !== undefined && this.config.ignoreChats?.includes(chatId))
+			)
+				return true;
+			let authorized = false;
+			try {
+				authorized = await this.authorizeCallback(fromId);
+			} catch {
+				// Authorization failures are closed: acknowledging is safe, running a local command is not.
+			}
+			if (!authorized) return true;
+			try {
+				await this.onCallback({
+					data: callback.data,
+					fromId,
+					chatId: chatId ?? null,
+					messageId: Number.isSafeInteger(messageId) ? (messageId as number) : null,
+					threadId: Number.isSafeInteger(threadId) ? (threadId as number) : null,
+				});
+			} catch {
+				console.error("Telegram callback command failed.");
+			}
+			return true;
+		}
+		const updateChatId = update.message?.chat.id ?? update.message_reaction?.chat.id;
+		if (updateChatId !== undefined && this.config.ignoreChats?.includes(String(updateChatId)))
+			return this.state.acceptUpdate(update.update_id);
 		// An inbound reaction is engagement metadata, never a turn: it is reported via
 		// engagement.reaction and must never reach chat.send.
 		const reaction = describeTelegramReaction(update.message_reaction, this.botUserId);
@@ -871,20 +986,55 @@ export class TelegramAdapter {
 			if (!("path" in stored) && stored.retryable) throw new TelegramAttachmentRetryableError();
 		}
 		const body = describeInboundBody(content, attachment, stored, images !== undefined);
+		const ticket = await this.presence?.begin(
+			origin,
+			String(message.from.id),
+			this.state.routeFor(origin),
+			message.message_id,
+		);
 		try {
-			await gateway.request("chat.send", {
+			const result = await gateway.request<{ turnId: string | null; engaged: boolean }>("chat.send", {
 				origin,
 				text: body,
 				engagement,
 				messageId: telegramInboundMessageId(message.chat.id, message.message_id),
 				...(images ? { images } : {}),
 			});
+			ticket?.accepted(result?.engaged ? result.turnId : null);
 		} catch (error) {
+			ticket?.failed();
 			if (!(error instanceof ProtocolError) || error.code !== "invalid_params") throw error;
 			return this.state.rejectUpdate(update.update_id, "chat.send");
 		}
 		return this.state.acceptUpdate(update.update_id);
 	}
+}
+
+function normalizedTelegramId(value: number | string | undefined): string | undefined {
+	if (typeof value === "number" && Number.isSafeInteger(value)) return String(value);
+	if (typeof value === "string" && /^-?\d+$/.test(value)) return value;
+	return undefined;
+}
+
+async function telegramCallbackSenderAuthorized(fromId: string): Promise<boolean> {
+	// Local commands bypass gateway turn authorization, so an open DM policy alone is not a grant.
+	let policy: unknown;
+	try {
+		policy = await Bun.file(`${adapterHome()}/config.json`).json();
+	} catch {
+		return false;
+	}
+	if (!isObject(policy)) return false;
+	if (
+		Array.isArray(policy.mentionAllowlist) &&
+		policy.mentionAllowlist.some((id) => typeof id === "string" && id === fromId)
+	)
+		return true;
+	const ownerTarget = policy.ownerTarget;
+	if (!isObject(ownerTarget) || !isObject(ownerTarget.origin) || ownerTarget.origin.platform !== "telegram")
+		return false;
+	const ownerId = ownerTarget.origin.kind === "dm" ? ownerTarget.origin.peerId : ownerTarget.owner;
+	return typeof ownerId === "string" && ownerId === fromId;
 }
 
 /**
@@ -1012,14 +1162,24 @@ export async function startTelegramAdapter(config: LoadedTelegramAdapterConfig):
 		);
 	pruneAttachments();
 	setInterval(pruneAttachments, ATTACHMENT_PRUNE_INTERVAL_MS).unref();
+	const presence = new TelegramPresence(bot, async () => {
+		const policy = await Bun.file(`${adapterHome()}/config.json`).json();
+		return isObject(policy) && policy.dmPolicy === "allowlist" && Array.isArray(policy.mentionAllowlist)
+			? policy.mentionAllowlist.filter((id): id is string => typeof id === "string")
+			: [];
+	});
 	const adapter = new TelegramAdapter(
 		state,
 		identity.username,
 		String(identity.id),
 		config,
 		new TelegramAttachmentStore(attachmentDirectory, bot),
+		config.callbackCommand ? commandCallbackRunner(config.callbackCommand) : undefined,
+		(id, text) => bot.call("answerCallbackQuery", { callback_query_id: id, ...(text ? { text } : {}) }),
+		telegramCallbackSenderAuthorized,
+		presence,
 	);
-	const gateway = new ReconnectingGateway(config.gatewaySocket ?? defaultGatewaySocket(), bot, state);
+	const gateway = new ReconnectingGateway(config.gatewaySocket ?? defaultGatewaySocket(), bot, state, presence);
 	await gateway.connectInitial();
 
 	for (;;) {
@@ -1033,7 +1193,7 @@ export async function startTelegramAdapter(config: LoadedTelegramAdapterConfig):
 }
 
 export class ReconnectingGateway implements GatewayClientLike {
-	#client: GajaewayClient | undefined;
+	#client: SeoyuClient | undefined;
 	#reconnecting = false;
 	#attempt = 0;
 	#deliveryOff: (() => void) | undefined;
@@ -1049,6 +1209,7 @@ export class ReconnectingGateway implements GatewayClientLike {
 		readonly socketPath: string,
 		readonly bot: TelegramBotApi,
 		readonly state: TelegramAdapterState,
+		readonly presence?: TelegramPresence,
 	) {}
 
 	async connect(): Promise<void> {
@@ -1070,18 +1231,24 @@ export class ReconnectingGateway implements GatewayClientLike {
 					),
 			};
 			const client = initial
-				? await GajaewayClient.connectSocketWithBackoff(this.socketPath, options)
-				: await GajaewayClient.connectSocket(this.socketPath, options);
+				? await SeoyuClient.connectSocketWithBackoff(this.socketPath, options)
+				: await SeoyuClient.connectSocket(this.socketPath, options);
 			this.#client = client;
 			this.#attempt = 0;
 			this.#deliveryOff?.();
-			this.#deliveryOff = subscribeTelegramDeliveries(
+			const offProgress = client.onChatProgress((progress) => this.presence?.tick(progress));
+			const offDelivery = subscribeTelegramDeliveries(
 				client,
 				this.bot,
 				this.state,
 				this.#deliveryOrder,
 				this.#deliveryProgress,
+				this.presence,
 			);
+			this.#deliveryOff = () => {
+				offProgress();
+				offDelivery();
+			};
 			this.monitor(client);
 		} catch {
 			this.scheduleReconnect();
@@ -1103,7 +1270,7 @@ export class ReconnectingGateway implements GatewayClientLike {
 		return () => this.#handlers.delete(handler);
 	}
 
-	private monitor(client: GajaewayClient): void {
+	private monitor(client: SeoyuClient): void {
 		setTimeout(() => {
 			if (this.#client !== client) return;
 			void client.request("gateway.status").then(

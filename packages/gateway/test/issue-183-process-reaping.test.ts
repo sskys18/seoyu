@@ -11,9 +11,9 @@ import {
 } from "../src/ops/process-reaper";
 import { GJC_ATTACH_ONLY_ENV } from "../src/orchestrator/broker";
 
-const GJC = "/home/user/.gajaeway/gjc/0.18.12/bin/gjc";
-const GJC_PREFIX = "/home/user/.gajaeway/gjc";
-const AGENT_DIR = "/home/user/.gajaeway/broker/agent";
+const GJC = "/home/user/.seoyu/gjc/0.18.12/bin/gjc";
+const GJC_PREFIX = "/home/user/.seoyu/gjc";
+const AGENT_DIR = "/home/user/.seoyu/broker/agent";
 const SELF_PID = 1000;
 const SESSION = "00000000-0000-4000-8000-000000000001";
 
@@ -58,7 +58,7 @@ function linuxStat(pid: number, ppid: number, startTime: number, comm = "gjc wor
 }
 
 test("reaper returns an empty result in a clean home", async () => {
-	const home = await temporaryHome("gajaeway-process-reaper-clean-");
+	const home = await temporaryHome("seoyu-process-reaper-clean-");
 	try {
 		const executable = join(home, "gjc", "current", "bin", "gjc");
 		await mkdir(join(home, "gjc", "current", "bin"), { recursive: true });
@@ -70,7 +70,7 @@ test("reaper returns an empty result in a clean home", async () => {
 });
 
 test("reaper tolerates a missing default GJC executable", async () => {
-	const home = await temporaryHome("gajaeway-process-reaper-missing-gjc-");
+	const home = await temporaryHome("seoyu-process-reaper-missing-gjc-");
 	try {
 		await mkdir(join(home, "broker", "agent"), { recursive: true });
 		expect(await reapLeftoverWorkers(home, { log: () => {} })).toEqual({ found: 0, killed: 0, failed: 0 });
@@ -80,8 +80,8 @@ test("reaper tolerates a missing default GJC executable", async () => {
 });
 
 test("reaper scopes executable and agent matching to the supplied home", async () => {
-	const home1 = await temporaryHome("gajaeway-reaper-home1-");
-	const home2 = await temporaryHome("gajaeway-reaper-home2-");
+	const home1 = await temporaryHome("seoyu-reaper-home1-");
+	const home2 = await temporaryHome("seoyu-reaper-home2-");
 	const executable = join(home1, "gjc", "current", "bin", "gjc");
 	const agentDir = join(home1, "broker", "agent");
 	const calls: number[] = [];
@@ -110,7 +110,7 @@ test("reaper scopes executable and agent matching to the supplied home", async (
 });
 
 test("reaper tolerates an unavailable or malformed proc root", async () => {
-	const home = await temporaryHome("gajaeway-reaper-proc-unavailable-");
+	const home = await temporaryHome("seoyu-reaper-proc-unavailable-");
 	try {
 		const missing = await reapLeftoverWorkers(home, { procRoot: join(home, "missing-proc"), log: () => {} });
 		const malformedRoot = join(home, "proc");
@@ -131,9 +131,9 @@ test("classifier selects exact relays orphaned under systemd and skips live gate
 		{ pid: systemdPid, ppid: 1, argv: ["/usr/lib/systemd/systemd", "--user"], agentDir: undefined },
 		worker(2001, systemdPid),
 		worker(2002, SELF_PID),
-		{ pid: gatewayPid, ppid: 1, argv: ["/usr/local/bin/gajaeway-gateway", "daemon"], agentDir: undefined },
+		{ pid: gatewayPid, ppid: 1, argv: ["/usr/local/bin/seoyu-gateway", "daemon"], agentDir: undefined },
 		worker(2003, gatewayPid),
-		worker(2004, systemdPid, { agentDir: "/home/user/.gajaeway/broker/agent2" }),
+		worker(2004, systemdPid, { agentDir: "/home/user/.seoyu/broker/agent2" }),
 		worker(2005, systemdPid, { executable: "/opt/other-gjc/bin/gjc" }),
 		{
 			pid: 2006,
@@ -155,7 +155,7 @@ test("classifier accepts the source-run gateway as a live parent", () => {
 		{
 			pid: 1300,
 			ppid: 1,
-			argv: ["/usr/local/bin/bun", "/srv/gajaeway/packages/gateway/src/main.ts", "daemon"],
+			argv: ["/usr/local/bin/bun", "/srv/seoyu/packages/gateway/src/main.ts", "daemon"],
 			agentDir: undefined,
 		},
 		worker(2100, 1300),
@@ -172,7 +172,7 @@ test("classifier accepts only exact current and previously pinned executable ide
 		worker(2202, 2, { executable: currentExecutable }),
 		worker(2203, 2, { executable: `${GJC_PREFIX}/current/bin/gjc` }),
 		worker(2204, 2, {
-			executable: "/home/other/.gajaeway/gjc/0.18.9/node_modules/@gajae-code/coding-agent/bin/gjc.js",
+			executable: "/home/other/.seoyu/gjc/0.18.9/node_modules/@gajae-code/coding-agent/bin/gjc.js",
 		}),
 	];
 
@@ -181,7 +181,7 @@ test("classifier accepts only exact current and previously pinned executable ide
 });
 
 test("reaper recognizes a previous GJC entrypoint after its version directory was pruned", async () => {
-	const home = await temporaryHome("gajaeway-reaper-old-pin-");
+	const home = await temporaryHome("seoyu-reaper-old-pin-");
 	const prefix = join(home, "gjc");
 	const currentPackageBin = join(prefix, "0.18.12", "node_modules", "@gajae-code", "coding-agent", "bin");
 	const currentExecutable = join(prefix, "0.18.12", "bin", "gjc");
@@ -216,8 +216,8 @@ test("reaper recognizes a previous GJC entrypoint after its version directory wa
 });
 
 test("Unix ps parser preserves exact agent directories, including paths with spaces", () => {
-	const spacedAgentDir = "/home/user/gajae way/agent";
-	const spacedPrefix = "/home/user/gajae way/.gajaeway/gjc";
+	const spacedAgentDir = "/home/user/seoyu/agent";
+	const spacedPrefix = "/home/user/seoyu/.seoyu/gjc";
 	const spacedCurrentGjc = `${spacedPrefix}/0.18.12/bin/gjc`;
 	const spacedPreviousGjc = `${spacedPrefix}/0.18.9/node_modules/@gajae-code/coding-agent/bin/gjc.js`;
 	const attachOnlyEnv = `${GJC_ATTACH_ONLY_ENV}=0`;
@@ -258,13 +258,13 @@ test("Unix ps parser preserves exact agent directories, including paths with spa
 });
 
 test("Unix ps parser preserves spaced gateway and Bun launcher paths", () => {
-	const spacedAgentDir = "/home/user/gajae way/agent";
-	const spacedPrefix = "/home/user/gajae way/.gajaeway/gjc";
+	const spacedAgentDir = "/home/user/seoyu/agent";
+	const spacedPrefix = "/home/user/seoyu/.seoyu/gjc";
 	const spacedGjc = `${spacedPrefix}/0.18.12/bin/gjc`;
 	const spacedPreviousGjc = `${spacedPrefix}/0.18.9/node_modules/@gajae-code/coding-agent/bin/gjc.js`;
-	const spacedBun = "/home/user/gajae way/.bun/bin/bun";
-	const spacedSource = "/home/user/gajae way/packages/gateway/src/main.ts";
-	const spacedGateway = "/home/user/gajae way/.gajaeway/bin/gajaeway-gateway";
+	const spacedBun = "/home/user/seoyu/.bun/bin/bun";
+	const spacedSource = "/home/user/seoyu/packages/gateway/src/main.ts";
+	const spacedGateway = "/home/user/seoyu/.seoyu/bin/seoyu-gateway";
 	const attachOnlyEnv = `${GJC_ATTACH_ONLY_ENV}=0`;
 	const output = [
 		"  1  300 Sun Oct 13 03:20:00 2026 /usr/lib/systemd/systemd --user",
@@ -279,7 +279,7 @@ test("Unix ps parser preserves spaced gateway and Bun launcher paths", () => {
 	expect(table[1]?.argv).toEqual([spacedBun, spacedSource, "daemon"]);
 	expect(table[3]?.argv).toEqual([spacedGateway, "daemon"]);
 	expect(table[5]?.argv).toEqual([
-		"/home/user/gajae way/.bun/bin/bun",
+		"/home/user/seoyu/.bun/bin/bun",
 		spacedPreviousGjc,
 		"sdk",
 		"serve",
@@ -297,13 +297,13 @@ test("Unix ps parser preserves spaced gateway and Bun launcher paths", () => {
 });
 
 test("injected process tables require isolated signal and liveness seams", async () => {
-	await expect(reapLeftoverWorkers("/tmp/gajaeway-process-reaper", { processTable: [] })).rejects.toThrow(
+	await expect(reapLeftoverWorkers("/tmp/seoyu-process-reaper", { processTable: [] })).rejects.toThrow(
 		"processTable injection requires kill and isProcessAlive functions",
 	);
 });
 
 test("reaper canonicalizes the configured agent directory and uses a custom executable", async () => {
-	const home = await temporaryHome("gajaeway-reaper-custom-");
+	const home = await temporaryHome("seoyu-reaper-custom-");
 	const targetAgent = join(home, "custom-agent");
 	const agentAlias = join(home, "agent-alias");
 	const customExecutable = join(home, "custom-gjc");
@@ -331,7 +331,7 @@ test("reaper canonicalizes the configured agent directory and uses a custom exec
 });
 
 test("Linux proc reader parses comm with spaces and parentheses and selects a systemd-adopted worker", async () => {
-	const home = await temporaryHome("gajaeway-procroot-");
+	const home = await temporaryHome("seoyu-procroot-");
 	const procRoot = join(home, "proc");
 	const brokerAgentDir = join(home, "broker", "agent");
 	const gjcExecutable = join(home, "gjc", "0.18.12", "bin", "gjc");
@@ -384,7 +384,7 @@ test("Linux proc reader parses comm with spaces and parentheses and selects a sy
 });
 
 test("reaper confirms Linux worker exit through procfs", async () => {
-	const home = await temporaryHome("gajaeway-reaper-proc-exit-");
+	const home = await temporaryHome("seoyu-reaper-proc-exit-");
 	const procRoot = join(home, "proc");
 	const brokerAgentDir = join(home, "broker", "agent");
 	const gjcExecutable = join(home, "gjc", "0.18.12", "bin", "gjc");
@@ -420,7 +420,7 @@ test("reaper confirms Linux worker exit through procfs", async () => {
 });
 
 test("reaper sends SIGKILL when SIGTERM leaves the worker alive and counts only confirmed exits", async () => {
-	const home = await temporaryHome("gajaeway-reaper-kill-escalation-");
+	const home = await temporaryHome("seoyu-reaper-kill-escalation-");
 	const agentDir = join(home, "agent");
 	let alive = true;
 	const signals: string[] = [];
@@ -445,7 +445,7 @@ test("reaper sends SIGKILL when SIGTERM leaves the worker alive and counts only 
 });
 
 test("reaper does not report a live worker as killed when both signals fail", async () => {
-	const home = await temporaryHome("gajaeway-reaper-kill-failed-");
+	const home = await temporaryHome("seoyu-reaper-kill-failed-");
 	const agentDir = join(home, "agent");
 	const signals: string[] = [];
 	try {
@@ -470,7 +470,7 @@ test("reaper does not report a live worker as killed when both signals fail", as
 });
 
 test("reaper revalidates process identity before escalating a stale PID", async () => {
-	const home = await temporaryHome("gajaeway-reaper-pid-reuse-");
+	const home = await temporaryHome("seoyu-reaper-pid-reuse-");
 	const agentDir = join(home, "agent");
 	const signals: string[] = [];
 	let identityChecks = 0;

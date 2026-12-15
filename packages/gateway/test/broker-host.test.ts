@@ -33,7 +33,7 @@ afterEach(async () => {
 });
 
 async function fixture(): Promise<Fixture> {
-	const root = await realpath(await mkdtemp(join(tmpdir(), "gajaeway-broker-host-")));
+	const root = await realpath(await mkdtemp(join(tmpdir(), "seoyu-broker-host-")));
 	roots.push(root);
 	const home = join(root, "home");
 	const source = join(root, "operator-agent");
@@ -82,7 +82,7 @@ async function installFakeGjc(
 		"#!/bin/sh",
 		'if [ "$1" = "--version" ]; then printf \'gjc %s\\n\' ' + shellQuote(version) + "; exit 0; fi",
 		`printf '%s\\n' "$@" > ${shellQuote(argsPath)}`,
-		`printf '%s\\n%s\\n%s\\n%s\\n' "$GJC_CODING_AGENT_DIR" "$GJC_SDK_BROKER_AUTOSTART" "$MODEL_PROVIDER_KEY" "$GAJAEWAY_HOME" > ${shellQuote(envPath)}`,
+		`printf '%s\\n%s\\n%s\\n%s\\n' "$GJC_CODING_AGENT_DIR" "$GJC_SDK_BROKER_AUTOSTART" "$MODEL_PROVIDER_KEY" "$SEOYU_HOME" > ${shellQuote(envPath)}`,
 		`trap 'printf forwarded > ${shellQuote(termPath)}; exit 23' TERM`,
 		wait,
 	].join("\n");
@@ -244,12 +244,12 @@ describe("foreground broker host", () => {
 		expect(await Bun.file(fake.argsPath).exists()).toBe(false);
 	});
 
-	test("broker.env setting GAJAEWAY_HOME is refused before foreground spawn", async () => {
+	test("broker.env setting SEOYU_HOME is refused before foreground spawn", async () => {
 		const f = await fixture();
 		await provision(f);
 		const fake = await installFakeGjc(f);
 		const brokerEnv = join(f.home, "broker.env");
-		await writeFile(brokerEnv, "GAJAEWAY_HOME=/tmp/other-gajaeway-home\n", { mode: 0o600 });
+		await writeFile(brokerEnv, "SEOYU_HOME=/tmp/other-seoyu-home\n", { mode: 0o600 });
 		await chmod(brokerEnv, 0o600);
 		expect(await runBrokerHost(await configFor(f))).toBe(1);
 		expect(await Bun.file(fake.argsPath).exists()).toBe(false);

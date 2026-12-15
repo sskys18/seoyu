@@ -179,7 +179,7 @@ export interface GatewayConfigFile {
 export interface RestartNoticeConfig {
 	/** Announce restarts to active conversations. Unset means on. */
 	readonly enabled?: boolean;
-	/** Name substituted for `{name}` in the notices; unset means `Gajaeway`. */
+	/** Name substituted for `{name}` in the notices; unset means `Seoyu`. */
 	readonly personaName?: string;
 	/** Per-phase text templates replacing the built-in English notices. */
 	readonly messages?: RestartNoticeMessages;
@@ -215,7 +215,7 @@ export interface InterimSpeechConfig {
 }
 
 export interface MemoryConfig {
-	/** Seed built-in memory monitors at boot; unset defaults to true. Does not change existing monitors. */
+	/** Seed built-in memory monitors at boot; unset is disabled. Does not change existing monitors. */
 	readonly seedDefaultMonitors?: boolean;
 	/**
 	 * Byte size threshold for memory.debloat detector: files in memory/ larger than
@@ -324,7 +324,7 @@ export type ReloadResult =
 	| { readonly ok: false; readonly config: GatewayConfig; readonly diagnostics: readonly ReloadDiagnostic[] };
 
 export function gatewayHome(env: NodeJS.ProcessEnv = process.env): string {
-	return env.GAJAEWAY_HOME || join(homedir(), ".gajaeway");
+	return env.SEOYU_HOME || join(homedir(), ".seoyu");
 }
 
 function requireObject(value: unknown, field: string): Record<string, unknown> {

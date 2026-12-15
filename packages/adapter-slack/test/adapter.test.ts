@@ -37,9 +37,9 @@ import { liveGateway, stopLiveGatewaysAfterEach } from "./live-gateways";
 
 stopLiveGatewaysAfterEach();
 
-// The adapter defaults its recovery store to $GAJAEWAY_HOME; a test must never
+// The adapter defaults its recovery store to $SEOYU_HOME; a test must never
 // be able to reach a real operator home, whatever a fixture forgets to pass.
-process.env.GAJAEWAY_HOME = join(tmpdir(), `slack-test-home-${crypto.randomUUID()}`);
+process.env.SEOYU_HOME = join(tmpdir(), `slack-test-home-${crypto.randomUUID()}`);
 
 const ONE_PIXEL_PNG = Uint8Array.from(
 	Buffer.from(
@@ -1725,7 +1725,7 @@ test("Slack startup awaits Socket Mode start and slow name lookup cannot reorder
 		{
 			api,
 			connectGateway: async () => {},
-			// Never the ambient $GAJAEWAY_HOME store: this process may be a real host.
+			// Never the ambient $SEOYU_HOME store: this process may be a real host.
 			recoveryCursorPath: join(tmpdir(), `slack-recovery-${crypto.randomUUID()}.json`),
 			log: { log() {}, error() {} },
 			socketFactory: () => {

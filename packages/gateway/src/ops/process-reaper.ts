@@ -178,7 +178,7 @@ function isGjcExecutable(executable: string, gjcPath: string, gjcPrefix?: string
 }
 
 function isGatewayProcess(argv: string[]): boolean {
-	if (basename(argv[0] ?? "") === "gajaeway-gateway" && argv[1] === "daemon") return true;
+	if (basename(argv[0] ?? "") === "seoyu-gateway" && argv[1] === "daemon") return true;
 	if (basename(argv[0] ?? "") !== "bun" || argv[2] !== "daemon") return false;
 	const script = (argv[1] ?? "").replaceAll("\\", "/");
 	return script === "packages/gateway/src/main.ts" || script.endsWith("/packages/gateway/src/main.ts");
@@ -342,7 +342,7 @@ function parseUnixBunLauncher(
 }
 
 function parseUnixGatewayArgv(command: string): string[] | undefined {
-	const directExecutable = "gajaeway-gateway";
+	const directExecutable = "seoyu-gateway";
 	for (
 		let index = command.indexOf(directExecutable);
 		index >= 0;

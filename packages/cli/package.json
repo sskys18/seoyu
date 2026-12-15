@@ -1,19 +1,20 @@
 {
 	"name": "@gajae-gateway/cli",
 	"version": "0.5.4",
+	"private": true,
 	"type": "module",
-	"description": "Owner CLI for the gajaeway gateway: status, sessions, chat, monitors, and worker lanes over the gateway socket. Requires the Bun runtime (uses Bun.file/Bun.spawn).",
+	"description": "Owner CLI for the seoyu gateway: status, sessions, chat, monitors, and worker lanes over the gateway socket. Requires the Bun runtime (uses Bun.file/Bun.spawn).",
 	"license": "AGPL-3.0-only",
 	"author": "Yeachan Heo",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/Yeachan-Heo/gajae-way.git",
+		"url": "git+https://github.com/sskys18/seoyu.git",
 		"directory": "packages/cli"
 	},
-	"homepage": "https://github.com/Yeachan-Heo/gajae-way/tree/main/packages/cli#readme",
-	"bugs": "https://github.com/Yeachan-Heo/gajae-way/issues",
+	"homepage": "https://github.com/sskys18/seoyu/tree/main/packages/cli#readme",
+	"bugs": "https://github.com/sskys18/seoyu/issues",
 	"keywords": [
-		"gajaeway",
+		"seoyu",
 		"cli",
 		"gateway"
 	],
@@ -31,14 +32,10 @@
 		}
 	},
 	"bin": {
-		"gajaeway": "./dist/main.js"
-	},
-	"publishConfig": {
-		"access": "public"
+		"seoyu": "./dist/main.js"
 	},
 	"scripts": {
-		"build": "rm -rf dist && bun build src/main.ts --outdir dist --target bun --format esm --external @gajae-gateway/protocol --external @gajae-gateway/sdk && tsc -p tsconfig.build.json",
-		"prepublishOnly": "bun run build"
+		"build": "rm -rf dist && bun build src/main.ts --outdir dist --target bun --format esm --external @gajae-gateway/protocol --external @gajae-gateway/sdk && tsc -p tsconfig.build.json"
 	},
 	"dependencies": {
 		"@gajae-gateway/sdk": "workspace:*",

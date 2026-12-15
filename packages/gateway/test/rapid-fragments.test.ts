@@ -46,7 +46,7 @@ afterEach(async () => {
 });
 
 test("rapid fragments are never coalesced: the first is sent at once and every later one is steered into that turn with its speaker label", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-rapid-fragments-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-rapid-fragments-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const port = new ScriptedSessionPort();
 	attachTestBrokerOwnership(database, port, join(home, "agent"));

@@ -110,7 +110,7 @@ function fakeTeamPlatform(): FakePlatform & { teamIdsSeen: string[] } {
 }
 
 async function withHome<T>(run: (home: string) => Promise<T>): Promise<T> {
-	const root = await mkdtemp(join(tmpdir(), "gajaeway-setup-"));
+	const root = await mkdtemp(join(tmpdir(), "seoyu-setup-"));
 	try {
 		return await run(join(root, "home"));
 	} finally {
@@ -460,14 +460,14 @@ describe("setup writing", () => {
 			try {
 				await runSetup(["--broker-agent", "--from", "/tmp/gjc-source"], {
 					home,
-					binDir: "/opt/gajaeway/bin",
+					binDir: "/opt/seoyu/bin",
 					runBrokerAgent: async (argv) => {
 						command = argv;
 						return { exitCode: 3, stdout: "provision rolled back", stderr: "" };
 					},
 				});
 				expect(command).toEqual([
-					"/opt/gajaeway/bin/gajaeway-gateway",
+					"/opt/seoyu/bin/seoyu-gateway",
 					"broker-agent",
 					"provision",
 					"--mode",
@@ -498,7 +498,7 @@ describe("setup writing", () => {
 			try {
 				await runSetup(["--broker-agent"], {
 					home,
-					binDir: "/opt/gajaeway/bin",
+					binDir: "/opt/seoyu/bin",
 					log: (line) => lines.push(line),
 					runBrokerAgent: async () => ({
 						exitCode: 1,
@@ -508,7 +508,7 @@ describe("setup writing", () => {
 				});
 				expect(stderr.join("")).toBe("lease_held name=broker");
 				expect(process.exitCode).toBe(1);
-				expect(lines).toContain("broker lease is held; stop it with: systemctl --user stop gajaeway-broker");
+				expect(lines).toContain("broker lease is held; stop it with: systemctl --user stop seoyu-broker");
 			} finally {
 				process.stderr.write = previousStderr;
 				process.exitCode = previousExit ?? 0;
@@ -522,7 +522,7 @@ describe("setup writing", () => {
 	});
 	test("the CLI entry reports a rejected token on stderr, exits 1, and leaks nothing", async () => {
 		await withHome(async (home) => {
-			const previousHome = process.env.GAJAEWAY_HOME;
+			const previousHome = process.env.SEOYU_HOME;
 			const previousExit = process.exitCode;
 			const errors: string[] = [];
 			const logs: string[] = [];
@@ -530,7 +530,7 @@ describe("setup writing", () => {
 			const originalLog = console.log;
 			console.error = (message: unknown) => errors.push(String(message));
 			console.log = (message: unknown) => logs.push(String(message));
-			process.env.GAJAEWAY_HOME = home;
+			process.env.SEOYU_HOME = home;
 			const wrong = "MTIzNDU2.cli-wrong-discord-token";
 			try {
 				await main(["setup", "--from-env"], {
@@ -543,8 +543,8 @@ describe("setup writing", () => {
 			} finally {
 				console.error = originalError;
 				console.log = originalLog;
-				if (previousHome === undefined) delete process.env.GAJAEWAY_HOME;
-				else process.env.GAJAEWAY_HOME = previousHome;
+				if (previousHome === undefined) delete process.env.SEOYU_HOME;
+				else process.env.SEOYU_HOME = previousHome;
 				process.exitCode = previousExit ?? 0;
 			}
 		});

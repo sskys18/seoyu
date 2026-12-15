@@ -2,7 +2,7 @@
 
 ## Files first
 
-Gajaeway’s canonical long-term memory is a private Git-backed Markdown tree at `$GAJAEWAY_HOME/memory`, not an opaque transcript database. The gateway creates it with mode `0700` and initializes its Git repository when needed.
+Seoyu’s canonical long-term memory is a private Git-backed Markdown tree at `$SEOYU_HOME/memory`, not an opaque transcript database. The gateway creates it with mode `0700` and initializes its Git repository when needed.
 
 ```text
 memory/
@@ -27,7 +27,7 @@ memory/
 
 ## Fresh-session bootstrap safety
 
-The first attempted turn in each origin epoch receives a trusted, bounded navigation bootstrap. The gateway reads from the resolved `$GAJAEWAY_HOME/memory` root only. The memory root may itself be a symlink to the canonical corpus, and symlinks that resolve inside that canonical root remain supported; traversal, malformed percent escapes, absolute links, dangling targets, non-files, and targets outside the resolved memory root are rejected. Rejected sources produce compact diagnostic codes, never source bodies or raw operating-system error strings.
+The first attempted turn in each origin epoch receives a trusted, bounded navigation bootstrap. The gateway reads from the resolved `$SEOYU_HOME/memory` root only. The memory root may itself be a symlink to the canonical corpus, and symlinks that resolve inside that canonical root remain supported; traversal, malformed percent escapes, absolute links, dangling targets, non-files, and targets outside the resolved memory root are rejected. Rejected sources produce compact diagnostic codes, never source bodies or raw operating-system error strings.
 
 Association is canonical and exact. A channel/project/task/handoff document must declare `origin-key: <opaque originKey>` (the aliases `origin-id:` and `origin:` accept the same complete key; `origin:` may also contain a valid JSON `OriginRef` whose normalized key matches). A bare conversation ID is never sufficient because platforms, thread parents, and DM peers can share it. Public/group origins additionally require `bootstrap-safe: public` or `bootstrap-visibility: public` before an associated document body or pointer is eligible. Daily capture is parsed entry-by-entry and only entries whose full canonical origin matches the current origin are eligible; other-origin and DM entries are omitted. `MEMORY.md` and `ops/rules/index.md` contribute headings and validated Markdown pointers only, not prose bodies.
 
@@ -114,7 +114,7 @@ Startup is safe to call concurrently. Adapters, monitors and the closure queue a
 
 ## Default maintenance monitors
 
-These are seeded automatically on a database's first boot (removals are never resurrected); a monitor without its own channel target reports to the configured `ownerTarget`:
+These are created only when `memory.seedDefaultMonitors` is explicitly `true` at boot (removals are never resurrected); a monitor without its own channel target reports to the configured `ownerTarget`:
 
 | Monitor | Local schedule | Event type | Burst policy | Target |
 |---|---:|---|---|---|
@@ -122,11 +122,11 @@ These are seeded automatically on a database's first boot (removals are never re
 | `memory-audit` | 06:00 daily | `memory.audit` | `dedupe` | `ownerTarget` fallback |
 | `memory-debloat` | 04:15 daily | `memory.debloat` | `dedupe` | `ownerTarget` fallback |
 
-Canonicalization reads daily captures, consolidates durable facts into the relevant canonical axes, and keeps `MEMORY.md` as a generated map. The audit then reports the structural state to the owner channel. De-bloat lists every corpus Markdown file larger than `memory.debloatByteThreshold` bytes (default 102400, 100 KB; `MEMORY.md` and `generated_by` files are skipped) when the event is dispatched, and the authoring turn splits each one into a directory with an `index.md` of one-line pointers and smaller children without dropping content. An `index.md` is checked like any other file, so an index that outgrows the limit is split into nested sub-indexes rather than growing flat. With nothing over the limit the run is silent. Each default monitor is seeded once per gateway database, so a new default reaches an existing gateway on its next boot and a removed one stays removed. Review changes as ordinary Markdown and Git changes; daily capture remains the source material rather than an invisible side channel.
+Canonicalization reads daily captures, consolidates durable facts into the relevant canonical axes, and keeps `MEMORY.md` as a generated map. The audit then reports the structural state to the owner channel. De-bloat lists every corpus Markdown file larger than `memory.debloatByteThreshold` bytes (default 102400, 100 KB; `MEMORY.md` and `generated_by` files are skipped) when the event is dispatched, and the authoring turn splits each one into a directory with an `index.md` of one-line pointers and smaller children without dropping content. An `index.md` is checked like any other file, so an index that outgrows the limit is split into nested sub-indexes rather than growing flat. With nothing over the limit the run is silent. After explicit opt-in, each default monitor is seeded once per gateway database, so a new default reaches an existing gateway on its next boot and a removed one stays removed. Review changes as ordinary Markdown and Git changes; daily capture remains the source material rather than an invisible side channel.
 
 ## Memory lease and Git lock gate
 
-The gateway acquires the `gateway` lease and then the `memory` lease at startup, holding both for its lifetime. The kernel-backed `memory` lease serializes access to the corpus with offline memory administration; the CLI memory import also acquires it. A Git index lock is a separate condition: when Git reports that `.git/index.lock` blocks a write, the operation raises `MemoryGitLockedError` and leaves the durable intent for recovery rather than quarantining it. `gajaeway ops cycle` reports `memory_git_index_locked` while the lock path exists. Identify and resolve the Git operation that owns the lock; do not remove it based on its age alone.
+The gateway acquires the `gateway` lease and then the `memory` lease at startup, holding both for its lifetime. The kernel-backed `memory` lease serializes access to the corpus with offline memory administration; the CLI memory import also acquires it. A Git index lock is a separate condition: when Git reports that `.git/index.lock` blocks a write, the operation raises `MemoryGitLockedError` and leaves the durable intent for recovery rather than quarantining it. `seoyu ops cycle` reports `memory_git_index_locked` while the lock path exists. Identify and resolve the Git operation that owns the lock; do not remove it based on its age alone.
 
 ## Closure ladder and recovery
 
@@ -134,7 +134,7 @@ Memory writes use a durable closure ladder so a reply does not have to wait for 
 
 1. Store an intent in the gateway database (the acceptance boundary).
 2. Write the daily Markdown capture and regenerate `MEMORY.md`.
-3. Commit the whole corpus in the memory repository with `Gajaeway-Mutation-Id: <id>` in the commit message. Staging is not limited to the capture axis: every registered axis is committed, so hand-written changes in other axes enter the same reviewable history.
+3. Commit the whole corpus in the memory repository with `Seoyu-Mutation-Id: <id>` in the commit message. Staging is not limited to the capture axis: every registered axis is committed, so hand-written changes in other axes enter the same reviewable history.
 4. Mark the intent `receipted` in the gateway database. There is no separate filesystem receipt; recovery verifies the commit by its mutation-id trailer and durable intent state.
 5. On startup, resume queued, written, or committed intents. If the evidence cannot be recovered, mark the intent **quarantined**; do not erase the intent or Git history to hide it.
 
@@ -145,12 +145,12 @@ The queue serializes closure work and checks for an existing commit before repea
 Run the validator through the daemon:
 
 ```sh
-gajaeway memory audit
+seoyu memory audit
 # If the CLI exits 75, check the operation using the printed reference:
-gajaeway memory status <opRef>
+seoyu memory status <opRef>
 ```
 
-Audit and autolink start as tracked operations, so a client request timeout does not imply that the server stopped working. The CLI polls once per second for up to five minutes; if the operation is still pending, it exits with code `75` and prints the operation reference. Check it later with `gajaeway memory status <opRef>`. Completed autolink results include the commit SHA (or `null` when no commit was needed) and elapsed milliseconds.
+Audit and autolink start as tracked operations, so a client request timeout does not imply that the server stopped working. The CLI polls once per second for up to five minutes; if the operation is still pending, it exits with code `75` and prints the operation reference. Check it later with `seoyu memory status <opRef>`. Completed autolink results include the commit SHA (or `null` when no commit was needed) and elapsed milliseconds.
 
 Audit prints JSON issues and exits non-zero when memory is not structurally sound. Its diagnostic codes are:
 
@@ -170,11 +170,11 @@ The audit is **read-only and takes no arguments**: there is no `--fix`, and pass
 ## Retrieval and quality checks
 
 ```sh
-gajaeway memory search 'project decision'
+seoyu memory search 'project decision'
 ```
 
 Search reads `.md` pointers from `MEMORY.md`, then includes canonical axis files not already mapped. A pointer is followed only if it stays inside the memory root once decoded; a pointer that escapes is ignored, and one that no longer resolves is skipped, so recall degrades on a stale map instead of failing the query (the audit is what reports the staleness, as `map_dangling`). It ranks results with BM25-style term frequency, inverse document frequency, and document-length normalization; ties break on the axis's declared `retrievalPriority`, then on mapped ahead of unmapped. Results are bounded excerpts with path and score (default 10, maximum 50).
 
 Maintain a small golden-query benchmark beside operational practice: representative queries should name the expected canonical file(s) and be checked after a reorganization. This is a human quality benchmark for retrieval relevance, not a replacement for `memory audit`’s structural gate.
 
-See [monitors](monitors.md) for monitor mechanics and the [operator runbook](runbooks/gajaeway-v1.md) for recovery.
+See [monitors](monitors.md) for monitor mechanics and the [operator runbook](runbooks/seoyu-v1.md) for recovery.

@@ -6,7 +6,7 @@ import { runGroupWrite, StoreCore } from "../src/store/core";
 import { assertOpenWorkExported, mintOpenWorkExported, StoreTransactionError, type WriteTx } from "../src/store/tx";
 
 async function withCore(operation: (core: StoreCore) => void | Promise<void>): Promise<void> {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-store-transaction-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-store-transaction-"));
 	const core = await StoreCore.open(join(directory, "gateway.db"));
 	try {
 		await operation(core);

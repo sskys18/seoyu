@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { ChatProgressPayload } from "@gajae-gateway/protocol";
 
 import { liveGateway, stopLiveGatewaysAfterEach } from "../../adapter-slack/test/live-gateways";
-import { GajaewayClient } from "../../sdk/src/index";
+import { SeoyuClient } from "../../sdk/src/index";
 import type { GatewayConfig } from "../src/config";
 import { type GatewayServer, startUnixServer } from "../src/server/server";
 import { Store } from "../src/store";
@@ -15,7 +15,7 @@ stopLiveGatewaysAfterEach();
 
 let home = "";
 let server: GatewayServer | undefined;
-let client: GajaewayClient | undefined;
+let client: SeoyuClient | undefined;
 afterEach(async () => {
 	await client?.close();
 	client = undefined;
@@ -72,7 +72,7 @@ async function fixture(channels: GatewayConfig["channels"], reply = "<script>&")
 		},
 	});
 	await adapter.connect();
-	client = await GajaewayClient.connectSocket(config.socketPath);
+	client = await SeoyuClient.connectSocket(config.socketPath);
 	return { adapter, database, turns, posts, reactions, client };
 }
 
@@ -251,7 +251,7 @@ test("RT-SLACK-50 real socket activity bounds burst details thinking writing and
 		progress: { firstAfterMs: 0, intervalMs: 20 },
 		onStop: () => database.close(),
 	});
-	client = await GajaewayClient.connectSocket(config.socketPath);
+	client = await SeoyuClient.connectSocket(config.socketPath);
 	const progress: ChatProgressPayload[] = [];
 	client.onChatProgress((payload) => progress.push(payload));
 	await client.request("chat.send", { origin, messageId: "C1:1.0", text: "work", engagement });
@@ -332,7 +332,7 @@ for (const silent of [false, true])
 		const status = new WorkingStatus(api);
 		const adapter = liveGateway(config.socketPath, api, undefined, status);
 		await adapter.connect();
-		client = await GajaewayClient.connectSocket(config.socketPath);
+		client = await SeoyuClient.connectSocket(config.socketPath);
 		const progress: ChatProgressPayload[] = [];
 		client.onChatProgress((p) => progress.push(p));
 		await adapter.requestInbound("C1:1.0", origin, "addressed", engagement);

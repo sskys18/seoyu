@@ -47,7 +47,7 @@ class Gateway implements Pick<GatewayClientLike, "request"> {
 }
 
 async function fileDelivery(extra: Partial<ChatMessagePayload> = {}): Promise<ChatMessagePayload> {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-slack-files-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-slack-files-"));
 	const path = join(directory, "report.csv");
 	await writeFile(path, "a,b\n1,2\n");
 	// Match the canonical path the gateway stores in a FileRef.
@@ -149,7 +149,7 @@ test("a file replaced with a symlink after the gateway check is refused before u
 	const message = await fileDelivery();
 	const file = message.file;
 	if (!file) throw new Error("fixture did not include a file");
-	outsideDirectory = await mkdtemp(join(tmpdir(), "gajaeway-slack-outside-"));
+	outsideDirectory = await mkdtemp(join(tmpdir(), "seoyu-slack-outside-"));
 	const secret = join(outsideDirectory, "secret.txt");
 	await writeFile(secret, "outside workspace");
 	await rm(file.path);

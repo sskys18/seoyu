@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
-# Local replica of .github/workflows/build.yml.
-#
-# Exists because hosted Actions runs for this private repo currently fail before
-# any step executes (billing block, see issue #78): every job reports steps=0
-# after 3-6 seconds, so hosted red/green carries no information about the code.
-# Run this before pushing to get a real verdict.
-#
-# Usage: scripts/ci-local.sh
+# Local qualification, without hosted credentials or publishing.
+# Usage: TMPDIR=/absolute/isolated/test-root scripts/ci-local.sh
 # Exit code is non-zero if any gate fails.
 
-set -uo pipefail
+set -euo pipefail
 cd "$(dirname "$0")/.."
+umask 077
+scratch="$(cd "${TMPDIR:?provide a private test directory outside this checkout}" && pwd -P)"
+case "$scratch/" in
+	"$PWD/"*) printf 'Test workspaces must be outside the service checkout.\n' >&2; exit 2 ;;
+esac
+export TMPDIR="$scratch" GIT_CEILING_DIRECTORIES="${scratch%/*}"
+if git -C "$scratch" rev-parse --is-inside-work-tree; then
+	printf 'Test root must not resolve to a worktree.\n' >&2
+	exit 2
+fi
 
 fail=0
 run() {
@@ -25,24 +29,26 @@ run() {
 	fi
 }
 
-expected_bun="$(grep -o 'bun-version: [0-9.]*' .github/workflows/build.yml | head -1 | awk '{print $2}')"
-actual_bun="$(bun --version 2>/dev/null || echo missing)"
+expected_bun="$(bun -e 'console.log(require("./package.json").packageManager.split("@")[1])')"
+actual_bun="$(bun --version)"
 printf 'bun: workflow pins %s, local has %s\n' "${expected_bun:-unknown}" "$actual_bun"
-if [ -n "${expected_bun:-}" ] && [ "$expected_bun" != "$actual_bun" ]; then
-	printf '[WARN] bun version mismatch; results may diverge from CI\n'
+if [ -z "$expected_bun" ] || [ "$expected_bun" != "$actual_bun" ]; then
+	printf 'Bun version mismatch.\n' >&2
+	exit 2
 fi
 
-run "bun install --frozen-lockfile" bun install --frozen-lockfile
-run "biome ci packages/" bunx biome ci packages/
-run "tsc --noEmit" bunx tsc --noEmit -p tsconfig.json
-run "bun test packages/" env GAJAEWAY_E2E_GJC=0 bun test packages/
-if [ "${GAJAEWAY_E2E_GJC:-}" = "1" ]; then
-	run "persistent-session real GJC E2E" env GAJAEWAY_E2E_GJC=1 bun test packages/gateway/test/persistent-session.e2e.test.ts
+bun install --frozen-lockfile --ignore-scripts
+run "biome ci packages/" bunx --no-install biome ci packages/
+run "tsc --noEmit" bun run typecheck
+run "bun test packages/" env -i HOME="$HOME" PATH="$PATH" LANG="$LANG" USER="$USER" SHELL="$SHELL" TMPDIR="$scratch" GIT_CEILING_DIRECTORIES="$GIT_CEILING_DIRECTORIES" bun test --isolate packages/
+run "integration tests" ops/test.sh
+if [ "${SEOYU_E2E_GJC:-}" = "1" ]; then
+	run "persistent-session real GJC E2E" env SEOYU_E2E_GJC=1 bun test packages/gateway/test/persistent-session.e2e.test.ts
 else
 	printf '\n=== persistent-session real GJC E2E ===\n'
-	printf '[SKIP] set GAJAEWAY_E2E_GJC=1 with inherited provider credentials to run the scratch broker check\n'
+	printf '[SKIP] set SEOYU_E2E_GJC=1 with inherited provider credentials to run the scratch broker check\n'
 fi
-run "bench gate" env GAJAEWAY_BENCH=1 bun test packages/gateway/bench
+run "bench gate" env SEOYU_BENCH=1 bun test packages/gateway/bench
 
 printf '\n=== summary ===\n'
 if [ "$fail" -eq 0 ]; then

@@ -400,7 +400,7 @@ async function failOtherMonitor(f: Awaited<ReturnType<typeof retirementHarness>>
 
 for (const restart of [false, true]) {
 	test(`a size-rolled host without saved pointers is retired on the next fresh dispatch${restart ? " after restart" : ""}`, async () => {
-		const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-"));
+		const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-"));
 		const f = await retirementHarness(directory);
 		let active = f.pipeline;
 		const log = spyOn(console, "info").mockImplementation(() => {});
@@ -448,7 +448,7 @@ for (const restart of [false, true]) {
 }
 
 test("a size-rolled host waits for its tagged pointer to be harvested before retirement", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-pointer-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-pointer-"));
 	const f = await retirementHarness(directory);
 	try {
 		const fetchLastAssistant = f.sessionPort.fetchLastAssistant.bind(f.sessionPort);
@@ -491,7 +491,7 @@ test("a size-rolled host waits for its tagged pointer to be harvested before ret
 
 for (const unavailable of [false, true]) {
 	test(`a size-rolled host waits for ${unavailable ? "an unreadable job probe" : "a running background job"} and retires once jobs drain`, async () => {
-		const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-jobs-"));
+		const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-jobs-"));
 		const f = await retirementHarness(directory);
 		const log = spyOn(console, "info").mockImplementation(() => {});
 		try {
@@ -531,7 +531,7 @@ for (const code of [
 	"session_unavailable",
 ] as const) {
 	test(`size-rolled session close failure keeps its record code=${code}`, async () => {
-		const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-outcome-"));
+		const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-outcome-"));
 		const f = await retirementHarness(directory);
 		const log = spyOn(console, "info").mockImplementation(() => {});
 		try {
@@ -573,7 +573,7 @@ for (const code of [
 
 for (const restart of [false, true]) {
 	test(`work that starts after the last idle probe makes the idle-fenced close refuse busy and keeps the record${restart ? " across restart" : ""}`, async () => {
-		const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-busy-"));
+		const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-busy-"));
 		const f = await retirementHarness(directory);
 		let active = f.pipeline;
 		const log = spyOn(console, "info").mockImplementation(() => {});
@@ -638,7 +638,7 @@ for (const restart of [false, true]) {
 }
 
 test("size-rolled host retirement drops unsupported records without probing jobs", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-unsupported-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-unsupported-"));
 	const f = await retirementHarness(directory);
 	const log = spyOn(console, "info").mockImplementation(() => {});
 	try {
@@ -660,7 +660,7 @@ test("size-rolled host retirement drops unsupported records without probing jobs
 });
 
 test("retired-session sweeping does not touch another origin's pending retirement", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-origin-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-origin-"));
 	const f = await retirementHarness(directory);
 	try {
 		await f.dispatch();
@@ -682,7 +682,7 @@ test("retired-session sweeping does not touch another origin's pending retiremen
 });
 
 test("retired-session sweeping ignores an inconsistent retirement record for the live binding", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-live-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-live-"));
 	const f = await retirementHarness(directory);
 	try {
 		await f.dispatch();
@@ -704,7 +704,7 @@ test("retired-session sweeping ignores an inconsistent retirement record for the
 });
 
 test("retired-session sweeping ignores invalid authoring pointers but holds without a job probe", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-partial-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-partial-"));
 	const f = await retirementHarness(directory);
 	try {
 		await f.dispatch();
@@ -727,7 +727,7 @@ test("retired-session sweeping ignores invalid authoring pointers but holds with
 });
 
 test("monitor removal preserves retired-session records for declared, catch-all and other monitor origins", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-remove-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-remove-"));
 	const f = await retirementHarness(directory);
 	try {
 		for (const eventType of ["budget.tick", "undeclared:tick"]) {
@@ -754,7 +754,7 @@ test("monitor removal preserves retired-session records for declared, catch-all 
 
 for (const restart of [false, true]) {
 	test(`reconcile closes a size-rolled host after monitor removal without another dispatch${restart ? " after database restart" : ""}`, async () => {
-		const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-reconcile-remove-"));
+		const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-reconcile-remove-"));
 		const f = await retirementHarness(directory);
 		let database = f.database;
 		let active = f.pipeline;
@@ -794,7 +794,7 @@ for (const restart of [false, true]) {
 }
 
 test("reconcile holds a removed monitor's retired host while its saved authoring pointer survives", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-reconcile-pointer-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-reconcile-pointer-"));
 	const f = await retirementHarness(directory);
 	try {
 		const fetchLastAssistant = f.sessionPort.fetchLastAssistant.bind(f.sessionPort);
@@ -830,7 +830,7 @@ for (const probe of ["turnRunning", "queueEmpty", "runningJobs"] as const) {
 	for (const evidence of ["busy", "unknown", "throws", "missing"] as const) {
 		if (probe === "queueEmpty" && evidence === "missing") continue;
 		test(`reconcile holds a removed monitor's retired host when ${probe} is ${evidence}`, async () => {
-			const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-reconcile-probe-"));
+			const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-reconcile-probe-"));
 			const f = await retirementHarness(directory);
 			try {
 				await f.dispatch();
@@ -867,7 +867,7 @@ for (const probe of ["turnRunning", "queueEmpty", "runningJobs"] as const) {
 }
 
 test("reconcile attempts at most two retired hosts globally and fairly across removed monitor origins", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-reconcile-fair-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-reconcile-fair-"));
 	let now = Date.now();
 	const f = await retirementHarness(directory, () => now);
 	try {
@@ -911,7 +911,7 @@ test("reconcile attempts at most two retired hosts globally and fairly across re
 });
 
 test("a gated retirement probe permits its own saved-event recovery and later other-origin recovery", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-reconcile-overlap-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-reconcile-overlap-"));
 	let now = Date.now();
 	const f = await retirementHarness(directory, () => now);
 	let release = () => {};
@@ -979,7 +979,7 @@ test("a gated retirement probe permits its own saved-event recovery and later ot
 });
 
 test("a rolled origin's gated authoring request cannot delay another monitor's failed-event recovery", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-reconcile-busy-origin-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-reconcile-busy-origin-"));
 	let release = () => {};
 	let entered = () => {};
 	const inRequest = new Promise<void>((resolve) => {
@@ -1032,7 +1032,7 @@ test("a rolled origin's gated authoring request cannot delay another monitor's f
 
 for (const expire of [false, true]) {
 	test(`drain ${expire ? "bounds its wait for" : "waits for"} a background retirement sweep and dispose prevents later closes`, async () => {
-		const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-reconcile-drain-"));
+		const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-reconcile-drain-"));
 		const f = await retirementHarness(directory);
 		let release = () => {};
 		let draining: Promise<void> | undefined;
@@ -1099,7 +1099,7 @@ for (const expire of [false, true]) {
 }
 
 test("a gated retirement sweep resolves after drain times out and the real Store closes", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-closed-store-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-closed-store-"));
 	const f = await retirementHarness(directory);
 	let release = () => {};
 	let sweep: Promise<void> | undefined;
@@ -1155,7 +1155,7 @@ test("a gated retirement sweep resolves after drain times out and the real Store
 
 for (const backgroundFirst of [true, false]) {
 	test(`inline and background retirement share one probe sequence and close when ${backgroundFirst ? "background" : "inline"} starts first`, async () => {
-		const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-attempt-guard-"));
+		const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-attempt-guard-"));
 		const f = await retirementHarness(directory);
 		let release = () => {};
 		let recovery: Promise<void> | undefined;
@@ -1222,7 +1222,7 @@ for (const backgroundFirst of [true, false]) {
 }
 
 test("reconcile contains retirement enumeration errors and retries on its next pass", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-reconcile-error-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-reconcile-error-"));
 	const f = await retirementHarness(directory);
 	try {
 		await f.dispatch();
@@ -1253,7 +1253,7 @@ test("reconcile contains retirement enumeration errors and retries on its next p
 });
 
 test("reconcile keeps failed closes after removal and retries only with fresh idle evidence", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-reconcile-close-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-reconcile-close-"));
 	const f = await retirementHarness(directory);
 	try {
 		await f.dispatch();
@@ -1282,7 +1282,7 @@ test("reconcile keeps failed closes after removal and retries only with fresh id
 });
 
 test("reconcile ignores malformed retirement keys without blocking valid removed-monitor cleanup", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-reconcile-key-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-reconcile-key-"));
 	const f = await retirementHarness(directory);
 	try {
 		await f.dispatch();
@@ -1304,7 +1304,7 @@ test("reconcile ignores malformed retirement keys without blocking valid removed
 });
 
 test("a size roll without a persisted session ID does not create an empty retirement record", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-empty-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-empty-"));
 	const f = await harness(directory, { contextUsage: () => ({ percent: 60, tokens: 12_000 }) });
 	try {
 		const monitor = f.registry.add({
@@ -1328,7 +1328,7 @@ test("a size roll without a persisted session ID does not create an empty retire
 });
 
 test("monitor removal during the last retired-session probe still permits close", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-remove-probe-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-remove-probe-"));
 	const f = await retirementHarness(directory);
 	try {
 		await f.dispatch();
@@ -1348,7 +1348,7 @@ test("monitor removal during the last retired-session probe still permits close"
 });
 
 test("size-rolled retirement waits for an autonomous turn even after jobs drain", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-autonomous-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-autonomous-"));
 	const f = await retirementHarness(directory);
 	try {
 		await f.dispatch();
@@ -1373,7 +1373,7 @@ test("size-rolled retirement waits for an autonomous turn even after jobs drain"
 
 for (const evidence of ["undefined", "throws", "missing"] as const) {
 	test(`size-rolled retirement holds when turnRunning ${evidence}`, async () => {
-		const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-turn-"));
+		const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-turn-"));
 		const f = await retirementHarness(directory);
 		try {
 			await f.dispatch();
@@ -1399,7 +1399,7 @@ for (const evidence of ["undefined", "throws", "missing"] as const) {
 
 for (const evidence of [false, "throws", "missing"] as const) {
 	test(`size-rolled retirement ${evidence === "missing" ? "allows an absent queue method" : `holds when queueEmpty is ${evidence}`}`, async () => {
-		const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-queue-"));
+		const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-queue-"));
 		const f = await retirementHarness(directory);
 		try {
 			await f.dispatch();
@@ -1428,7 +1428,7 @@ for (const evidence of [false, "throws", "missing"] as const) {
 
 for (const change of ["remove", "replace_record", "saved_pointer", "live_binding"] as const) {
 	test(`size-rolled close authorization ${change === "remove" ? "permits" : "refuses"} ${change} during the last job probe`, async () => {
-		const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-guard-"));
+		const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-guard-"));
 		const f = await retirementHarness(directory);
 		try {
 			await f.dispatch();
@@ -1473,7 +1473,7 @@ for (const probe of ["turnRunning", "queueEmpty", "runningJobs"] as const) {
 	for (const evidence of ["undefined", "throws", "missing"] as const) {
 		if (probe === "queueEmpty" && evidence === "missing") continue;
 		test(`a previous close attempt holds when ${probe} ${evidence}`, async () => {
-			const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-prior-probe-"));
+			const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-prior-probe-"));
 			const f = await retirementHarness(directory);
 			try {
 				await f.dispatch();
@@ -1506,7 +1506,7 @@ for (const probe of ["turnRunning", "queueEmpty", "runningJobs"] as const) {
 }
 
 test("a successful close does not delete a retirement record changed while close was awaited", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-close-changed-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-close-changed-"));
 	const f = await retirementHarness(directory);
 	try {
 		await f.dispatch();
@@ -1531,7 +1531,7 @@ test("a successful close does not delete a retirement record changed while close
 
 for (const busy of ["turn", "queue", "jobs", "pointer", "binding"] as const) {
 	test(`a previous close attempt still holds on positive ${busy} evidence`, async () => {
-		const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-closing-"));
+		const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-closing-"));
 		const f = await retirementHarness(directory);
 		try {
 			await f.dispatch();
@@ -1572,7 +1572,7 @@ for (const busy of ["turn", "queue", "jobs", "pointer", "binding"] as const) {
 }
 
 test("reopened retirement requires fresh idle evidence before invoking close (propagator gate; final close success is scripted)", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-reopen-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-reopen-"));
 	const f = await retirementHarness(directory);
 	let active = f.pipeline;
 	let database = f.database;
@@ -1636,7 +1636,7 @@ test("reopened retirement requires fresh idle evidence before invoking close (pr
 });
 
 test("an independently dead retired host holds without non-signaling process-death evidence", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-dead-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-dead-"));
 	const f = await retirementHarness(directory);
 	try {
 		await f.dispatch();
@@ -1659,7 +1659,7 @@ test("an independently dead retired host holds without non-signaling process-dea
 });
 
 test("retirement sweeps at most two records fairly and still authors every dispatch", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-bound-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-bound-"));
 	const f = await retirementHarness(directory);
 	try {
 		await f.dispatch();
@@ -1724,7 +1724,7 @@ test("retirement sweeps at most two records fairly and still authors every dispa
 });
 
 test("retirement probes turn then queue then jobs, catching a job launched as the turn ends", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-probe-order-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-probe-order-"));
 	const f = await retirementHarness(directory);
 	try {
 		await f.dispatch();
@@ -1763,7 +1763,7 @@ test("retirement probes turn then queue then jobs, catching a job launched as th
 });
 
 test("clearing contextRollTokens after a size roll still sweeps its retirement record", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-cleared-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-cleared-"));
 	const f = await retirementHarness(directory);
 	try {
 		await f.dispatch();
@@ -1783,7 +1783,7 @@ test("clearing contextRollTokens after a size roll still sweeps its retirement r
 
 for (const lastAttemptAt of [Number.MAX_SAFE_INTEGER + 1, Number.MAX_SAFE_INTEGER]) {
 	test(`retirement repairs logical lastAttemptAt=${lastAttemptAt} without starving records`, async () => {
-		const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retire-overflow-"));
+		const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-retire-overflow-"));
 		const f = await retirementHarness(directory);
 		try {
 			await f.dispatch();
@@ -1956,7 +1956,7 @@ test("the roll decision needs both the failure streak and a non-successful nativ
 });
 
 test("a healthy 10-minute monitor is never rolled, however far past any turn threshold it runs", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-healthy-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-healthy-"));
 	try {
 		const compaction = stubPort("unavailable");
 		const { database, registry, pipeline, turns } = await harness(directory, {
@@ -2000,7 +2000,7 @@ test("a healthy 10-minute monitor is never rolled, however far past any turn thr
 
 for (const tokens of [10_000, 12_000]) {
 	test(`context budget ${tokens} arms after an answer and rolls with a digest at the next fresh dispatch`, async () => {
-		const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-context-budget-"));
+		const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-context-budget-"));
 		const log = spyOn(console, "error");
 		try {
 			const { database, registry, pipeline, turns } = await harness(directory, {
@@ -2059,7 +2059,7 @@ for (const tokens of [10_000, 12_000]) {
 for (const restart of [false, true]) {
 	for (const lateFailure of [false, true]) {
 		test(`a size-tagged op ${lateFailure ? "reporting failed after #702 give-up" : "failed after a side effect through retry exhaustion"} keeps its pointer${restart ? " across restart" : " in memory"}`, async () => {
-			const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-tagged-failed-evidence-"));
+			const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-tagged-failed-evidence-"));
 			try {
 				let clock = Date.now();
 				let tokens: number | undefined;
@@ -2191,7 +2191,7 @@ for (const evidence of [
 ] as const) {
 	for (const restart of [false, true]) {
 		test(`size-tagged ${evidence} holds through ordinary retry, exhaustion and #702 recovery${restart ? " across restart" : " in memory"}`, async () => {
-			const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-tagged-output-evidence-"));
+			const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-tagged-output-evidence-"));
 			let active: MonitorPropagator | undefined;
 			let database: Store | undefined;
 			try {
@@ -2330,7 +2330,7 @@ for (const evidence of [
 
 for (const restart of [false, true]) {
 	test(`an untagged failed op from a failure roll retains origin/dev retry behavior${restart ? " across restart" : " in memory"}`, async () => {
-		const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-untagged-failed-evidence-"));
+		const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-untagged-failed-evidence-"));
 		try {
 			let originalEventId = "";
 			let sideEffects = 0;
@@ -2400,7 +2400,7 @@ for (const restart of [false, true]) {
 
 for (const accepted of [false, true]) {
 	test(`a ${accepted ? "previously accepted" : "fresh"} authoring op keeps its pointer on host-unavailable${accepted ? " during reattach" : " and replays once after the failure roll"}`, async () => {
-		const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-pre-send-"));
+		const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-pre-send-"));
 		try {
 			const { database, registry, pipeline, sessionPort } = await harness(directory);
 			attachTestBrokerOwnership(database, sessionPort, join(directory, "agent"));
@@ -2467,7 +2467,7 @@ for (const reason of [
 	"session_host_unavailable",
 ] as const) {
 	test(`${reason} supersedes a deferred context budget without tagging failure-roll pointers`, async () => {
-		const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-failure-precedence-"));
+		const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-failure-precedence-"));
 		try {
 			let tokens: number | undefined;
 			const { database, registry, pipeline, sessionPort, turns } = await harness(directory, {
@@ -2540,7 +2540,7 @@ for (const reason of [
 
 for (const raw of [undefined, "{invalid", '{"epoch":0,"tokens":"12000"}']) {
 	test(`an in-memory size arm is disarmed when its persisted row is ${raw === undefined ? "missing" : raw}`, async () => {
-		const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-memory-arm-validation-"));
+		const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-memory-arm-validation-"));
 		try {
 			let tokens: number | undefined = 12_000;
 			const { database, registry, pipeline, sessionPort, turns } = await harness(directory, {
@@ -2576,7 +2576,7 @@ for (const raw of [undefined, "{invalid", '{"epoch":0,"tokens":"12000"}']) {
 for (const restart of [false, true]) {
 	for (const highSample of [false, true]) {
 		test(`a bind-owned epoch rotation ${highSample ? "refreshes a high" : "invalidates a stale"} size arm${restart ? " after restart" : " in memory"}`, async () => {
-			const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-real-arm-fence-"));
+			const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-real-arm-fence-"));
 			const f = await realBrokerMonitorHarness(directory);
 			let pipeline = f.makePipeline();
 			try {
@@ -2627,7 +2627,7 @@ for (const restart of [false, true]) {
 for (const mode of ["arm", "handoff"] as const) {
 	for (const declared of [false, true]) {
 		test(`removing a monitor clears its ${mode} on the ${declared ? "declared" : "catch-all"} origin`, async () => {
-			const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-remove-roll-state-"));
+			const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-remove-roll-state-"));
 			try {
 				const { database, registry, pipeline, sessionPort } = await harness(directory, {
 					contextUsage: () => ({ percent: 60, tokens: 12_000 }),
@@ -2665,7 +2665,7 @@ for (const mode of ["arm", "handoff"] as const) {
 
 for (const pending of [false, true]) {
 	test(`a late answer after monitor removal cannot ${pending ? "refresh" : "create"} its context budget arm`, async () => {
-		const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-remove-late-answer-"));
+		const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-remove-late-answer-"));
 		let release = () => {};
 		let dispatch: Promise<string> | undefined;
 		try {
@@ -2725,7 +2725,7 @@ for (const pending of [false, true]) {
 
 for (const removedBeforeFailure of [false, true]) {
 	test(`removal ${removedBeforeFailure ? "before a late host failure" : "after a host failure armed a roll"} prevents a queued dispatch recreating roll state`, async () => {
-		const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-remove-queued-failure-"));
+		const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-remove-queued-failure-"));
 		let release = () => {};
 		let first: Promise<string> | undefined;
 		let second: Promise<string> | undefined;
@@ -2812,7 +2812,7 @@ for (const removedBeforeFailure of [false, true]) {
 }
 
 test("real opted-out monitors never sample context and a harvested opted-in turn does not resample", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-real-context-optin-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-real-context-optin-"));
 	const f = await realBrokerMonitorHarness(directory);
 	const pipeline = f.makePipeline();
 	try {
@@ -2861,7 +2861,7 @@ for (const restart of [false, true]) {
 		"exact busy refusal",
 	] as const) {
 		test(`retry of an operator-settled saved turn after a size roll uses its ${result} result${restart ? " after restart" : ""}`, async () => {
-			const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-settled-budget-"));
+			const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-settled-budget-"));
 			try {
 				let observeUsage = false;
 				const { database, registry, pipeline, sessionPort, turns } = await harness(directory, {
@@ -3029,7 +3029,7 @@ for (const restart of [false, true]) {
 }
 
 test("a given-up saved turn does not defer a size roll and its late result is harvested on its original session", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-given-up-budget-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-given-up-budget-"));
 	try {
 		let clock = Date.now();
 		let observeUsage = false;
@@ -3102,7 +3102,7 @@ test("a given-up saved turn does not defer a size roll and its late result is ha
 });
 
 test("operator retry harvests its old session while a rolled epoch has no bound session after bind failure", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-unbound-retry-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-unbound-retry-"));
 	try {
 		let observeUsage = false;
 		const { database, registry, pipeline, sessionPort, turns } = await harness(directory, {
@@ -3171,7 +3171,7 @@ test("operator retry harvests its old session while a rolled epoch has no bound 
 
 for (const allTerminal of [false, true]) {
 	test(`a saved shared batch ${allTerminal ? "with all members terminal does not defer a size roll" : "with one open member defers until the reopened batch is harvested"}`, async () => {
-		const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-shared-budget-"));
+		const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-shared-budget-"));
 		try {
 			let observeUsage = false;
 			const { database, registry, pipeline, sessionPort, turns } = await harness(directory, {
@@ -3249,7 +3249,7 @@ for (const allTerminal of [false, true]) {
 
 for (const scenario of ["retry", "fresh dispatch before retry", "restart"] as const) {
 	test(`a size roll defers until a saved terminal authoring turn is harvested: ${scenario}`, async () => {
-		const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-saved-turn-budget-"));
+		const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-saved-turn-budget-"));
 		const log = spyOn(console, "info");
 		try {
 			let clock = Date.now();
@@ -3352,7 +3352,7 @@ for (const scenario of [
 	{ tokens: 15_000, threshold: 16_000, restart: true, rolls: false },
 ]) {
 	test(`a deferred size roll persists its latest ${scenario.tokens} token sample with threshold ${scenario.threshold}${scenario.restart ? " across restart" : " in the same process"}`, async () => {
-		const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-arm-latest-sample-"));
+		const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-arm-latest-sample-"));
 		try {
 			let clock = Date.now();
 			let tokens: number | undefined;
@@ -3431,7 +3431,7 @@ for (const scenario of [
 
 for (const scenario of ["unchanged", "raised", "cleared", "operator epoch bump"] as const) {
 	test(`a persisted context budget arm survives restart with ${scenario}`, async () => {
-		const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-arm-restart-"));
+		const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-arm-restart-"));
 		try {
 			let observeUsage = true;
 			const { database, registry, pipeline, sessionPort, turns } = await harness(directory, {
@@ -3499,7 +3499,7 @@ for (const rawArm of [
 	'{"epoch":-1,"tokens":12000}',
 ]) {
 	test(`a malformed persisted context budget arm ${rawArm} is deleted without rolling`, async () => {
-		const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-malformed-arm-"));
+		const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-malformed-arm-"));
 		try {
 			const { database, registry, pipeline, turns } = await harness(directory);
 			const monitor = registry.add({
@@ -3529,7 +3529,7 @@ for (const rawArm of [
 
 for (const contextRollTokens of [undefined, null, 20_000]) {
 	test(`an armed context budget is disarmed when its threshold is ${contextRollTokens === undefined ? "cleared" : contextRollTokens === null ? "cleared with null" : "raised"} before dispatch`, async () => {
-		const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-budget-disarm-"));
+		const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-budget-disarm-"));
 		const log = spyOn(console, "info");
 		try {
 			const { database, registry, pipeline, turns } = await harness(directory, {
@@ -3573,7 +3573,7 @@ for (const contextRollTokens of [undefined, null, 20_000]) {
 for (const reason of ["context_budget", "context_failures_native_compaction_unavailable"] as const) {
 	for (const failure of ["bind failure", "bind failure and restart", "request failure"] as const) {
 		test(`${reason} digest handoff survives ${failure} until the first answered new-epoch turn`, async () => {
-			const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-roll-handoff-"));
+			const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-roll-handoff-"));
 			try {
 				let clock = Date.now();
 				let arm = false;
@@ -3660,7 +3660,7 @@ for (const reason of ["context_budget", "context_failures_native_compaction_unav
 }
 
 test("an unanswered roll handoff survives an operator epoch bump until a live-epoch answer", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-stale-handoff-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-stale-handoff-"));
 	try {
 		let arm = true;
 		const { database, registry, pipeline, sessionPort, turns } = await harness(directory, {
@@ -3700,7 +3700,7 @@ test("an unanswered roll handoff survives an operator epoch bump until a live-ep
 
 for (const marker of ["{invalid", JSON.stringify({ epoch: 2, reason: "context_budget" })]) {
 	test(`a ${marker === "{invalid" ? "malformed" : "future-epoch"} roll handoff is deleted without digest injection`, async () => {
-		const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-invalid-handoff-"));
+		const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-invalid-handoff-"));
 		try {
 			const { database, registry, pipeline, turns } = await harness(directory);
 			const monitor = registry.add({
@@ -3726,7 +3726,7 @@ for (const marker of ["{invalid", JSON.stringify({ epoch: 2, reason: "context_bu
 }
 
 test("a stale authoring answer cannot consume an unanswered handoff after an operator epoch bump", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-stale-answer-handoff-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-stale-answer-handoff-"));
 	try {
 		let arm = true;
 		const { database, registry, pipeline, sessionPort, turns } = await harness(directory, {
@@ -3764,7 +3764,7 @@ test("a stale authoring answer cannot consume an unanswered handoff after an ope
 });
 
 test("a roll digest survives real BrokerSessionPort poisoned-create epoch recovery and is consumed once", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-broker-handoff-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-broker-handoff-"));
 	const database = await Store.open(join(directory, "gateway.db"));
 	let pipeline: MonitorPropagator | undefined;
 	try {
@@ -3880,7 +3880,7 @@ test("a roll digest survives real BrokerSessionPort poisoned-create epoch recove
 });
 
 test("a queued dispatch rechecks an armed context budget after waiting in runExclusive", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-queued-budget-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-queued-budget-"));
 	let release = () => {};
 	let blocker: Promise<void> | undefined;
 	let dispatch: Promise<string> | undefined;
@@ -3943,7 +3943,7 @@ test("a queued dispatch rechecks an armed context budget after waiting in runExc
 });
 
 test("context budget arming uses a threshold raised during the awaited authoring turn", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-live-budget-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-live-budget-"));
 	let release = () => {};
 	let dispatch: Promise<string> | undefined;
 	try {
@@ -4000,7 +4000,7 @@ for (const scenario of [
 	{ name: "usage unavailable", threshold: 10_000, tokens: undefined },
 ]) {
 	test(`context budget does not roll when ${scenario.name}, and authoring succeeds`, async () => {
-		const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-no-budget-roll-"));
+		const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-no-budget-roll-"));
 		try {
 			const { database, registry, pipeline, turns } = await harness(directory, {
 				contextUsage: () => (scenario.tokens === undefined ? undefined : { percent: 50, tokens: scenario.tokens }),
@@ -4032,7 +4032,7 @@ for (const scenario of [
 }
 
 test("harvesting an accepted authoring turn succeeds without observing usage or arming a context budget roll", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-harvest-budget-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-harvest-budget-"));
 	try {
 		let clock = Date.now();
 		const { database, registry, pipeline, sessionPort, turns } = await harness(directory, {
@@ -4070,7 +4070,7 @@ test("harvesting an accepted authoring turn succeeds without observing usage or 
 });
 
 test("an empty authoring answer cannot arm a context budget roll even when usage exceeds the threshold", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-empty-budget-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-empty-budget-"));
 	try {
 		const { database, registry, pipeline } = await harness(directory, {
 			contextUsage: () => ({ percent: 90, tokens: 90_000 }),
@@ -4094,7 +4094,7 @@ test("an empty authoring answer cannot arm a context budget roll even when usage
 });
 
 test("a superseded authoring epoch cannot arm a context budget roll for its successor", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-stale-budget-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-stale-budget-"));
 	try {
 		let supersede = () => {};
 		const { database, registry, pipeline } = await harness(directory, {
@@ -4129,7 +4129,7 @@ test("a superseded authoring epoch cannot arm a context budget roll for its succ
 });
 
 test("consecutive context failures with native compaction unavailable roll, and the digest carries continuity", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-rolls-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-rolls-"));
 	try {
 		const compaction = stubPort("unavailable");
 		let empty = false;
@@ -4205,7 +4205,7 @@ test("consecutive context failures with native compaction unavailable roll, and 
 });
 
 test("a compaction port that reports success keeps the session, however long the failure streak", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-native-ok-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-native-ok-"));
 	try {
 		const compaction = stubPort("succeeded");
 		const { database, registry, pipeline, turns } = await harness(directory, {
@@ -4238,7 +4238,7 @@ test("a compaction port that reports success keeps the session, however long the
 });
 
 test("a native compaction that fails outright rolls with its own structured reason", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-native-failed-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-native-failed-"));
 	try {
 		let empty = true;
 		const { database, registry, pipeline } = await harness(directory, {
@@ -4273,7 +4273,7 @@ test("a native compaction that fails outright rolls with its own structured reas
 // NEVER feeds the context streak and never requests compaction — it now has its
 // own streak and its own coded reason instead.
 test("a protocol-class failure names the violated rule and rolls only after its own streak", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-badjson-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-badjson-"));
 	try {
 		const compaction = stubPort("unavailable");
 		const { database, registry, pipeline, turns } = await harness(directory, {
@@ -4325,7 +4325,7 @@ test("a protocol-class failure names the violated rule and rolls only after its 
 });
 
 test("no event is lost or authored twice across a roll boundary", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-boundary-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-boundary-"));
 	try {
 		let empty = false;
 		const { database, registry, pipeline, turns } = await harness(directory, {
@@ -4374,7 +4374,7 @@ test("no event is lost or authored twice across a roll boundary", async () => {
 });
 
 test("a monitor with no instruction has no task segment, and rolls with a digest that omits the instruction line", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-noinstr-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-noinstr-"));
 	try {
 		let empty = false;
 		const { database, registry, pipeline, turns } = await harness(directory, {
@@ -4410,7 +4410,7 @@ test("a monitor with no instruction has no task segment, and rolls with a digest
 });
 
 test("a rolled digest skips silent notes and instruction echoes, and fills its budget from older real notes (#369)", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-digest-echo-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-digest-echo-"));
 	try {
 		const instruction = "Publish the blog draft and verify the live page.";
 		let mode: "real" | "echo" | "silent" | "empty" = "real";
@@ -4467,7 +4467,7 @@ test("a rolled digest skips silent notes and instruction echoes, and fills its b
 });
 
 test("a healthy answer resets the streak, so isolated context failures never roll", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-streak-reset-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-streak-reset-"));
 	try {
 		const compaction = stubPort("unavailable");
 		let fail = false;
@@ -4512,7 +4512,7 @@ test("a healthy answer resets the streak, so isolated context failures never rol
 });
 
 test("a context failure on a replayed stale event does not feed the current session's streak", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-stale-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-stale-"));
 	try {
 		const compaction = stubPort("unavailable");
 		let mode: "ok" | "executor" | "context" = "executor";
@@ -4572,7 +4572,7 @@ test("a context failure on a replayed stale event does not feed the current sess
 });
 
 test("an aside-worker timeout streak never rolls: an executor failure is not context evidence", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-aside-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-aside-"));
 	try {
 		const compaction = stubPort("unavailable");
 		const { database, registry, pipeline, turns } = await harness(directory, {
@@ -4616,7 +4616,7 @@ const ORPHANED_MESSAGE =
 	"aside exec collection exceeded 360s; child killed but Aside daemon task still running (3 sessions, 10 tabs)";
 
 test("an orphaned-executor streak never rolls and never touches the context streak", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-orphaned-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-orphaned-"));
 	try {
 		const compaction = stubPort("unavailable");
 		const { database, registry, pipeline, turns } = await harness(directory, {
@@ -4659,7 +4659,7 @@ test("an orphaned-executor streak never rolls and never touches the context stre
 });
 
 test("interleaved orphaned-executor and context failures advance only the context streak", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-orphan-mixed-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-orphan-mixed-"));
 	try {
 		const compaction = stubPort("unavailable");
 		let mode: "orphaned" | "context" = "orphaned";
@@ -4704,7 +4704,7 @@ test("interleaved orphaned-executor and context failures advance only the contex
 });
 
 test("a session that stays busy across dispatches is rolled so the next slot lands on a live session (#263)", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-busy-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-busy-"));
 	try {
 		const compaction = stubPort("unavailable");
 		// The live shape: the epoch-0 session is wedged on a turn it never
@@ -4772,7 +4772,7 @@ test("a session that stays busy across dispatches is rolled so the next slot lan
 });
 
 test("a wedged prompt submission rolls the session and replays from failed old-session status", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-wedged-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-wedged-"));
 	try {
 		// The epoch-0 session reports terminal failed for this prompt; a fresh
 		// session answers both the next slot and the safely replayed event.
@@ -4825,7 +4825,7 @@ test("a wedged prompt submission rolls the session and replays from failed old-s
 });
 
 test("repeated prior-run-busy terminal failures roll within a bounded streak and replay once", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-prior-run-busy-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-prior-run-busy-"));
 	try {
 		const { database, registry, pipeline, turns, sessionPort } = await harness(directory);
 		const monitor = registry.add({

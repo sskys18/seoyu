@@ -3,12 +3,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ProtocolError } from "@gajae-gateway/protocol";
-import { GajaewayClient } from "@gajae-gateway/sdk";
+import { SeoyuClient } from "@gajae-gateway/sdk";
 import { main } from "../src/main";
 
 // Exercise protocol serialization, real SDK decoding, and the CLI process catch.
 async function runRefusal(command: string, detail: unknown, message = "work send rejected", code = "verb_failed") {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-cli-refusal-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-cli-refusal-"));
 	const path = join(home, "gateway.sock");
 	const requests: string[] = [];
 	const payload = new ProtocolError("verb_failed", message, detail).toPayload();
@@ -51,7 +51,7 @@ async function runRefusal(command: string, detail: unknown, message = "work send
 				stdin: "ignore",
 				stdout: "pipe",
 				stderr: "pipe",
-				env: { ...process.env, GAJAEWAY_HOME: home },
+				env: { ...process.env, SEOYU_HOME: home },
 			},
 		);
 		const [stdout, stderr, exitCode] = await Promise.all([
@@ -115,17 +115,17 @@ describe("work refusal CLI protocol boundary", () => {
 		});
 	}
 	test("renders and redacts refusal errors from a separately loaded protocol package", async () => {
-		const directory = await mkdtemp(join(tmpdir(), "gajaeway-nested-protocol-"));
+		const directory = await mkdtemp(join(tmpdir(), "seoyu-nested-protocol-"));
 		const copy = join(directory, "errors.ts");
 		await Bun.write(copy, Bun.file(join(import.meta.dir, "../../protocol/src/errors.ts")));
 		const { ProtocolError: NestedProtocolError } = await import(copy);
-		const client: GajaewayClient = Object.create(GajaewayClient.prototype);
+		const client: SeoyuClient = Object.create(SeoyuClient.prototype);
 		let failure: Error = new Error("unset");
 		client.request = async () => {
 			throw failure;
 		};
 		client.close = async () => {};
-		const connect = spyOn(GajaewayClient, "connectSocketWithBackoff").mockResolvedValue(client);
+		const connect = spyOn(SeoyuClient, "connectSocketWithBackoff").mockResolvedValue(client);
 		const errors: string[] = [];
 		const logged = spyOn(console, "error").mockImplementation((line) => errors.push(String(line)));
 		const previousExit = process.exitCode;

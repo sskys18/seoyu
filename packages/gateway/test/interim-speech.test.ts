@@ -121,7 +121,7 @@ test("the gate rules are properly classified in InterimSpeechGate", () => {
 // ---------------------------------------------------------------------------
 
 test("maxPerTurn 2, minGapMs 0: 5 interim texts + final → assert 2 interim + 1 terminal deliveries", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-interim-maxperturn-2-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-interim-maxperturn-2-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -224,7 +224,7 @@ test("maxPerTurn 2, minGapMs 0: 5 interim texts + final → assert 2 interim + 1
 });
 
 test("maxPerTurn 0: 5 interim + final → assert 0 interim + 1 terminal delivery", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-interim-maxperturn-0-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-interim-maxperturn-0-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -319,7 +319,7 @@ test("maxPerTurn 0: 5 interim + final → assert 0 interim + 1 terminal delivery
 
 test("boot path: config.json with interimSpeech {maxPerTurn:0} starts via boot.ts, scripted turn runs, 0 interim deliveries", async () => {
 	const { writeFile } = await import("node:fs/promises");
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-interim-boot-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-interim-boot-"));
 
 	// Write config.json with interimSpeech { maxPerTurn: 0 }
 	const configPath = join(directory, "config.json");

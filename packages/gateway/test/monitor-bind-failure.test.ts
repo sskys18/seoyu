@@ -11,7 +11,7 @@ import { SessionContractError } from "../src/orchestrator/session-port";
 import { Store } from "../src/store";
 
 test("bind failure includes operation details in error report", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-monitor-bind-fail-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-monitor-bind-fail-"));
 	try {
 		const database = await Store.open(join(home, "gateway.db"));
 		const registry = new MonitorRegistry(database);
@@ -102,7 +102,7 @@ test("bind failure includes operation details in error report", async () => {
 });
 
 test("bind failure events are marked as failed (not failed_no_retry) for re-dispatch", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-monitor-refirer-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-monitor-refirer-"));
 	try {
 		const database = await Store.open(join(home, "gateway.db"));
 		const registry = new MonitorRegistry(database);
@@ -159,7 +159,7 @@ test("bind failure events are marked as failed (not failed_no_retry) for re-disp
 });
 
 test("setModel failure includes operation details in error report", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-monitor-setmodel-fail-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-monitor-setmodel-fail-"));
 	try {
 		const database = await Store.open(join(home, "gateway.db"));
 		const registry = new MonitorRegistry(database);
@@ -242,7 +242,7 @@ test("setModel failure includes operation details in error report", async () => 
 });
 
 test("SessionContractError from setModel includes fixed message in failure detail", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-contract-error-setmodel-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-contract-error-setmodel-"));
 	try {
 		const database = await Store.open(join(home, "gateway.db"));
 		const registry = new MonitorRegistry(database);
@@ -305,7 +305,7 @@ test("SessionContractError from setModel includes fixed message in failure detai
 });
 
 test("plain Error from send-step does NOT include message in failure detail", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-plain-error-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-plain-error-"));
 	try {
 		const database = await Store.open(join(home, "gateway.db"));
 		const registry = new MonitorRegistry(database);

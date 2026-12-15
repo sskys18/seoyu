@@ -57,12 +57,12 @@ describe("argv is resolved before any connection work", () => {
 
 describe("the binary answers --help without booting an adapter", () => {
 	async function run(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
-		const home = await mkdtemp(join(tmpdir(), "gajaeway-discord-cli-"));
+		const home = await mkdtemp(join(tmpdir(), "seoyu-discord-cli-"));
 		try {
 			const child = Bun.spawn(["bun", join(import.meta.dir, "../src/main.ts"), ...args], {
 				stdout: "pipe",
 				stderr: "pipe",
-				env: { ...process.env, GAJAEWAY_HOME: home },
+				env: { ...process.env, SEOYU_HOME: home },
 			});
 			const [stdout, stderr, code] = await Promise.all([
 				new Response(child.stdout).text(),
@@ -100,7 +100,7 @@ describe("the binary answers --help without booting an adapter", () => {
 
 describe("startup failures terminate even with live recovery timers", () => {
 	async function runLoginFixture(fail: boolean): Promise<{ code: number; stderr: string; timedOut: boolean }> {
-		const home = await mkdtemp(join(tmpdir(), "gajaeway-discord-login-"));
+		const home = await mkdtemp(join(tmpdir(), "seoyu-discord-login-"));
 		const main = join(import.meta.dir, "../src/main.ts");
 		const gatewaySocket = join(home, "gateway.sock");
 		let gateway: Server | undefined;
@@ -126,7 +126,7 @@ Client.prototype.login = async function () {
 			const child = Bun.spawn([process.execPath, "--preload", preload, main], {
 				stdout: "pipe",
 				stderr: "pipe",
-				env: { PATH: process.env.PATH, HOME: home, GAJAEWAY_HOME: home },
+				env: { PATH: process.env.PATH, HOME: home, SEOYU_HOME: home },
 			});
 			killChild = () => child.kill();
 			const stderr = new Response(child.stderr).text();

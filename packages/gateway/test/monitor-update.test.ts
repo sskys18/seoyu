@@ -8,7 +8,7 @@ import { Store } from "../src/store";
 import { sessionPortFromScript } from "./session-port.fake";
 
 test("monitor update changes a cron schedule without replacing identity or event history", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-monitor-update-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-monitor-update-"));
 	let database: Store | undefined;
 	try {
 		database = await Store.open(join(home, "gateway.db"));
@@ -52,7 +52,7 @@ test("monitor update changes a cron schedule without replacing identity or event
 });
 
 test("monitor.update RPC returns the stable ID and monitor.inspect reads the changed schedule", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-monitor-update-rpc-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-monitor-update-rpc-"));
 	let database: Store | undefined;
 	let server: Awaited<ReturnType<typeof startUnixServer>> | undefined;
 	let socket: Awaited<ReturnType<typeof Bun.connect>> | undefined;
@@ -152,7 +152,7 @@ test("monitor.update RPC returns the stable ID and monitor.inspect reads the cha
 });
 
 test("contextRollTokens validates bounds and round-trips set, omitted and cleared updates", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-monitor-context-roll-registry-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-monitor-context-roll-registry-"));
 	const path = join(home, "gateway.db");
 	let database: Store | undefined;
 	try {
@@ -207,7 +207,7 @@ test("contextRollTokens validates bounds and round-trips set, omitted and cleare
 });
 
 test("updating a webhook never replaces its generated route with a caller-chosen route", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-monitor-update-webhook-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-monitor-update-webhook-"));
 	let database: Store | undefined;
 	try {
 		database = await Store.open(join(home, "gateway.db"));

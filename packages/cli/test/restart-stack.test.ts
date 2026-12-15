@@ -22,7 +22,7 @@ import {
 import { launchAgentPlistPath, restartOrder, serviceSpecs, systemdUnitName, systemdUnitPath } from "../src/services";
 
 const DEPLOYED_AT = Date.parse("2026-08-29T06:40:00.000Z");
-const BIN_DIR = "/opt/gajaeway/bin";
+const BIN_DIR = "/opt/seoyu/bin";
 const LEASES: Partial<Record<string, LeaseName>> = {
 	broker: "broker",
 	gateway: "gateway",
@@ -32,7 +32,7 @@ const LEASES: Partial<Record<string, LeaseName>> = {
 };
 
 async function tempHome(): Promise<{ home: string; cleanup: () => Promise<void> }> {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-restart-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-restart-"));
 	const provisionDir = join(home, "broker", "provision");
 	await mkdir(provisionDir, { recursive: true });
 	await writeFile(join(provisionDir, "manifest.json"), "{}\n", "utf8");
@@ -41,6 +41,12 @@ async function tempHome(): Promise<{ home: string; cleanup: () => Promise<void> 
 	for (const adapter of ["discord", "slack", "telegram"])
 		await writeFile(join(home, `adapter-${adapter}.json`), "{}\n", "utf8");
 	return { home, cleanup: () => rm(home, { recursive: true, force: true }) };
+}
+
+async function installGjcFixtureVersion(home: string, version: string): Promise<void> {
+	const bin = join(home, "gjc", version, "bin");
+	await mkdir(bin, { recursive: true });
+	await writeFile(join(bin, "gjc"), `gjc ${version}`);
 }
 
 async function fakeHost(options: {
@@ -152,8 +158,8 @@ test("defaultServiceProbe reads MainPID from launchd and systemd", async () => {
 
 test("systemd job output is parsed without mistaking the empty summary for a job", () => {
 	expect(parseSystemdJobs("No jobs running.\n")).toEqual([]);
-	expect(parseSystemdJobs(" 42 gajaeway-gateway.service restart running\n")).toEqual([
-		{ id: 42, unit: "gajaeway-gateway.service" },
+	expect(parseSystemdJobs(" 42 seoyu-gateway.service restart running\n")).toEqual([
+		{ id: 42, unit: "seoyu-gateway.service" },
 	]);
 });
 
@@ -208,7 +214,8 @@ test("a timed-out launchd command retains the drain until explicit operator reco
 			...host.options,
 			id: "launchd-command-timeout",
 			runner: undefined,
-			commandTimeoutMs: 20,
+			// Allow the fixture shell to record its PID before timing out the 30s sleep.
+			commandTimeoutMs: 500,
 			prepareRestartDrain: async () => ({
 				superseded: new AbortController().signal,
 				assertActive: async () => {},
@@ -246,7 +253,7 @@ test("a timed-out launchd command retains the drain until explicit operator reco
 
 test("an unverified gateway restart keeps the drain recoverable", async () => {
 	const { home, cleanup } = await tempHome();
-	const host = await fakeHost({ home, fail: "dev.gajaeway.gateway" });
+	const host = await fakeHost({ home, fail: "dev.seoyu.gateway" });
 	let cancelled = false;
 	try {
 		const receipt = await runRestartStack({
@@ -289,7 +296,7 @@ test("restarting the gateway as part of the sequence still completes the remaini
 			detached: true,
 			stdout: "pipe",
 			stderr: "inherit",
-			env: { ...process.env, GAJAEWAY_HOME: home },
+			env: { ...process.env, SEOYU_HOME: home },
 		});
 		expect(await caller.exited).not.toBe(0);
 		expect(caller.signalCode).toBe("SIGKILL");
@@ -323,7 +330,7 @@ test("lease owner PID and start time verify a restarted service", async () => {
 		expect(receipt.steps.map((step) => step.result)).toEqual(["ok", "ok", "ok", "ok", "ok", "ok"]);
 		expect(receipt.steps[0]?.pid).toBe(process.pid);
 		expect(Date.parse(receipt.steps[0]?.processStartedAt ?? "")).toBeGreaterThanOrEqual(DEPLOYED_AT);
-		expect(host.binaryPaths).toContain(join(BIN_DIR, "gajaeway-gateway"));
+		expect(host.binaryPaths).toContain(join(BIN_DIR, "seoyu-gateway"));
 	} finally {
 		await host.close();
 		await cleanup();
@@ -373,7 +380,7 @@ test("restart-stack waits for persona drain before issuing service restarts", as
 		release.resolve();
 		const receipt = await running;
 		expect(receipt.state).toBe("ok");
-		expect(host.ran).toContain("dev.gajaeway.broker");
+		expect(host.ran).toContain("dev.seoyu.broker");
 		expect(closed).toBe(true);
 		expect(reattached).toBe(true);
 	} finally {
@@ -600,14 +607,14 @@ test("macOS restarts gateway last so the old gateway holds the drain through ada
 				const label = command.at(-1)?.split("/").at(-1);
 				if (!label) throw new Error("restart command has no service label");
 				order.push(label);
-				if (label === "dev.gajaeway.gateway") {
+				if (label === "dev.seoyu.gateway") {
 					expect(order).toEqual([
-						"dev.gajaeway.broker",
-						"dev.gajaeway.adapter-discord",
-						"dev.gajaeway.adapter-slack",
-						"dev.gajaeway.adapter-telegram",
-						"dev.gajaeway.admin",
-						"dev.gajaeway.gateway",
+						"dev.seoyu.broker",
+						"dev.seoyu.adapter-discord",
+						"dev.seoyu.adapter-slack",
+						"dev.seoyu.adapter-telegram",
+						"dev.seoyu.admin",
+						"dev.seoyu.gateway",
 					]);
 					expect(drainClosed).toBe(false);
 				}
@@ -615,7 +622,7 @@ test("macOS restarts gateway last so the old gateway holds the drain through ada
 			},
 		});
 		expect(receipt.state).toBe("ok");
-		expect(order.at(-1)).toBe("dev.gajaeway.gateway");
+		expect(order.at(-1)).toBe("dev.seoyu.gateway");
 		expect(drainClosed).toBe(true);
 		expect(reattached).toBe(true);
 	} finally {
@@ -653,7 +660,7 @@ test("restart-stack fences a stale supervisor before restarting the gateway", as
 		expect(assertions).toBe(2);
 		expect(cancelled).toBe(true);
 		expect(closed).toBe(true);
-		expect(host.ran).toEqual(["dev.gajaeway.broker"]);
+		expect(host.ran).toEqual(["dev.seoyu.broker"]);
 		expect(receipt.steps.slice(2).every((step) => step.result === "skipped")).toBe(true);
 	} finally {
 		await host.close();
@@ -663,7 +670,7 @@ test("restart-stack fences a stale supervisor before restarting the gateway", as
 
 test("restart-stack cancels the persona drain when a service restart fails before the gateway", async () => {
 	const { home, cleanup } = await tempHome();
-	const host = await fakeHost({ home, fail: "dev.gajaeway.broker" });
+	const host = await fakeHost({ home, fail: "dev.seoyu.broker" });
 	let cancelled = false;
 	let closed = false;
 	try {
@@ -684,7 +691,7 @@ test("restart-stack cancels the persona drain when a service restart fails befor
 		expect(receipt.state).toBe("failed");
 		expect(cancelled).toBe(true);
 		expect(closed).toBe(true);
-		expect(host.ran).toEqual(["dev.gajaeway.broker"]);
+		expect(host.ran).toEqual(["dev.seoyu.broker"]);
 	} finally {
 		await host.close();
 		await cleanup();
@@ -725,13 +732,24 @@ test("restart-stack cancels and closes the persona drain when receipt persistenc
 	}
 });
 
+async function updateFixture(home: string): Promise<string> {
+	const binDir = join(home, "release");
+	const version = "0.22.0";
+	await mkdir(binDir);
+	await writeFile(join(binDir, "package.json"), JSON.stringify({ gjc: { version } }));
+	await installGjcFixtureVersion(home, version);
+	await symlink(version, join(home, "gjc", "current"), "dir");
+	return binDir;
+}
+
 test("the first update from a pre-drain gateway records its durable-recovery bootstrap", async () => {
 	const { home, cleanup } = await tempHome();
-	const host = await fakeHost({ home, installed: async (label) => label === "dev.gajaeway.gateway" });
+	const host = await fakeHost({ home, installed: async (label) => label === "dev.seoyu.gateway" });
 	try {
 		const receipt = await runRestartStack({
 			...host.options,
 			id: "legacy-gateway-update",
+			binDir: await updateFixture(home),
 			trigger: "update",
 			prepareRestartDrain: async (_socketPath, _restartId, trigger) => {
 				expect(trigger).toBe("update");
@@ -743,7 +761,7 @@ test("the first update from a pre-drain gateway records its durable-recovery boo
 		expect(renderRestartReceipt(receipt)).toContain(
 			"warning: running gateway lacks restart draining; this update relies on durable turn recovery",
 		);
-		expect(receipt.steps.find((step) => step.label === "dev.gajaeway.gateway")?.result).toBe("ok");
+		expect(receipt.steps.find((step) => step.label === "dev.seoyu.gateway")?.result).toBe("ok");
 	} finally {
 		await host.close();
 		await cleanup();
@@ -752,7 +770,7 @@ test("the first update from a pre-drain gateway records its durable-recovery boo
 
 test("restart-stack fails closed when the Gateway cannot confirm terminal delivery", async () => {
 	const { home, cleanup } = await tempHome();
-	const host = await fakeHost({ home, installed: async (label) => label === "dev.gajaeway.gateway" });
+	const host = await fakeHost({ home, installed: async (label) => label === "dev.seoyu.gateway" });
 	try {
 		const receipt = await runRestartStack({
 			...host.options,
@@ -795,7 +813,7 @@ test("manual restart refuses to bypass the drain on a pre-drain gateway", async 
 test("a matching MainPID with a lease owner predating the restart is stale", async () => {
 	const { home, cleanup } = await tempHome();
 	const holder = await acquireLease(home, "adapter-discord");
-	const host = await fakeHost({ home, stuck: new Set(["dev.gajaeway.adapter-discord"]) });
+	const host = await fakeHost({ home, stuck: new Set(["dev.seoyu.adapter-discord"]) });
 	try {
 		await Bun.sleep(2);
 		const receipt = await runRestartStack({ ...host.options, id: "lease-stale" });
@@ -809,7 +827,7 @@ test("a matching MainPID with a lease owner predating the restart is stale", asy
 			"skipped",
 		]);
 		expect(receipt.steps[1]?.detail).toBe("lease owner predates this restart sequence");
-		expect(host.ran).toEqual(["dev.gajaeway.broker", "dev.gajaeway.adapter-discord"]);
+		expect(host.ran).toEqual(["dev.seoyu.broker", "dev.seoyu.adapter-discord"]);
 	} finally {
 		await host.close();
 		await holder.release();
@@ -823,8 +841,8 @@ test("lease verification stats only SERVICE_SPECS binaries, never zombie ps outp
 	try {
 		const receipt = await runRestartStack({ ...host.options, id: "zombie-path" });
 		expect(receipt.state).toBe("ok");
-		expect(host.binaryPaths).toContain(join(BIN_DIR, "gajaeway-gateway"));
-		expect(host.binaryPaths.some((path) => path.includes("[gajaeway-gatewa]"))).toBe(false);
+		expect(host.binaryPaths).toContain(join(BIN_DIR, "seoyu-gateway"));
+		expect(host.binaryPaths.some((path) => path.includes("[seoyu-gatewa]"))).toBe(false);
 	} finally {
 		await host.close();
 		await cleanup();
@@ -843,7 +861,7 @@ test("an installed adapter with no adapter config is skipped, not a failed resta
 		expect(receipt.state).toBe("ok");
 		expect(receipt.steps.map((step) => step.result)).toEqual(["ok", "ok", "skipped", "ok", "ok", "ok"]);
 		expect(receipt.steps[2]?.detail).toBe("adapter is not configured");
-		expect(host.ran).not.toContain("dev.gajaeway.adapter-slack");
+		expect(host.ran).not.toContain("dev.seoyu.adapter-slack");
 	} finally {
 		await host.close();
 		await cleanup();
@@ -852,13 +870,13 @@ test("an installed adapter with no adapter config is skipped, not a failed resta
 
 test("a failed service-manager command fails the receipt and skips later units", async () => {
 	const { home, cleanup } = await tempHome();
-	const host = await fakeHost({ home, fail: "dev.gajaeway.adapter-slack" });
+	const host = await fakeHost({ home, fail: "dev.seoyu.adapter-slack" });
 	try {
 		const receipt = await runRestartStack({ ...host.options, id: "failed-command" });
 		expect(receipt.state).toBe("failed");
 		expect(receipt.steps.map((step) => step.result)).toEqual(["ok", "ok", "failed", "skipped", "skipped", "skipped"]);
 		expect(receipt.steps[2]?.detail).toBe(
-			"launchctl kickstart -k gui/501/dev.gajaeway.adapter-slack exited with status 3",
+			"launchctl kickstart -k gui/501/dev.seoyu.adapter-slack exited with status 3",
 		);
 	} finally {
 		await host.close();
@@ -871,7 +889,7 @@ test("systemd gateway restart verifies dependent services through their leases",
 	const host = await fakeHost({ home, platform: "linux" });
 	try {
 		const receipt = await runRestartStack({ ...host.options, id: "systemd-restart" });
-		expect(host.ran).toEqual(["dev.gajaeway.broker", "dev.gajaeway.gateway"]);
+		expect(host.ran).toEqual(["dev.seoyu.broker", "dev.seoyu.gateway"]);
 
 		expect(receipt.state).toBe("ok");
 		expect(receipt.steps.every((step) => step.result === "ok")).toBe(true);
@@ -927,11 +945,11 @@ for (const platform of ["darwin", "linux"] as const) {
 			expect(commands).toEqual(
 				platform === "darwin"
 					? [
-							["launchctl", "print", "gui/501/dev.gajaeway.admin"],
-							["launchctl", "bootout", "gui/501/dev.gajaeway.admin"],
+							["launchctl", "print", "gui/501/dev.seoyu.admin"],
+							["launchctl", "bootout", "gui/501/dev.seoyu.admin"],
 						]
 					: [
-							["systemctl", "--user", "disable", "--now", "gajaeway-admin.service"],
+							["systemctl", "--user", "disable", "--now", "seoyu-admin.service"],
 							["systemctl", "--user", "daemon-reload"],
 						],
 			);
@@ -1017,8 +1035,8 @@ test("Linux restart-stack preserves a stale unit when systemd cannot stop it", a
 			},
 		});
 		expect(receipt.state).toBe("failed");
-		expect(receipt.detail).toContain("systemctl --user disable --now gajaeway-admin.service exited with status 1");
-		expect(commands).toEqual([["systemctl", "--user", "disable", "--now", "gajaeway-admin.service"]]);
+		expect(receipt.detail).toContain("systemctl --user disable --now seoyu-admin.service exited with status 1");
+		expect(commands).toEqual([["systemctl", "--user", "disable", "--now", "seoyu-admin.service"]]);
 		expect(drainCancelled).toBe(true);
 		expect(drainClosed).toBe(true);
 		expect(await Bun.file(stalePath).exists()).toBe(true);
@@ -1041,13 +1059,13 @@ test("runRestartStack and launchRestartStack refuse while the update lease is he
 });
 test("restart-stack CLI exits 1 when an update owns the lease", async () => {
 	const { home, cleanup } = await tempHome();
-	const previousHome = process.env.GAJAEWAY_HOME;
+	const previousHome = process.env.SEOYU_HOME;
 	const previousExitCode = process.exitCode;
 	const originalError = console.error;
 	const errors: string[] = [];
 	const holder = await acquireLease(home, "update");
 	try {
-		process.env.GAJAEWAY_HOME = home;
+		process.env.SEOYU_HOME = home;
 		console.error = (message: unknown) => errors.push(String(message));
 		await main(["ops", "restart-stack", "--run", "held"]);
 		expect(process.exitCode).toBe(1);
@@ -1057,8 +1075,8 @@ test("restart-stack CLI exits 1 when an update owns the lease", async () => {
 		console.error = originalError;
 		process.exitCode = previousExitCode ?? 0;
 
-		if (previousHome === undefined) delete process.env.GAJAEWAY_HOME;
-		else process.env.GAJAEWAY_HOME = previousHome;
+		if (previousHome === undefined) delete process.env.SEOYU_HOME;
+		else process.env.SEOYU_HOME = previousHome;
 		await holder.release();
 		await cleanup();
 	}
@@ -1090,26 +1108,26 @@ test("launchRestartStack queues a detached worker and preserves the home", async
 
 test("restart status reads the persisted lease diagnostics without a gateway connection", async () => {
 	const { home, cleanup } = await tempHome();
-	const host = await fakeHost({ home, stuck: new Set(["dev.gajaeway.admin"]) });
-	const previousHome = process.env.GAJAEWAY_HOME;
+	const host = await fakeHost({ home, stuck: new Set(["dev.seoyu.admin"]) });
+	const previousHome = process.env.SEOYU_HOME;
 	const previousExitCode = process.exitCode;
 	const originalLog = console.log;
 	const lines: string[] = [];
 	try {
-		process.env.GAJAEWAY_HOME = home;
+		process.env.SEOYU_HOME = home;
 		await runRestartStack({ ...host.options, id: "status-receipt" });
 		console.log = (line: unknown) => lines.push(String(line));
 		await main(["ops", "restart-stack", "--status"]);
 		expect(lines[0]).toBe("restart-stack status-receipt: stale");
-		expect(lines.some((line) => line.startsWith(`dev.gajaeway.adapter-discord: ok pid=${process.pid} started=`))).toBe(
+		expect(lines.some((line) => line.startsWith(`dev.seoyu.adapter-discord: ok pid=${process.pid} started=`))).toBe(
 			true,
 		);
 		expect(process.exitCode).toBe(1);
 	} finally {
 		console.log = originalLog;
 		process.exitCode = previousExitCode ?? 0;
-		if (previousHome === undefined) delete process.env.GAJAEWAY_HOME;
-		else process.env.GAJAEWAY_HOME = previousHome;
+		if (previousHome === undefined) delete process.env.SEOYU_HOME;
+		else process.env.SEOYU_HOME = previousHome;
 		await host.close();
 		await cleanup();
 	}
@@ -1122,13 +1140,14 @@ test("update-triggered broker restart provisions and verifies while manual resta
 		let running = true;
 		const commands: string[][] = [];
 		try {
+			const binDir = await updateFixture(home);
 			const receipt = await runRestartStack({
 				home,
 				id: `update-${provisionStatus}`,
 				trigger: "update",
 				platform: "darwin",
 				uid: 501,
-				binDir: BIN_DIR,
+				binDir,
 				env: { ...process.env, HOME: home },
 				launchAgentsDir: join(home, "agents"),
 				runner: async (command) => {
@@ -1147,15 +1166,15 @@ test("update-triggered broker restart provisions and verifies while manual resta
 					}
 					return 0;
 				},
-				probe: async (label) => (label === "dev.gajaeway.broker" && running ? { pid: process.pid } : undefined),
-				isServiceInstalled: async (label) => label === "dev.gajaeway.broker",
+				probe: async (label) => (label === "dev.seoyu.broker" && running ? { pid: process.pid } : undefined),
+				isServiceInstalled: async (label) => label === "dev.seoyu.broker",
 				binaryModifiedAt: async () => Date.now() - 1000,
 				verifyTimeoutMs: 100,
 				sleep: async () => {},
 			});
 			const provision = commands.find((command) => command.includes("provision"));
 			expect(provision).toEqual([
-				join(BIN_DIR, "gajaeway-gateway"),
+				join(binDir, "seoyu-gateway"),
 				"broker-agent",
 				"provision",
 				"--mode",
@@ -1197,14 +1216,14 @@ test("manual broker restarts do not run provisioning", async () => {
 			uid: 501,
 			runner: async (command) => {
 				commands.push([...command]);
-				if (command.at(-1) === "gui/501/dev.gajaeway.broker") {
+				if (command.at(-1) === "gui/501/dev.seoyu.broker") {
 					await brokerLease?.release();
 					brokerLease = await acquireLease(home, "broker");
 				}
 				return 0;
 			},
-			probe: async (label) => (label === "dev.gajaeway.broker" ? { pid: process.pid } : undefined),
-			isServiceInstalled: async (label) => label === "dev.gajaeway.broker",
+			probe: async (label) => (label === "dev.seoyu.broker" ? { pid: process.pid } : undefined),
+			isServiceInstalled: async (label) => label === "dev.seoyu.broker",
 			binaryModifiedAt: async () => Date.now() - 1000,
 			verifyTimeoutMs: 100,
 			sleep: async () => {},
@@ -1241,8 +1260,8 @@ test("manual restart bootstraps a provisioned LaunchAgent that was never loaded"
 				}
 				return 0;
 			},
-			probe: async (label) => (label === "dev.gajaeway.broker" && running ? { pid: process.pid } : undefined),
-			isServiceInstalled: async (label) => label === "dev.gajaeway.broker",
+			probe: async (label) => (label === "dev.seoyu.broker" && running ? { pid: process.pid } : undefined),
+			isServiceInstalled: async (label) => label === "dev.seoyu.broker",
 			binaryModifiedAt: async () => Date.now() - 1000,
 			verifyTimeoutMs: 100,
 			sleep: async () => {},
@@ -1253,11 +1272,11 @@ test("manual restart bootstraps a provisioned LaunchAgent that was never loaded"
 			"launchctl",
 			"bootstrap",
 			"gui/501",
-			"/Users/operator/Library/LaunchAgents/dev.gajaeway.broker.plist",
+			"/Users/operator/Library/LaunchAgents/dev.seoyu.broker.plist",
 		]);
 		expect(commands).toEqual([
-			["launchctl", "kickstart", "-k", "gui/501/dev.gajaeway.broker"],
-			["launchctl", "bootstrap", "gui/501", "/Users/operator/Library/LaunchAgents/dev.gajaeway.broker.plist"],
+			["launchctl", "kickstart", "-k", "gui/501/dev.seoyu.broker"],
+			["launchctl", "bootstrap", "gui/501", "/Users/operator/Library/LaunchAgents/dev.seoyu.broker.plist"],
 		]);
 		expect(commands.some((command) => command.includes("provision"))).toBe(false);
 	} finally {
@@ -1282,7 +1301,7 @@ test("manual restart does not bootstrap the broker before it is provisioned", as
 				return 113;
 			},
 			probe: async () => undefined,
-			isServiceInstalled: async (label) => label === "dev.gajaeway.broker",
+			isServiceInstalled: async (label) => label === "dev.seoyu.broker",
 		});
 
 		expect(receipt.state).toBe("ok");
@@ -1390,11 +1409,11 @@ test("a timed-out systemd-run result records an indeterminate failed receipt", a
 
 test("an uninstalled service is skipped and does not abort the remaining stack", async () => {
 	const { home, cleanup } = await tempHome();
-	const unitDir = await mkdtemp(join(tmpdir(), "gajaeway-restart-units-"));
+	const unitDir = await mkdtemp(join(tmpdir(), "seoyu-restart-units-"));
 	const binDir = join(home, "bin");
 	try {
 		await mkdir(binDir);
-		await writeFile(join(binDir, "gajaeway-gateway"), "gateway binary");
+		await writeFile(join(binDir, "seoyu-gateway"), "gateway binary");
 		const gatewaySpec = serviceSpecs().find((spec) => spec.id === "gateway");
 		if (!gatewaySpec) throw new Error("gateway service spec not found");
 		await writeFile(systemdUnitPath(gatewaySpec, unitDir), "[Unit]\nDescription=test\n");
@@ -1442,17 +1461,17 @@ test("an uninstalled service is skipped and does not abort the remaining stack",
 	}
 });
 
-test("#621 regression: restart-stack-worker fixture fails if GAJAEWAY_LAUNCH_AGENTS_DIR is not set", async () => {
+test("#621 regression: restart-stack-worker fixture fails if SEOYU_LAUNCH_AGENTS_DIR is not set", async () => {
 	// This prevents the fixture from accidentally touching the real ~/Library/LaunchAgents
-	// on a macOS host. The fixture must be run with GAJAEWAY_LAUNCH_AGENTS_DIR set.
+	// on a macOS host. The fixture must be run with SEOYU_LAUNCH_AGENTS_DIR set.
 	const { home, cleanup } = await tempHome();
 	try {
 		const env: NodeJS.ProcessEnv = {
 			...process.env,
-			GAJAEWAY_HOME: home,
+			SEOYU_HOME: home,
 			FIXTURE_CALLER_PGID: String(process.pid),
 		};
-		delete env.GAJAEWAY_LAUNCH_AGENTS_DIR;
+		delete env.SEOYU_LAUNCH_AGENTS_DIR;
 		const worker = Bun.spawn(
 			[process.execPath, join(import.meta.dir, "fixtures/restart-stack-worker.ts"), "ops", "restart-stack"],
 			{
@@ -1464,8 +1483,121 @@ test("#621 regression: restart-stack-worker fixture fails if GAJAEWAY_LAUNCH_AGE
 		const exitCode = await worker.exited;
 		const stderr = await new Response(worker.stderr).text();
 		expect(exitCode).not.toBe(0);
-		expect(stderr).toContain("GAJAEWAY_LAUNCH_AGENTS_DIR");
+		expect(stderr).toContain("SEOYU_LAUNCH_AGENTS_DIR");
 		expect(stderr).toContain("prevent touching real system files");
+	} finally {
+		await cleanup();
+	}
+});
+
+test("manual restart without a release manifest preserves the current pin", async () => {
+	const { home, cleanup } = await tempHome();
+	const host = await fakeHost({ home });
+	try {
+		const receipt = await runRestartStack({ ...host.options, binDir: join(home, "missing-release") });
+		expect(receipt.state).toBe("ok");
+		expect(await readlink(join(home, "gjc", "current")).catch(() => undefined)).toBeUndefined();
+	} finally {
+		await host.close();
+		await cleanup();
+	}
+});
+
+test("update restart fails closed when its release manifest is missing", async () => {
+	const { home, cleanup } = await tempHome();
+	const binDir = join(home, "bin");
+	await mkdir(binDir);
+	const oldVersion = "0.19.0";
+	await installGjcFixtureVersion(home, oldVersion);
+	const currentLink = join(home, "gjc", "current");
+	await symlink(oldVersion, currentLink, "dir");
+	const commands: string[][] = [];
+	try {
+		const receipt = await runRestartStack({
+			home,
+			id: "update-missing-gjc-manifest",
+			trigger: "update",
+			platform: "darwin",
+			binDir,
+			env: { HOME: home },
+			runner: async (command) => {
+				commands.push([...command]);
+				return 0;
+			},
+			probe: async () => undefined,
+		});
+		expect(receipt.state).toBe("failed");
+		expect(receipt.detail).toContain("gjc pin manifest unavailable");
+		expect(commands).toEqual([]);
+		expect(await readlink(currentLink)).toBe(oldVersion);
+	} finally {
+		await cleanup();
+	}
+});
+
+test("a present release manifest with an invalid pin fails closed", async () => {
+	const { home, cleanup } = await tempHome();
+	const binDir = join(home, "bin");
+	await mkdir(binDir);
+	const oldVersion = "0.19.0";
+	await installGjcFixtureVersion(home, oldVersion);
+	const currentLink = join(home, "gjc", "current");
+	await symlink(oldVersion, currentLink, "dir");
+	await writeFile(join(binDir, "package.json"), JSON.stringify({ gjc: { version: "latest" } }));
+	const commands: string[][] = [];
+	try {
+		const receipt = await runRestartStack({
+			home,
+			id: "manual-invalid-gjc-manifest",
+			trigger: "manual",
+			platform: "darwin",
+			binDir,
+			env: { HOME: home },
+			runner: async (command) => {
+				commands.push([...command]);
+				return 0;
+			},
+			probe: async () => undefined,
+		});
+		expect(receipt.state).toBe("failed");
+		expect(receipt.detail).toContain("invalid pinned gjc version: latest");
+		expect(commands).toEqual([]);
+		expect(await readlink(currentLink)).toBe(oldVersion);
+	} finally {
+		await cleanup();
+	}
+});
+
+test("an upgrade refuses to flip when the previous pin is not installed", async () => {
+	const { home, cleanup } = await tempHome();
+	const binDir = join(home, "bin");
+	await mkdir(binDir);
+	const oldVersion = "0.19.0";
+	const newVersion = "0.21.0";
+	await mkdir(join(home, "gjc", oldVersion), { recursive: true });
+	await installGjcFixtureVersion(home, newVersion);
+	const currentLink = join(home, "gjc", "current");
+	await symlink(oldVersion, currentLink, "dir");
+	const commands: string[][] = [];
+	try {
+		const receipt = await runRestartStack({
+			home,
+			id: "update-invalid-previous-gjc-pin",
+			trigger: "update",
+			platform: "darwin",
+			binDir,
+			gjcVersionToPinAfterBrokerRestart: newVersion,
+			env: { HOME: home },
+			runner: async (command) => {
+				commands.push([...command]);
+				return 0;
+			},
+			probe: async () => undefined,
+		});
+		expect(receipt.state).toBe("failed");
+		expect(receipt.detail).toContain(`previous gjc version ${oldVersion} is not installed`);
+		expect(commands).toEqual([]);
+		expect(await readlink(currentLink)).toBe(oldVersion);
 	} finally {
 		await cleanup();
 	}
@@ -1508,7 +1640,7 @@ test("update restart flips gjc pin before broker step and restores on failure", 
 			launchAgentsDir: join(home, "agents"),
 			runner: async (command) => {
 				const label = command.at(-1)?.split("/").at(-1);
-				if (label === "dev.gajaeway.broker") {
+				if (label === "dev.seoyu.broker") {
 					brokerStepExecuted = true;
 					// Verify pin has been flipped BEFORE broker step
 					const currentTarget = await readlink(currentLink).catch(() => undefined);
@@ -1518,8 +1650,8 @@ test("update restart flips gjc pin before broker step and restores on failure", 
 				}
 				return 0;
 			},
-			probe: async (label) => (label === "dev.gajaeway.broker" ? { pid: process.pid } : undefined),
-			isServiceInstalled: async (label) => label === "dev.gajaeway.broker",
+			probe: async (label) => (label === "dev.seoyu.broker" ? { pid: process.pid } : undefined),
+			isServiceInstalled: async (label) => label === "dev.seoyu.broker",
 			binaryModifiedAt: async () => Date.now() - 1000,
 			verifyTimeoutMs: 100,
 			sleep: async () => {},
@@ -1628,7 +1760,7 @@ test("update restart keeps the flipped pin when the broker restarts and a later 
 			launchAgentsDir: join(home, "agents"),
 			runner: async (command) => {
 				const joined = command.join(" ");
-				if (joined.includes("dev.gajaeway.broker")) {
+				if (joined.includes("dev.seoyu.broker")) {
 					// The broker host launches gjc through gjc/current; the pin must already
 					// be flipped when the stop/bootstrap commands run for the broker.
 					const pin = await readlink(currentLink);
@@ -1637,15 +1769,15 @@ test("update restart keeps the flipped pin when the broker restarts and a later 
 				// A successful launchctl start re-registers the service's lease owner,
 				// mimicking the fresh process a real bootstrap/kickstart produces.
 				if (joined.includes("bootstrap") || joined.includes("kickstart")) {
-					await refreshLease(home, joined.includes("dev.gajaeway.broker") ? "broker" : "adapter-discord");
+					await refreshLease(home, joined.includes("dev.seoyu.broker") ? "broker" : "adapter-discord");
 				}
 				// The first adapter step fails after the broker restarted on the new pin.
-				if (joined.includes("kickstart") && joined.includes("dev.gajaeway.adapter-discord")) return 1;
+				if (joined.includes("kickstart") && joined.includes("dev.seoyu.adapter-discord")) return 1;
 				return 0;
 			},
 			probe: async (label) =>
-				label === "dev.gajaeway.broker" || label === "dev.gajaeway.adapter-discord" ? { pid: process.pid } : undefined,
-			isServiceInstalled: async (label) => label === "dev.gajaeway.broker" || label === "dev.gajaeway.adapter-discord",
+				label === "dev.seoyu.broker" || label === "dev.seoyu.adapter-discord" ? { pid: process.pid } : undefined,
+			isServiceInstalled: async (label) => label === "dev.seoyu.broker" || label === "dev.seoyu.adapter-discord",
 			binaryModifiedAt: async () => Date.now() - 1000,
 			verifyTimeoutMs: 100,
 			sleep: async () => {},
@@ -1654,7 +1786,7 @@ test("update restart keeps the flipped pin when the broker restarts and a later 
 		expect(brokerSawNewPin).toBe(true);
 		// The adapter kickstart exits 1 and the lease has no owner: failed, not stale.
 		expect(receipt.state).toBe("failed");
-		const failedAdapter = receipt.steps.find((step) => step.label === "dev.gajaeway.adapter-discord");
+		const failedAdapter = receipt.steps.find((step) => step.label === "dev.seoyu.adapter-discord");
 		expect(failedAdapter?.result).toBe("failed");
 		// The broker already restarted on the new gjc, so the pin must stay new.
 		expect(await readlink(currentLink)).toBe(newVersion);
@@ -1702,19 +1834,99 @@ test("update restart restores the pin when the broker start command fails", asyn
 			runner: async (command) => {
 				const joined = command.join(" ");
 				// Any broker step command that fails leaves the new broker unstarted.
-				if (joined.includes("dev.gajaeway.broker") && !joined.includes("bootout")) return 1;
+				if (joined.includes("dev.seoyu.broker") && !joined.includes("bootout")) return 1;
 				return 0;
 			},
 			probe: async () => undefined,
-			isServiceInstalled: async (label) => label === "dev.gajaeway.broker",
+			isServiceInstalled: async (label) => label === "dev.seoyu.broker",
 		});
 
-		const brokerStep = receipt.steps.find((step) => step.label === "dev.gajaeway.broker");
+		const brokerStep = receipt.steps.find((step) => step.label === "dev.seoyu.broker");
 		expect(brokerStep?.result).toBe("failed");
 		expect(brokerStep?.detail).toContain("exited with status 1");
 		// The new broker never started, so the pin is rolled back to the old version.
 		expect(brokerStep?.detail).toContain(`gjc pin restored to ${oldVersion}`);
 		expect(await readlink(currentLink)).toBe(oldVersion);
+	} finally {
+		await cleanup();
+	}
+});
+
+test("indeterminate broker restart does not roll back the GJC pin", async () => {
+	const { home, cleanup } = await tempHome();
+	const binDir = join(home, "bin");
+	await mkdir(binDir);
+	const oldVersion = "0.19.0";
+	const newVersion = "0.21.0";
+	await installGjcFixtureVersion(home, oldVersion);
+	await installGjcFixtureVersion(home, newVersion);
+	const currentLink = join(home, "gjc", "current");
+	await symlink(oldVersion, currentLink, "dir");
+	try {
+		const receipt = await runRestartStack({
+			home,
+			id: "update-indeterminate-broker",
+			trigger: "update",
+			platform: "darwin",
+			binDir,
+			gjcVersionToPinAfterBrokerRestart: newVersion,
+			env: { HOME: home },
+			commandTimeoutMs: 5,
+			runner: async (command, options) => {
+				if (command.includes("bootout")) {
+					await new Promise<never>((_resolve, reject) => {
+						options?.signal?.addEventListener("abort", () => reject(new Error("simulated unsettled launchctl")), {
+							once: true,
+						});
+					});
+				}
+				return 0;
+			},
+			probe: async () => undefined,
+			isServiceInstalled: async (label) => label === "dev.seoyu.broker",
+		});
+		expect(receipt.state).toBe("indeterminate");
+		expect(await readlink(currentLink)).toBe(newVersion);
+		expect(receipt.steps.find((step) => step.label === "dev.seoyu.broker")?.detail).not.toContain("gjc pin restored");
+	} finally {
+		await cleanup();
+	}
+});
+
+test("broker pin rollback does not overwrite a concurrent pin change", async () => {
+	const { home, cleanup } = await tempHome();
+	const binDir = join(home, "bin");
+	await mkdir(binDir);
+	const oldVersion = "0.19.0";
+	const newVersion = "0.21.0";
+	const concurrentVersion = "0.22.0";
+	for (const version of [oldVersion, newVersion, concurrentVersion]) await installGjcFixtureVersion(home, version);
+	const currentLink = join(home, "gjc", "current");
+	await symlink(oldVersion, currentLink, "dir");
+	try {
+		const receipt = await runRestartStack({
+			home,
+			id: "update-concurrent-gjc-pin",
+			trigger: "update",
+			platform: "darwin",
+			binDir,
+			gjcVersionToPinAfterBrokerRestart: newVersion,
+			env: { HOME: home },
+			runner: async (command) => {
+				if (command.includes("bootout")) {
+					await rm(currentLink);
+					await symlink(concurrentVersion, currentLink, "dir");
+				}
+				if (command.includes("bootstrap") && command.includes("dev.seoyu.broker")) return 1;
+				return 0;
+			},
+			probe: async () => undefined,
+			isServiceInstalled: async (label) => label === "dev.seoyu.broker",
+		});
+		const brokerStep = receipt.steps.find((step) => step.label === "dev.seoyu.broker");
+		expect(receipt.state).toBe("failed");
+		expect(brokerStep?.detail).toContain("gjc pin rollback skipped because current changed");
+		expect(await readlink(currentLink)).toBe(concurrentVersion);
 	} finally {
 		await cleanup();
 	}
@@ -1764,7 +1976,7 @@ test("manual restart after failed drain flips the pin if it differs from current
 			launchAgentsDir: join(home, "agents"),
 			runner: async (command) => {
 				const joined = command.join(" ");
-				if (joined.includes("dev.gajaeway.broker")) {
+				if (joined.includes("dev.seoyu.broker")) {
 					brokerStepExecuted = true;
 					// Verify pin has been flipped BEFORE broker step
 					const currentTarget = await readlink(currentLink).catch(() => undefined);
@@ -1778,8 +1990,8 @@ test("manual restart after failed drain flips the pin if it differs from current
 				}
 				return 0;
 			},
-			probe: async (label) => (label === "dev.gajaeway.broker" ? { pid: process.pid } : undefined),
-			isServiceInstalled: async (label) => label === "dev.gajaeway.broker",
+			probe: async (label) => (label === "dev.seoyu.broker" ? { pid: process.pid } : undefined),
+			isServiceInstalled: async (label) => label === "dev.seoyu.broker",
 			binaryModifiedAt: async () => Date.now() - 1000,
 			verifyTimeoutMs: 100,
 			sleep: async () => {},
@@ -1851,7 +2063,7 @@ test("manual restart fails if pinned version is not installed", async () => {
 	}
 });
 
-test("manual restart does not roll back the pin when broker verification fails after a successful start", async () => {
+test("manual restart rolls back the pin when a successful start is not verified", async () => {
 	const { home, cleanup } = await tempHome();
 	const binDir = join(home, "bin");
 	await mkdir(binDir);
@@ -1873,7 +2085,7 @@ test("manual restart does not roll back the pin when broker verification fails a
 	await symlink(oldVersion, currentLink, "dir");
 
 	// Create the binary that verification will check
-	await writeFile(join(binDir, "gajaeway-gateway"), "#!/bin/sh\necho binary");
+	await writeFile(join(binDir, "seoyu-gateway"), "#!/bin/sh\necho binary");
 
 	// The broker step requires an installed unit.
 	await mkdir(join(home, "broker", "provision"), { recursive: true });
@@ -1897,33 +2109,32 @@ test("manual restart does not roll back the pin when broker verification fails a
 			runner: async () => 0,
 			// The probe fails, causing the verification to fail even though the start succeeded
 			probe: async () => undefined,
-			isServiceInstalled: async (label) => label === "dev.gajaeway.broker",
+			isServiceInstalled: async (label) => label === "dev.seoyu.broker",
 			binaryModifiedAt: async () => Date.now() - 1000,
 			verifyTimeoutMs: 10, // Short timeout to quickly fail verification
 		});
 
-		const brokerStep = receipt.steps.find((step) => step.label === "dev.gajaeway.broker");
+		const brokerStep = receipt.steps.find((step) => step.label === "dev.seoyu.broker");
 		expect(brokerStep?.result).toBe("failed");
-		// The broker start command succeeded, so the pin must NOT be rolled back,
-		// even though the verification failed (#883)
-		expect(brokerStep?.detail).not.toContain("gjc pin restored");
-		expect(await readlink(currentLink)).toBe(newVersion);
+		// The manager returned success, but no new broker process verified, so restore the old pin.
+		expect(brokerStep?.detail).toContain(`gjc pin restored to ${oldVersion}`);
+		expect(await readlink(currentLink)).toBe(oldVersion);
 	} finally {
 		await cleanup();
 	}
 });
 
 test("supervisorArgv escapes the gateway cgroup on systemd without bootout", () => {
-	const worker = ["/opt/bin/gajaeway", "ops", "restart-stack", "--run", "r1"];
+	const worker = ["/opt/bin/seoyu", "ops", "restart-stack", "--run", "r1"];
 	expect(supervisorArgv("darwin", worker, "/h", "r1")).toEqual(worker);
-	const socketPath = "/run/user/1000/gajaeway/custom.sock";
+	const socketPath = "/run/user/1000/seoyu/custom.sock";
 	const linux = supervisorArgv("linux", worker, "/h", "r1", BIN_DIR, socketPath);
 
 	expect(linux.slice(0, 2)).toEqual(["systemd-run", "--user"]);
 	expect(linux).toContain("--service-type=exec");
-	expect(linux).toContain("--unit=gajaeway-restart-stack-r1");
-	expect(linux).toContain(`--setenv=GAJAEWAY_BIN_DIR=${BIN_DIR}`);
-	expect(linux).toContain(`--setenv=GAJAEWAY_SOCKET_PATH=${socketPath}`);
+	expect(linux).toContain("--unit=seoyu-restart-stack-r1");
+	expect(linux).toContain(`--setenv=SEOYU_BIN_DIR=${BIN_DIR}`);
+	expect(linux).toContain(`--setenv=SEOYU_SOCKET_PATH=${socketPath}`);
 	expect(linux.slice(-worker.length)).toEqual(worker);
 	expect([...linux, ...worker]).not.toContain("bootout");
 });

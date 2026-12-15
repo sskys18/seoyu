@@ -22,7 +22,7 @@ async function harness(
 	sessionFields: Record<string, unknown> = {},
 	inspectExitCode = 0,
 ) {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-terminate-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-terminate-"));
 	const database = await Store.open(join(home, "gateway.db"));
 	const authority = { canonicalAgentDir: home, identity: `gjc:${home}` };
 	database.transaction((tx) =>

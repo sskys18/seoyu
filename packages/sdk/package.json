@@ -1,19 +1,20 @@
 {
 	"name": "@gajae-gateway/sdk",
 	"version": "0.5.4",
+	"private": true,
 	"type": "module",
-	"description": "Client SDK for the gajaeway gateway's Unix-domain socket or stdio transport.",
+	"description": "Client SDK for the seoyu gateway's Unix-domain socket or stdio transport.",
 	"license": "AGPL-3.0-only",
 	"author": "Yeachan Heo",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/Yeachan-Heo/gajae-way.git",
+		"url": "git+https://github.com/sskys18/seoyu.git",
 		"directory": "packages/sdk"
 	},
-	"homepage": "https://github.com/Yeachan-Heo/gajae-way/tree/main/packages/sdk#readme",
-	"bugs": "https://github.com/Yeachan-Heo/gajae-way/issues",
+	"homepage": "https://github.com/sskys18/seoyu/tree/main/packages/sdk#readme",
+	"bugs": "https://github.com/sskys18/seoyu/issues",
 	"keywords": [
-		"gajaeway",
+		"seoyu",
 		"sdk",
 		"client",
 		"gateway"
@@ -31,12 +32,8 @@
 			"default": "./dist/index.js"
 		}
 	},
-	"publishConfig": {
-		"access": "public"
-	},
 	"scripts": {
-		"build": "rm -rf dist && bun build src/index.ts --outdir dist --target node --format esm --external @gajae-gateway/protocol && tsc -p tsconfig.build.json",
-		"prepublishOnly": "bun run build"
+		"build": "rm -rf dist && bun build src/index.ts --outdir dist --target node --format esm --external @gajae-gateway/protocol && tsc -p tsconfig.build.json"
 	},
 	"dependencies": {
 		"@gajae-gateway/protocol": "workspace:*"

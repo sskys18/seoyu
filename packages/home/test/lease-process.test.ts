@@ -9,7 +9,7 @@ let home: string;
 const spawned: number[] = [];
 
 beforeEach(async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-lease-proc-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-lease-proc-"));
 });
 afterEach(async () => {
 	for (const pid of spawned.splice(0)) {

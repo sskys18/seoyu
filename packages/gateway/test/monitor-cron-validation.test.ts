@@ -16,7 +16,7 @@ afterEach(async () => {
 	for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 async function open(): Promise<{ database: Store; registry: MonitorRegistry }> {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-cron-validation-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-cron-validation-"));
 	const database = await Store.open(join(home, "gateway.db"));
 	cleanups.push(
 		() => rm(home, { recursive: true, force: true }),
@@ -207,7 +207,7 @@ test("invalid stored monitors are reported without leaking placeholder records",
 test("webhook monitor with unreadable credentialFile is skipped; valid webhook siblings serve", async () => {
 	const { registry } = await open();
 	// Create a temporary directory for credentials.
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-webhook-cred-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-webhook-cred-"));
 	cleanups.push(() => rm(home, { recursive: true, force: true }));
 
 	// Write a valid credential file.
@@ -273,7 +273,7 @@ test("monitor.list includes invalid array with failed monitors", async () => {
 	// Store a cron monitor with invalid schedule.
 	storeUnchecked(database, "legacy-six", SIX_FIELDS);
 	// Store a webhook trigger with unreadable credential.
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-list-invalid-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-list-invalid-"));
 	cleanups.push(() => rm(home, { recursive: true, force: true }));
 	const invalidCredFile = join(home, "nonexistent.txt");
 	database.transaction((tx) =>
@@ -378,7 +378,7 @@ test("invalid cron monitor with oversized minute field is never started", async 
 
 test("control characters in credential file errors are stripped before logging", async () => {
 	const { registry } = await open();
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-webhook-control-chars-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-webhook-control-chars-"));
 	cleanups.push(() => rm(home, { recursive: true, force: true }));
 
 	// Create a webhook monitor with a path containing a control character (ESC = 0x1b).
@@ -452,7 +452,7 @@ test("unloadable monitors (loadable:false) are warned on startup", async () => {
 
 test("restarts never overlap, coalesce while queued, and a refresh during a restart sees the later mutation", async () => {
 	const { registry } = await open();
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-refresh-serial-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-refresh-serial-"));
 	cleanups.push(() => rm(home, { recursive: true, force: true }));
 	const credentialFile = join(home, "secret.txt");
 	await writeFile(credentialFile, "s3cret");

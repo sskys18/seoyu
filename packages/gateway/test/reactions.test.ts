@@ -47,6 +47,11 @@ async function settle(): Promise<void> {
 	for (let attempt = 0; attempt < 60; attempt++) await Bun.sleep(5);
 }
 
+async function waitForText(ready: () => boolean): Promise<void> {
+	const deadline = performance.now() + 3000;
+	while (!ready() && performance.now() < deadline) await Bun.sleep(10);
+}
+
 interface Harness {
 	readonly client: Client;
 	readonly database: Store;
@@ -58,7 +63,7 @@ interface Harness {
 
 /** An open channel, so every human message reaches a turn (same shape as silence.test.ts). */
 async function gateway(reply: string, hold?: Promise<void>, origin: OriginRef = ORIGIN): Promise<Harness> {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-reactions-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-reactions-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -685,7 +690,7 @@ test("a reaction token Telegram cannot express is skipped while the reply still 
 			engagement: { mentioned: true, group: true, authorId: "human-1" },
 		},
 	});
-	await settle();
+	await waitForText(() => textEvents(client.frames).length > 0);
 	expect(reactionEvents(client.frames)).toHaveLength(0);
 	const texts = textEvents(client.frames);
 	expect(texts).toHaveLength(1);
@@ -919,7 +924,7 @@ test("reply-token custom emoji are skipped on Telegram while the text is deliver
 	const telegram: OriginRef = { platform: "telegram", kind: "channel", conversationId: "chan-1" };
 	const { client, database } = await gateway("[REACT:custom_emoji_name] still here", undefined, telegram);
 	sendMessage(client, "c1", "message", "m1", { mentioned: true, group: true, authorId: "human-1" }, telegram);
-	await settle();
+	await waitForText(() => textEvents(client.frames).length > 0);
 	expect(reactionEvents(client.frames)).toHaveLength(0);
 	expect(textEvents(client.frames).map((frame) => frame.payload.text)).toEqual(["still here"]);
 	expect(database.outbox.rows()).toHaveLength(1);

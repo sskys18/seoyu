@@ -6,7 +6,7 @@ import { initializeMemory, memoryRoot, regenerateMap } from "../src/memory/doctr
 import { searchMemory } from "../src/memory/retrieve";
 
 test("retrieves mapped Markdown with BM25", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-retrieve-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-retrieve-"));
 	try {
 		const root = await initializeMemory(home);
 		await writeFile(
@@ -30,7 +30,7 @@ test("korean queries match inflected forms via cjk character bigrams", async () 
 	const { mkdir, writeFile } = await import("node:fs/promises");
 	const { initializeMemory } = await import("../src/memory/doctrine");
 	const { searchMemory } = await import("../src/memory/retrieve");
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-cjk-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-cjk-"));
 	const root = await initializeMemory(home);
 	await mkdir(join(root, "decisions"), { recursive: true });
 	await writeFile(join(root, "decisions/canon.md"), "# 결정\n\n정본화를 매 6시간 주기로 돌린다.\n");
@@ -50,7 +50,7 @@ test("a strong hit pulls its crosslinked neighbour in as a discounted secondary 
 	const { join } = await import("node:path");
 	const { initializeMemory } = await import("../src/memory/doctrine");
 	const { searchMemory } = await import("../src/memory/retrieve");
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-linkhop-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-linkhop-"));
 	const root = await initializeMemory(home);
 	await mkdir(join(root, "decisions"), { recursive: true });
 	await mkdir(join(root, "people"), { recursive: true });
@@ -73,7 +73,7 @@ test("a strong hit pulls its crosslinked neighbour in as a discounted secondary 
 });
 
 test("an already-listed index pointer is mapped once so search cannot return it twice", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-index-pointer-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-index-pointer-"));
 	try {
 		const root = await initializeMemory(home);
 		// 201 projects: `projects/index.md` sorts inside the 200-entry rendered prefix
@@ -103,7 +103,7 @@ test("tags boost ranking and pull tag-group neighbours in as secondary hits", as
 	const { join } = await import("node:path");
 	const { initializeMemory } = await import("../src/memory/doctrine");
 	const { searchMemory } = await import("../src/memory/retrieve");
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-tags-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-tags-"));
 	const root = await initializeMemory(home);
 	await mkdir(join(root, "ops/rules"), { recursive: true });
 	await mkdir(join(root, "decisions"), { recursive: true });

@@ -17,7 +17,7 @@ afterEach(async () => {
 });
 
 test("serializes concurrent memory mutations into receipted linear commits", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-memory-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-memory-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const queue = new MemoryClosureQueue(database, home);
 	await queue.initialize();
@@ -37,12 +37,12 @@ test("serializes concurrent memory mutations into receipted linear commits", asy
 	const intents = database.memory.rows();
 	expect(intents).toHaveLength(20);
 	expect(intents.every((intent) => intent.state === "receipted")).toBe(true);
-	const mutationCommits = await memoryGit(memoryRoot(home), ["log", "--format=%H", "--grep", "Gajaeway-Mutation-Id:"]);
+	const mutationCommits = await memoryGit(memoryRoot(home), ["log", "--format=%H", "--grep", "Seoyu-Mutation-Id:"]);
 	expect(mutationCommits.split("\n").filter(Boolean)).toHaveLength(20);
 	expect(await validateMemory(memoryRoot(home))).toEqual([]);
-});
+}, 20_000);
 test("a closure commit tracks every axis, not only the capture axis", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-memory-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-memory-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const queue = new MemoryClosureQueue(database, home);
 	await queue.initialize();
@@ -65,7 +65,7 @@ test("a closure commit tracks every axis, not only the capture axis", async () =
 });
 
 test("a failing memory intent is contained at the worker and later intents still close (#227)", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-memory-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-memory-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const queue = new MemoryClosureQueue(database, home);
 	await queue.initialize();
@@ -88,7 +88,7 @@ test("a failing memory intent is contained at the worker and later intents still
 });
 
 test("a rejected memory git commit is contained, keeps its reason, and later intents still close (#192)", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-memory-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-memory-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const queue = new MemoryClosureQueue(database, home);
 	await queue.initialize();

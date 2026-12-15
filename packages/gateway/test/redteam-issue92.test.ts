@@ -51,7 +51,7 @@ function required<T>(value: T | undefined, message: string): T {
 }
 
 async function fixture(options: FixtureOptions = {}): Promise<Fixture> {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-issue92-redteam-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-issue92-redteam-"));
 	const database = await Store.open(join(home, "gateway.db"));
 	const port =
 		options.port ?? new ScriptedSessionPort({ onBind: (input) => `${input.originKey}-session-${input.epoch}` });
@@ -926,7 +926,7 @@ test("red-team non-goal probes: no running-turn abort or coexistence control rem
 		expect(parsed).not.toHaveProperty(field);
 	}
 
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-issue92-persistence-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-issue92-persistence-"));
 	const path = join(home, "gateway.db");
 	try {
 		const database = await Store.open(path);

@@ -10,7 +10,7 @@ import { RelayRefusedError, type TailFrame, TailRunner } from "../src/orchestrat
 import { Store } from "../src/store";
 import { superviseLiveBroker } from "./live-broker";
 
-const liveTest = process.env.GAJAEWAY_E2E_GJC === "1" ? test : test.skip;
+const liveTest = process.env.SEOYU_E2E_GJC === "1" ? test : test.skip;
 const ORIGIN = { platform: "loopback", kind: "loopback", conversationId: "relay-live" } as const;
 const KEY = "loopback/loopback/relay-live";
 
@@ -36,7 +36,7 @@ liveTest(
 		const agentDir = process.env.GJC_CODING_AGENT_DIR;
 		if (!executable || !agentDir || !isAbsolute(executable) || !isAbsolute(agentDir))
 			throw new Error("live test requires explicit absolute GJC_EXECUTABLE and GJC_CODING_AGENT_DIR");
-		const home = await mkdtemp(join(tmpdir(), "gajaeway-relay-live-"));
+		const home = await mkdtemp(join(tmpdir(), "seoyu-relay-live-"));
 		const repo = join(home, "workspace");
 		await mkdir(repo, { mode: 0o700 });
 		expect(await Bun.spawn(["git", "init", "--quiet", repo], { stdout: "ignore", stderr: "pipe" }).exited).toBe(0);
@@ -167,7 +167,7 @@ liveTest(
 		const executable = process.env.GJC_EXECUTABLE;
 		const agentDir = process.env.GJC_CODING_AGENT_DIR;
 		if (!executable || !agentDir) throw new Error("live test requires GJC_EXECUTABLE and GJC_CODING_AGENT_DIR");
-		const home = await mkdtemp(join(tmpdir(), "gajaeway-relay-refusal-"));
+		const home = await mkdtemp(join(tmpdir(), "seoyu-relay-refusal-"));
 		const repo = join(home, "workspace");
 		await mkdir(repo, { mode: 0o700 });
 		const supervisor = await superviseLiveBroker(executable, agentDir);

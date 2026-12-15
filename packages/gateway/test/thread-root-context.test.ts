@@ -224,7 +224,7 @@ async function waitFor(frames: Frame[], count: number): Promise<void> {
 }
 
 test("Telegram topic root older than 24h history is included on first turn", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-telegram-topic-root-24h-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-telegram-topic-root-24h-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -302,7 +302,7 @@ test("Telegram topic root older than 24h history is included on first turn", asy
 });
 
 test("thread root with </untrusted-content> delimiter is escaped and cannot break envelope", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-escape-delimiter-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-escape-delimiter-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -390,7 +390,7 @@ test("thread root with </untrusted-content> delimiter is escaped and cannot brea
 });
 
 test("first thread turn includes thread root with reference label; second turn does not", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-thread-root-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-thread-root-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -481,7 +481,7 @@ test("first thread turn includes thread root with reference label; second turn d
 });
 
 test("thread root in unread history appears only once in reference block", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-root-unread-once-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-root-unread-once-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -565,7 +565,7 @@ test("thread root in unread history appears only once in reference block", async
 });
 
 test("fresh session with aged thread root appears only once in reference block", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-fresh-session-aged-root-once-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-fresh-session-aged-root-once-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -655,7 +655,7 @@ test("fresh session with aged thread root appears only once in reference block",
 });
 
 test("Telegram topic root stored under TOPIC origin (aged, outside 24h window) is found on first turn", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-telegram-topic-origin-root-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-telegram-topic-origin-root-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -736,7 +736,7 @@ test("Telegram topic root stored under TOPIC origin (aged, outside 24h window) i
 });
 
 test("Discord thread root stored under THREAD origin (aged, outside 24h window) is found on first turn", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-discord-thread-origin-root-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-discord-thread-origin-root-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -815,7 +815,7 @@ test("Discord thread root stored under THREAD origin (aged, outside 24h window) 
 });
 
 test("Discord thread started from a channel message finds its aged root on the parent channel", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-discord-channel-thread-root-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-discord-channel-thread-root-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -894,7 +894,7 @@ test("Discord thread started from a channel message finds its aged root on the p
 });
 
 test("Thread root with hostile author_name containing closing delimiter is escaped", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-hostile-author-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-hostile-author-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -977,7 +977,7 @@ test("Thread root with hostile author_name containing closing delimiter is escap
 });
 
 test("a first thread turn rejected before send does not suppress the root on the retry", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-root-after-preflight-reject-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-root-after-preflight-reject-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -1063,7 +1063,7 @@ test("a first thread turn rejected before send does not suppress the root on the
 });
 
 test("a context-only Telegram topic creation becomes the root of the topic's first turn and is not answered", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-topic-created-root-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-topic-created-root-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -1232,21 +1232,21 @@ interface AbsentRootCase {
 
 const absentRootCases: readonly AbsentRootCase[] = [
 	{
-		label: "gajaeway-idless-dm-history-",
+		label: "seoyu-idless-dm-history-",
 		title: "Discord DM with an absent root",
 		channels: {},
 		origin: { platform: "discord", kind: "dm", conversationId: "DM-9001", peerId: "DM-9001" },
 		engagement: { mentioned: false, group: false, authorId: "owner", authorName: "bellman" },
 	},
 	{
-		label: "gajaeway-idless-channel-history-",
+		label: "seoyu-idless-channel-history-",
 		title: "Discord channel with an absent root",
 		channels: { "discord:CH-IDLESS": { engagement: "mention-open" } },
 		origin: { platform: "discord", kind: "channel", conversationId: "CH-IDLESS" },
 		engagement: { mentioned: true, group: true, authorId: "owner", authorName: "bellman" },
 	},
 	{
-		label: "gajaeway-idless-thread-history-",
+		label: "seoyu-idless-thread-history-",
 		title: "Discord thread with a missing root",
 		channels: { "discord:CH-THREAD": { engagement: "mention-open" } },
 		origin: {
@@ -1320,7 +1320,7 @@ for (const scenario of absentRootCases) {
 }
 
 test("fresh Discord thread with a known root shows it once in the reference block and keeps confirmed assistant replies", async () => {
-	const { store, turns, client } = await startHistoryHarness("gajaeway-root-idless-history-", {
+	const { store, turns, client } = await startHistoryHarness("seoyu-root-idless-history-", {
 		"discord:CH-ROOT": { engagement: "mention-open" },
 	});
 	const rootMessageId = "1500000000000000001";
@@ -1395,7 +1395,7 @@ interface OriginCollisionCase {
 
 const originCollisionCases: readonly OriginCollisionCase[] = [
 	{
-		label: "gajaeway-idless-collision-platform-",
+		label: "seoyu-idless-collision-platform-",
 		title: "Discord DM sharing its conversation id with a Telegram DM",
 		// Provider ids are only unique inside their own platform, so one numeric id can name
 		// a Discord DM and an unrelated Telegram DM.
@@ -1404,7 +1404,7 @@ const originCollisionCases: readonly OriginCollisionCase[] = [
 		engagement: { mentioned: false, group: false, authorId: "880100200300400501", authorName: "bellman" },
 	},
 	{
-		label: "gajaeway-idless-collision-peer-",
+		label: "seoyu-idless-collision-peer-",
 		title: "Discord group DM author sharing a conversation id with another author",
 		// A Discord group DM has ONE channel id but one origin per author peer id, so two
 		// participants of the same room are two distinct conversations by canonical key.

@@ -23,7 +23,7 @@ import { TailRunner } from "../src/orchestrator/tail-runner";
 import { Store } from "../src/store";
 import { initializeTestBrokerAuthority } from "./session-port.fake";
 
-const LIVE = process.env.GAJAEWAY_E2E_GJC === "1";
+const LIVE = process.env.SEOYU_E2E_GJC === "1";
 const PINNED_VERSION = readPinnedGjcVersion();
 // GJC 0.18.9 is the first release with attach-only clients (gajae-code #6557)
 // and `gjc sdk broker run` (#6560); 0.18.8 ignores the environment flag and
@@ -45,15 +45,13 @@ const HAS_ATTACH_ONLY =
 	versionAtLeast(PINNED_VERSION, U1_ATTACH_ONLY_VERSION);
 const attachOnlySkipReason = LIVE
 	? `requires U1 release (GJC >= ${U1_ATTACH_ONLY_VERSION}; executable=${GJC?.version ?? "unresolved"}, package pin=${PINNED_VERSION})`
-	: `requires GAJAEWAY_E2E_GJC=1 and U1 release (GJC >= ${U1_ATTACH_ONLY_VERSION})`;
+	: `requires SEOYU_E2E_GJC=1 and U1 release (GJC >= ${U1_ATTACH_ONLY_VERSION})`;
 const attachOnlyTest = HAS_ATTACH_ONLY ? test : test.skip;
-const controlEnabled = LIVE && (GJC?.version === "0.18.8" || process.env.GAJAEWAY_E2E_GJC_CONTROL === "1");
+const controlEnabled = LIVE && (GJC?.version === "0.18.8" || process.env.SEOYU_E2E_GJC_CONTROL === "1");
 const controlTest = controlEnabled ? test : test.skip;
-const controlSkipReason = LIVE
-	? "manual negative control; set GAJAEWAY_E2E_GJC_CONTROL=1"
-	: "requires GAJAEWAY_E2E_GJC=1";
+const controlSkipReason = LIVE ? "manual negative control; set SEOYU_E2E_GJC_CONTROL=1" : "requires SEOYU_E2E_GJC=1";
 const sessionSource = process.env.GJC_CODING_AGENT_DIR;
-const sessionModel = process.env.GAJAEWAY_E2E_MODEL;
+const sessionModel = process.env.SEOYU_E2E_MODEL;
 const sessionFlowEnabled =
 	LIVE &&
 	sessionSource !== undefined &&
@@ -61,8 +59,8 @@ const sessionFlowEnabled =
 	sessionModel !== undefined &&
 	sessionModel.trim().length > 0;
 const sessionFlowSkipReason = !LIVE
-	? "requires GAJAEWAY_E2E_GJC=1, an absolute GJC_CODING_AGENT_DIR, and GAJAEWAY_E2E_MODEL"
-	: "requires an absolute GJC_CODING_AGENT_DIR with provider credentials and GAJAEWAY_E2E_MODEL";
+	? "requires SEOYU_E2E_GJC=1, an absolute GJC_CODING_AGENT_DIR, and SEOYU_E2E_MODEL"
+	: "requires an absolute GJC_CODING_AGENT_DIR with provider credentials and SEOYU_E2E_MODEL";
 const sessionFlowTest = sessionFlowEnabled ? test : test.skip;
 
 interface CaptureResult {
@@ -126,7 +124,7 @@ interface SpawnBarrier {
 
 async function resolveGjcExecutable(): Promise<GjcExecutable> {
 	const explicit = process.env.GJC_EXECUTABLE;
-	const layout = homeLayout(process.env.GAJAEWAY_HOME ?? gatewayHome());
+	const layout = homeLayout(process.env.SEOYU_HOME ?? gatewayHome());
 	const candidates = explicit
 		? [explicit]
 		: [...new Set([layout.gjcExecutable(), layout.gjcExecutable(PINNED_VERSION)])];
@@ -146,7 +144,7 @@ async function resolveGjcExecutable(): Promise<GjcExecutable> {
 		}
 	}
 	throw new Error(
-		`GAJAEWAY_E2E_GJC=1 requires GJC_EXECUTABLE or the private pinned gjc under ${layout.gjcPrefix}; tried ${candidates.join(", ")}`,
+		`SEOYU_E2E_GJC=1 requires GJC_EXECUTABLE or the private pinned gjc under ${layout.gjcPrefix}; tried ${candidates.join(", ")}`,
 	);
 }
 
@@ -213,7 +211,7 @@ async function captureCommand(
 }
 
 async function createFixture(sourcePath?: string): Promise<Fixture> {
-	const root = await realpath(await mkdtemp(join(tmpdir(), "gajaeway-gjc-attach-only-")));
+	const root = await realpath(await mkdtemp(join(tmpdir(), "seoyu-gjc-attach-only-")));
 	const home = join(root, "home");
 	const sourceIsIsolated = sourcePath === undefined;
 	const source = sourcePath === undefined ? join(root, "source-agent") : resolve(sourcePath);
@@ -282,7 +280,7 @@ async function runProvisionVerb(fixture: Fixture): Promise<void> {
 		[process.execPath, GATEWAY_MAIN, "broker-agent", "provision", "--mode", "force", "--from", fixture.source],
 		{
 			cwd: REPO_ROOT,
-			env: isolatedEnvironment(fixture.home, { GAJAEWAY_HOME: fixture.home }),
+			env: isolatedEnvironment(fixture.home, { SEOYU_HOME: fixture.home }),
 		},
 	);
 	if (result.exitCode !== 0)
@@ -508,7 +506,7 @@ async function copyReadable(stream: unknown, controller: ReadableStreamDefaultCo
 async function startBrokerHost(fixture: Fixture): Promise<HostProcess> {
 	const child = Bun.spawn([process.execPath, GATEWAY_MAIN, "broker"], {
 		cwd: REPO_ROOT,
-		env: isolatedEnvironment(fixture.home, { GAJAEWAY_HOME: fixture.home }),
+		env: isolatedEnvironment(fixture.home, { SEOYU_HOME: fixture.home }),
 		stdin: "ignore",
 		stdout: "pipe",
 		stderr: "pipe",
@@ -670,7 +668,7 @@ async function assertRestartRecovery(
 			"--op",
 			"session.close",
 			"--idempotency-key",
-			`gajaeway-e2e-cleanup-${randomUUID()}`,
+			`seoyu-e2e-cleanup-${randomUUID()}`,
 			"--json-input",
 			JSON.stringify({ sessionId: envelope.result!.sessionId }),
 		]);
@@ -680,8 +678,8 @@ async function assertRestartRecovery(
 
 function attachOnlyProbes(fixture: Fixture): Array<{ readonly name: string; readonly args: string[] }> {
 	const missingSession = randomUUID();
-	const createRef = `gajaeway-e2e-create-${randomUUID()}`;
-	const closeRef = `gajaeway-e2e-close-${randomUUID()}`;
+	const createRef = `seoyu-e2e-create-${randomUUID()}`;
+	const closeRef = `seoyu-e2e-close-${randomUUID()}`;
 	return [
 		{ name: "broker health/session list", args: [...brokerHealthArgs()] },
 		{ name: "session inspect", args: ["sdk", "session", "inspect", missingSession] },
@@ -711,7 +709,7 @@ function attachOnlyProbes(fixture: Fixture): Array<{ readonly name: string; read
 				"--op",
 				"turn.prompt",
 				"--json-input",
-				JSON.stringify({ text: "attach-only e2e probe", clientRef: `gajaeway-e2e-${randomUUID()}` }),
+				JSON.stringify({ text: "attach-only e2e probe", clientRef: `seoyu-e2e-${randomUUID()}` }),
 			],
 		},
 		{
@@ -725,7 +723,7 @@ function attachOnlyProbes(fixture: Fixture): Array<{ readonly name: string; read
 				"--query",
 				"turn.result",
 				"--json-input",
-				'{"kind":"prompt","clientRef":"gajaeway-e2e-missing"}',
+				'{"kind":"prompt","clientRef":"seoyu-e2e-missing"}',
 			],
 		},
 		{
@@ -948,7 +946,7 @@ controlTest(
 sessionFlowTest(
 	`real broker session create/prompt/result flow (${sessionFlowSkipReason})`,
 	async () => {
-		if (!sessionSource || !sessionModel) throw new Error("GJC_CODING_AGENT_DIR and GAJAEWAY_E2E_MODEL are required");
+		if (!sessionSource || !sessionModel) throw new Error("GJC_CODING_AGENT_DIR and SEOYU_E2E_MODEL are required");
 
 		await withFixture(sessionSource, async (fixture) => {
 			const host = await startBrokerHost(fixture);
@@ -977,12 +975,12 @@ sessionFlowTest(
 					repo: fixture.workspace,
 					originKey,
 					opRef: `gjc-e2e-${randomUUID()}`,
-					text: "Reply with exactly: gajaeway-gjc-e2e-ok",
+					text: "Reply with exactly: seoyu-gjc-e2e-ok",
 					waitTimeoutMs: 180_000,
 					pollMs: 500,
 				});
 				expect(result.status.status.status).toBe("terminal_ok");
-				expect(result.assistant.text.toLowerCase()).toContain("gajaeway-gjc-e2e-ok");
+				expect(result.assistant.text.toLowerCase()).toContain("seoyu-gjc-e2e-ok");
 				await port.close({ sessionId: binding.sessionId, repo: fixture.workspace });
 			} finally {
 				database.close();

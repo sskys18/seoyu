@@ -3,9 +3,9 @@
 	"version": "0.1.0",
 	"private": true,
 	"type": "module",
-	"description": "Gajaeway Gateway (requires the pinned gjc; attach-only clients need gjc >= 0.18.9)",
+	"description": "Seoyu Gateway (requires the pinned gjc; attach-only clients need gjc >= 0.18.9)",
 	"bin": {
-		"gajaeway-gateway": "./src/main.ts"
+		"seoyu-gateway": "./src/main.ts"
 	},
 	"gjc": {
 		"version": "0.22.0"

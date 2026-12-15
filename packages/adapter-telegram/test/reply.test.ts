@@ -21,10 +21,8 @@ test("a reply carries the referenced id, author and text from the same update", 
 
 test("a reply to our own message is flagged from the same bot user id as mention detection", () => {
 	expect(
-		resolveTelegramReplyContext(
-			{ message_id: 41, from: { id: 77, first_name: "gajaeway" }, text: "pushed" },
-			BOT_USER_ID,
-		)?.fromSelf,
+		resolveTelegramReplyContext({ message_id: 41, from: { id: 77, first_name: "seoyu" }, text: "pushed" }, BOT_USER_ID)
+			?.fromSelf,
 	).toBe(true);
 });
 
@@ -79,4 +77,22 @@ test("a forum-topic message is topic routing, not a reply", () => {
 	expect(
 		resolveTelegramReplyContext((topic as { reply_to_message?: undefined }).reply_to_message, BOT_USER_ID),
 	).toBeUndefined();
+});
+
+test("an explicit reply in a forum topic names the replied message, not the topic root", () => {
+	const topic = {
+		chat: { id: -100, type: "supergroup", title: "GAJAE" },
+		from: { id: 12, username: "member" },
+		message_thread_id: 5,
+		is_topic_message: true,
+		reply_to_message: { message_id: 4, from: { id: 77, username: "seoyu" }, text: "earlier answer" },
+	} as const;
+	expect(telegramMessageOrigin(topic).conversationId).toBe("-100.5");
+	expect(resolveTelegramReplyContext(topic.reply_to_message, BOT_USER_ID)).toEqual({
+		messageId: "4",
+		authorId: "77",
+		authorName: "seoyu",
+		fromSelf: true,
+		excerpt: "earlier answer",
+	});
 });

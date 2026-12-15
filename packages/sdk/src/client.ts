@@ -35,7 +35,7 @@ export interface StdioTransport {
 	writable: WritableStream<Uint8Array> | { write(data: Uint8Array | string): unknown };
 }
 
-export interface GajaewayClientOptions {
+export interface SeoyuClientOptions {
 	requestTimeoutMs?: number;
 	/** Refuse gateways that cannot preserve these required input semantics. */
 	requiredCapabilities?: readonly string[];
@@ -51,7 +51,7 @@ export interface GajaewayClientOptions {
 	adapterMediaDirectories?: readonly string[];
 }
 
-export interface ConnectSocketWithBackoffOptions extends GajaewayClientOptions {
+export interface ConnectSocketWithBackoffOptions extends SeoyuClientOptions {
 	initialMs?: number;
 	maxMs?: number;
 	deadlineMs?: number;
@@ -99,9 +99,9 @@ function waitForRetry(delayMs: number, signal?: AbortSignal): Promise<void> {
 	});
 }
 
-export class GajaewayClient {
-	static async connectSocket(path: string, options?: GajaewayClientOptions): Promise<GajaewayClient> {
-		const client = new GajaewayClient(undefined, options);
+export class SeoyuClient {
+	static async connectSocket(path: string, options?: SeoyuClientOptions): Promise<SeoyuClient> {
+		const client = new SeoyuClient(undefined, options);
 		const decoder = new TextDecoder();
 		const socketSink: FrameWriterSink = {
 			write: (_bytes: Uint8Array) => 0,
@@ -187,7 +187,7 @@ export class GajaewayClient {
 	static async connectSocketWithBackoff(
 		path: string,
 		options: ConnectSocketWithBackoffOptions = {},
-	): Promise<GajaewayClient> {
+	): Promise<SeoyuClient> {
 		const { initialMs = 1_000, maxMs = 30_000, deadlineMs, onRetry, ...clientOptions } = options;
 		const startedAt = Date.now();
 		let delayMs = Math.min(initialMs, maxMs);
@@ -195,7 +195,7 @@ export class GajaewayClient {
 
 		for (;;) {
 			try {
-				return await GajaewayClient.connectSocket(path, clientOptions);
+				return await SeoyuClient.connectSocket(path, clientOptions);
 			} catch (error) {
 				if (clientOptions.signal?.aborted) throw error;
 				const remainingMs = deadlineMs === undefined ? Number.POSITIVE_INFINITY : deadlineMs - (Date.now() - startedAt);
@@ -211,8 +211,8 @@ export class GajaewayClient {
 		}
 	}
 
-	static async connectStdio(transport: StdioTransport, options?: GajaewayClientOptions): Promise<GajaewayClient> {
-		const client = new GajaewayClient(undefined, options);
+	static async connectStdio(transport: StdioTransport, options?: SeoyuClientOptions): Promise<SeoyuClient> {
+		const client = new SeoyuClient(undefined, options);
 		client.#transport = {
 			write: (frame) => {
 				const data = encodeFrame(frame);
@@ -265,7 +265,7 @@ export class GajaewayClient {
 	#adapterMediaDirectories?: readonly string[];
 	#id = 0;
 
-	private constructor(transport?: Transport, options?: GajaewayClientOptions) {
+	private constructor(transport?: Transport, options?: SeoyuClientOptions) {
 		this.#transport = transport;
 		this.#requestTimeoutMs = options?.requestTimeoutMs ?? 30_000;
 		this.#clientName = options?.clientName ?? "@gajae-gateway/sdk";

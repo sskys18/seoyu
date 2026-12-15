@@ -38,7 +38,7 @@ export function printDiscordSetupGuide(log: (line: string) => void): void {
 	log("1. Open the Discord Developer Portal:");
 	log(`   ${DEVELOPER_PORTAL_URL}`);
 	log("");
-	log("2. Click 'New Application' and choose a name (e.g., 'My gajae-way agent')");
+	log("2. Click 'New Application' and choose a name (e.g., 'My seoyu agent')");
 	log("");
 	log("3. In the left menu, click 'Bot' → 'Add Bot'");
 	log("");

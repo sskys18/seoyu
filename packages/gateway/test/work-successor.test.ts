@@ -100,7 +100,7 @@ async function fixture(
 			database: db,
 			port,
 			lanes,
-			gajaewayHome: home,
+			seoyuHome: home,
 			serviceDirectory: service,
 			pollMs: 5,
 			brokerWait: { deadlineMs: 0 },

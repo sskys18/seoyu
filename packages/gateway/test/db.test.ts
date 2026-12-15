@@ -8,7 +8,7 @@ import { MonitorRegistry } from "../src/monitors/registry";
 import { type DatabaseStartupError, LATEST_SCHEMA_VERSION, Store, StoreCore } from "../src/store";
 
 test("migrates the sessions foundation", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-db-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-db-"));
 	try {
 		const database = await Store.open(join(directory, "gateway.db"));
 		expect(database.schemaVersion).toBe(LATEST_SCHEMA_VERSION);
@@ -37,7 +37,7 @@ test("migrates the sessions foundation", async () => {
 });
 
 test("durable monitor cron cursor combines slot claims and skips, then clears on removal", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-db-cron-cursor-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-db-cron-cursor-"));
 	try {
 		const database = await Store.open(join(directory, "gateway.db"));
 		const registry = new MonitorRegistry(database);
@@ -84,7 +84,7 @@ test("durable monitor cron cursor combines slot claims and skips, then clears on
 });
 
 test("removing a monitor settles its waiting events and slots; an in-flight event keeps its turn", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-db-monitor-remove-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-db-monitor-remove-"));
 	try {
 		const database = await Store.open(join(directory, "gateway.db"));
 		const registry = new MonitorRegistry(database);
@@ -150,7 +150,7 @@ test("removing a monitor settles its waiting events and slots; an in-flight even
 });
 
 test("adds quarantine diagnostics to existing memory intents", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-db-migration-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-db-migration-"));
 	const path = join(directory, "gateway.db");
 	try {
 		const current = await Store.open(path);
@@ -179,7 +179,7 @@ test("adds quarantine diagnostics to existing memory intents", async () => {
 	}
 });
 test("/new discards platform input but preserves internal lane reports", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-db-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-db-"));
 	try {
 		const database = await Store.open(join(directory, "gateway.db"));
 		const key = originKey(LOOPBACK_ORIGIN);
@@ -218,7 +218,7 @@ test("/new discards platform input but preserves internal lane reports", async (
 });
 
 test("adds last_error to existing deliveries without touching their state (#171)", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-db-migration-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-db-migration-"));
 	const path = join(directory, "gateway.db");
 	try {
 		const current = await Store.open(path);
@@ -255,7 +255,7 @@ test("adds last_error to existing deliveries without touching their state (#171)
 });
 
 test("refuses a database from a newer schema", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-db-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-db-"));
 	const path = join(directory, "gateway.db");
 	try {
 		const raw = new Database(path);
@@ -272,7 +272,7 @@ test("refuses a database from a newer schema", async () => {
 });
 
 test("configures SQLite journal mode and changes an existing WAL database", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-db-journal-mode-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-db-journal-mode-"));
 	try {
 		const walPath = join(directory, "wal.db");
 		const wal = await Store.open(walPath);
@@ -315,7 +315,7 @@ test("allows SQLite's intrinsic memory journal mode for an in-memory store", asy
 });
 
 test("fresh database ends with auto_vacuum = 2 (INCREMENTAL)", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-db-auto-vacuum-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-db-auto-vacuum-"));
 	const path = join(directory, "gateway.db");
 	try {
 		const database = await Store.open(path);
@@ -330,7 +330,7 @@ test("fresh database ends with auto_vacuum = 2 (INCREMENTAL)", async () => {
 });
 
 test("legacy database with auto_vacuum=0 is converted on open and gives its free pages back", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-db-legacy-vacuum-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-db-legacy-vacuum-"));
 	const path = join(directory, "gateway.db");
 	try {
 		const seeded = await Store.open(path);
@@ -361,7 +361,7 @@ test("legacy database with auto_vacuum=0 is converted on open and gives its free
 });
 
 test("legacy context floors survive vacuum and future inserts after deleted high rowids", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-context-vacuum-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-context-vacuum-"));
 	const path = join(directory, "gateway.db");
 	const origin = "loopback/loopback/one";
 	const emptyOrigin = "loopback/loopback/empty";
@@ -443,7 +443,7 @@ test("legacy context floors survive vacuum and future inserts after deleted high
 });
 
 test("failed auto-vacuum conversion warns instead of claiming success", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-vacuum-readonly-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-vacuum-readonly-"));
 	const path = join(directory, "gateway.db");
 	const raw = new Database(path);
 	raw.exec("CREATE TABLE data (value TEXT); INSERT INTO data VALUES ('legacy');");
@@ -471,7 +471,7 @@ function fragment(store: Store, livePages: number, freePages: number): void {
 }
 
 test("maintain() reclaims at most 4096 free pages per call while the freelist is above 25%", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-db-maintain-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-db-maintain-"));
 	try {
 		const store = await Store.open(join(directory, "gateway.db"));
 		fragment(store, 0, 6_000);
@@ -492,7 +492,7 @@ test("maintain() reclaims at most 4096 free pages per call while the freelist is
 });
 
 test("maintain() leaves a freelist at or below 25% alone", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-db-maintain-no-op-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-db-maintain-no-op-"));
 	try {
 		const store = await Store.open(join(directory, "gateway.db"));
 		fragment(store, 4_000, 500);

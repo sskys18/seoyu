@@ -6,11 +6,11 @@ import { DiscordAdapterStartupError, loadDiscordAdapterConfig } from "../src/con
 
 /** Builds an adapter home with a valid token and the given config body. */
 async function withHome(config: Record<string, unknown>, files: Record<string, string> = {}) {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-voice-config-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-voice-config-"));
 	await writeFile(join(home, "token"), "secret-token\n");
 	for (const [name, body] of Object.entries(files)) await writeFile(join(home, name), body);
 	await writeFile(join(home, "adapter-discord.json"), JSON.stringify({ tokenFile: "token", ...config }));
-	return { home, load: () => loadDiscordAdapterConfig({ GAJAEWAY_HOME: home }) };
+	return { home, load: () => loadDiscordAdapterConfig({ SEOYU_HOME: home }) };
 }
 
 test("an omitted voice section leaves transcription off instead of failing startup", async () => {

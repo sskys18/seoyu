@@ -26,10 +26,10 @@ test("an unresolved referenced author leaves ownership undecided rather than fal
 test("a reply to our own message is flagged from the same bot id as mention detection", () => {
 	expect(
 		resolveReplyContext(
-			{ reference: { messageId: "42" }, mentions: { repliedUser: { id: BOT_ID, username: "gajaeway" } } },
+			{ reference: { messageId: "42" }, mentions: { repliedUser: { id: BOT_ID, username: "seoyu" } } },
 			BOT_ID,
 		),
-	).toEqual({ messageId: "42", authorId: BOT_ID, authorName: "gajaeway", fromSelf: true });
+	).toEqual({ messageId: "42", authorId: BOT_ID, authorName: "seoyu", fromSelf: true });
 });
 
 test("the handle is used only when the referenced author has no display name", () => {

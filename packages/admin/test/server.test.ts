@@ -59,7 +59,7 @@ describe("read surface", () => {
 	test("serves the console at the root", async () => {
 		const response = await app().fetch("/");
 		expect(response.headers.get("content-type")).toContain("text/html");
-		expect(await response.text()).toContain("gajae-way console");
+		expect(await response.text()).toContain("seoyu console");
 	});
 
 	test("a gateway failure is reported as 502, not a fake empty view", async () => {

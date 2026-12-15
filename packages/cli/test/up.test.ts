@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { runUp } from "../src/up";
 
 async function withHome<T>(run: (home: string) => Promise<T>): Promise<T> {
-	const root = await mkdtemp(join(tmpdir(), "gajaeway-up-test-"));
+	const root = await mkdtemp(join(tmpdir(), "seoyu-up-test-"));
 	try {
 		return await run(join(root, "home"));
 	} finally {
@@ -13,7 +13,7 @@ async function withHome<T>(run: (home: string) => Promise<T>): Promise<T> {
 	}
 }
 
-describe("gajaeway up", () => {
+describe("seoyu up", () => {
 	test("prompts for setup when config missing", async () => {
 		await withHome(async (home) => {
 			const lines: string[] = [];
@@ -74,7 +74,7 @@ describe("gajaeway up", () => {
 		});
 	});
 
-	test("handles home directory creation with isolated GAJAEWAY_HOME", async () => {
+	test("handles home directory creation with isolated SEOYU_HOME", async () => {
 		await withHome(async (home) => {
 			const lines: string[] = [];
 			const log = (line: string) => lines.push(line);

@@ -160,7 +160,7 @@ test("dispose rechecks binding under shared execution lock", async () => {
 });
 
 test("managed repository and worktree paths preserve exact lane-name identity", () => {
-	const root = "/tmp/gajaeway";
+	const root = "/tmp/seoyu";
 	expect(managedLaneRepositoryPath(root, "Foo")).not.toBe(managedLaneRepositoryPath(root, "foo"));
 	expect(managedLaneRepositoryPath(root, "Foo")).toBe(join(root, "repositories", Buffer.from("Foo").toString("hex")));
 	expect(managedLaneWorktreePath(root, "Foo")).not.toBe(managedLaneWorktreePath(root, "foo"));
@@ -343,12 +343,12 @@ async function fixture(
 	options: Partial<WorkLaneManagerOptions> = {},
 	portOptions: ConstructorParameters<typeof ScriptedSessionPort>[0] = {},
 ) {
-	let directory = await mkdtemp(join(tmpdir(), "gajaeway-work-lane-"));
+	let directory = await mkdtemp(join(tmpdir(), "seoyu-work-lane-"));
 	// Normalize path to resolve macOS /var -> /private/var symlink
 	directory = await realpath(directory);
-	const gajaewayHome = join(directory, "gajaeway");
-	// Create gajaewayHome directory for service directory validation tests
-	await mkdir(gajaewayHome, { recursive: true });
+	const seoyuHome = join(directory, "seoyu");
+	// Create seoyuHome directory for service directory validation tests
+	await mkdir(seoyuHome, { recursive: true });
 	// The service checkout is a sibling of the lane root: lanes and their worktrees live outside it.
 	const serviceDirectory = join(directory, "service");
 	await mkdir(serviceDirectory, { recursive: true });
@@ -362,14 +362,14 @@ async function fixture(
 		},
 	});
 	const notices: ChatMessagePayload[] = [];
-	const lanes = new LaneGovernor({ database: db, sessionPort: port, laneRoot: gajaewayHome, maxLanes: 2 });
+	const lanes = new LaneGovernor({ database: db, sessionPort: port, laneRoot: seoyuHome, maxLanes: 2 });
 	let implicitOwner: OriginRef | undefined;
 	const ownerTarget = options.ownerTarget ?? (() => implicitOwner);
 	let manager = new WorkLaneManager({
 		database: db,
 		port,
 		lanes,
-		gajaewayHome,
+		seoyuHome,
 		ownerTarget,
 		pollMs: 5,
 		waitTimeoutMs: 2000,
@@ -391,7 +391,7 @@ async function fixture(
 		lanes,
 		notices,
 		directory,
-		gajaewayHome,
+		seoyuHome,
 		serviceDirectory,
 		job,
 		get manager() {
@@ -403,7 +403,7 @@ async function fixture(
 				database: db,
 				port,
 				lanes,
-				gajaewayHome,
+				seoyuHome,
 				serviceDirectory,
 				ownerTarget,
 				pollMs: 5,
@@ -682,7 +682,7 @@ test("managed repo cold binding retains its worktree across a broker readiness t
 		});
 		f.port.bind = (input) => brokerPort.bind(input);
 		const name = "cold-repo";
-		const worktreePath = managedLaneWorktreePath(f.gajaewayHome, name);
+		const worktreePath = managedLaneWorktreePath(f.seoyuHome, name);
 		const input = { name, text: "work", repo: bareRepo };
 
 		await expect(f.manager.start(input)).rejects.toMatchObject({
@@ -698,7 +698,7 @@ test("managed repo cold binding retains its worktree across a broker readiness t
 			state: "pending",
 		});
 		expect(f.job(name)).toMatchObject({
-			lane: { repositoryPath: managedLaneRepositoryPath(f.gajaewayHome, name), worktreePath },
+			lane: { repositoryPath: managedLaneRepositoryPath(f.seoyuHome, name), worktreePath },
 			attempts: [],
 		});
 		const retainedWorktree = Bun.spawnSync(["git", "-C", worktreePath, "rev-parse", "--show-toplevel"], {
@@ -3056,7 +3056,7 @@ test("invalid shared parameters have no bind/send effects and manager registrati
 				database: f.db,
 				port: f.port,
 				lanes: f.lanes,
-				gajaewayHome: f.gajaewayHome,
+				seoyuHome: f.seoyuHome,
 				serviceDirectory: f.serviceDirectory,
 			}),
 	).toThrow("already registered");
@@ -3147,7 +3147,7 @@ test("issue #480: an existing managed repository path is not removed on collisio
 	const { bareRepo, cleanup } = await bareRepoFixture("repository-path-collision");
 	try {
 		const f = await fixture();
-		const repositoryPath = managedLaneRepositoryPath(f.gajaewayHome, "occupied");
+		const repositoryPath = managedLaneRepositoryPath(f.seoyuHome, "occupied");
 		await mkdir(repositoryPath, { recursive: true });
 		const sentinelPath = join(repositoryPath, "keep.txt");
 		await Bun.write(sentinelPath, "preserve");
@@ -3198,9 +3198,9 @@ test("issue #480: repo URL creates a cwd-independent worktree with the bound pus
 		});
 		if (!result.started) throw new Error("work did not start");
 		const job = f.job("remote-binding");
-		expect(job.lane.worktreePath).toBe(managedLaneWorktreePath(f.gajaewayHome, "remote-binding"));
+		expect(job.lane.worktreePath).toBe(managedLaneWorktreePath(f.seoyuHome, "remote-binding"));
 		expect(job.lane.repository).toBe(repositoryUrl);
-		expect(job.lane.repositoryPath).toBe(managedLaneRepositoryPath(f.gajaewayHome, "remote-binding"));
+		expect(job.lane.repositoryPath).toBe(managedLaneRepositoryPath(f.seoyuHome, "remote-binding"));
 		expect(job.baselineSha).toMatch(/^[0-9a-f]{40}$/);
 		const originUrl = Bun.spawnSync(["git", "-C", job.lane.worktreePath, "remote", "get-url", "origin"], {
 			stdout: "pipe",
@@ -3243,8 +3243,8 @@ test("remote clones are asynchronous, preserve repo_clone_failed, and clean up m
 			code: "invalid_params",
 			detail: { reasonCode: "repo_clone_failed", repo: remoteUrl },
 		});
-		await expect(lstat(managedLaneWorktreePath(f.gajaewayHome, name))).rejects.toMatchObject({ code: "ENOENT" });
-		await expect(lstat(managedLaneRepositoryPath(f.gajaewayHome, name))).rejects.toMatchObject({ code: "ENOENT" });
+		await expect(lstat(managedLaneWorktreePath(f.seoyuHome, name))).rejects.toMatchObject({ code: "ENOENT" });
+		await expect(lstat(managedLaneRepositoryPath(f.seoyuHome, name))).rejects.toMatchObject({ code: "ENOENT" });
 	} finally {
 		await new Promise<void>((resolve) => server.close(() => resolve()));
 	}
@@ -3301,8 +3301,8 @@ test("#615: a remote clone whose helper never answers fails typed, releases the 
 		expect(Date.now() - startedAt).toBeLessThan(5_000);
 		expect(f.db.work.laneJobJson(laneJobIdentity(name).jobId)).toBeUndefined();
 		expect(f.port.binds).toHaveLength(0);
-		await expect(lstat(managedLaneWorktreePath(f.gajaewayHome, name))).rejects.toMatchObject({ code: "ENOENT" });
-		await expect(lstat(managedLaneRepositoryPath(f.gajaewayHome, name))).rejects.toMatchObject({ code: "ENOENT" });
+		await expect(lstat(managedLaneWorktreePath(f.seoyuHome, name))).rejects.toMatchObject({ code: "ENOENT" });
+		await expect(lstat(managedLaneRepositoryPath(f.seoyuHome, name))).rejects.toMatchObject({ code: "ENOENT" });
 		// No git or helper process for that URL survives the timed-out start.
 		if (process.platform === "linux") {
 			const survivors = async () => {
@@ -5069,12 +5069,12 @@ test("persisted original silence survives a crash between output staging and set
 });
 
 test("reopening SQLite recovers the same live operation and immutable notification intent", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-work-reopen-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-work-reopen-"));
 	const path = join(directory, "gateway.db");
 	let db = await Store.open(path);
-	const gajaewayHome = join(directory, "gajaeway");
-	// Create gajaewayHome directory for service directory validation
-	await mkdir(gajaewayHome, { recursive: true });
+	const seoyuHome = join(directory, "seoyu");
+	// Create seoyuHome directory for service directory validation
+	await mkdir(seoyuHome, { recursive: true });
 	const port = new ScriptedSessionPort({
 		onBind: (input) => {
 			const id = crypto.randomUUID();
@@ -5086,9 +5086,9 @@ test("reopening SQLite recovers the same live operation and immutable notificati
 	let manager = new WorkLaneManager({
 		database: db,
 		port,
-		lanes: new LaneGovernor({ database: db, sessionPort: port, laneRoot: gajaewayHome }),
-		gajaewayHome,
-		serviceDirectory: gajaewayHome,
+		lanes: new LaneGovernor({ database: db, sessionPort: port, laneRoot: seoyuHome }),
+		seoyuHome,
+		serviceDirectory: seoyuHome,
 		ownerTarget: () => origin,
 		pollMs: 5,
 		deliverFallback: (payload) => notices.push(payload),
@@ -5106,9 +5106,9 @@ test("reopening SQLite recovers the same live operation and immutable notificati
 	manager = new WorkLaneManager({
 		database: db,
 		port,
-		lanes: new LaneGovernor({ database: db, sessionPort: port, laneRoot: gajaewayHome }),
-		gajaewayHome,
-		serviceDirectory: gajaewayHome,
+		lanes: new LaneGovernor({ database: db, sessionPort: port, laneRoot: seoyuHome }),
+		seoyuHome,
+		serviceDirectory: seoyuHome,
 		pollMs: 5,
 		ownerTarget: () => ({ ...origin, conversationId: "changed" }),
 		deliverFallback: (payload) => notices.push(payload),
@@ -6632,7 +6632,7 @@ async function writeGhCheckStub(
 }
 
 test("#628 resolves an exact pushed head even when its PR uses a different branch", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-gh-checks-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-gh-checks-"));
 	cleanups.push(() => rm(directory, { recursive: true, force: true }));
 	const argsPath = join(directory, "args.txt");
 	const headSha = "a".repeat(40);
@@ -6682,7 +6682,7 @@ test("#628 resolves an exact pushed head even when its PR uses a different branc
 });
 
 test("#628 re-queries the persisted PR directly after a head-branch PR closes", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-gh-checks-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-gh-checks-"));
 	cleanups.push(() => rm(directory, { recursive: true, force: true }));
 	const argsPath = join(directory, "args.txt");
 	const headSha = "e".repeat(40);
@@ -6700,7 +6700,7 @@ test("#628 re-queries the persisted PR directly after a head-branch PR closes", 
 });
 
 test("#595 GH check lookup keeps the lane branch as a SHA-checked PR candidate", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-gh-checks-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-gh-checks-"));
 	cleanups.push(() => rm(directory, { recursive: true, force: true }));
 	const headSha = "b".repeat(40);
 	const ghPath = join(directory, "gh");
@@ -6731,7 +6731,7 @@ test("#595 GH check lookup keeps the lane branch as a SHA-checked PR candidate",
 });
 
 test("#595 GH check lookup chooses the lane-branch candidate deterministically for a shared head SHA", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-gh-checks-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-gh-checks-"));
 	cleanups.push(() => rm(directory, { recursive: true, force: true }));
 	const headSha = "c".repeat(40);
 	const ghPath = join(directory, "gh");
@@ -6771,7 +6771,7 @@ test("#595 GH check lookup chooses the lane-branch candidate deterministically f
 });
 
 test("#595 GH check lookup breaks an exact-head PR tie by newest update then number", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-gh-checks-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-gh-checks-"));
 	cleanups.push(() => rm(directory, { recursive: true, force: true }));
 	const headSha = "d".repeat(40);
 	const ghPath = join(directory, "gh");
@@ -6796,7 +6796,7 @@ test("#595 GH check lookup breaks an exact-head PR tie by newest update then num
 });
 
 test("#595 GH check lookup preserves the persisted PR over another open duplicate", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-gh-checks-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-gh-checks-"));
 	cleanups.push(() => rm(directory, { recursive: true, force: true }));
 	const headSha = "e".repeat(40);
 	const ghPath = join(directory, "gh");
@@ -6831,7 +6831,7 @@ test("#595 GH check lookup preserves the persisted PR over another open duplicat
 });
 
 test("#595 GH check lookup treats a full result page as ambiguous, with or without a match", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-gh-checks-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-gh-checks-"));
 	cleanups.push(() => rm(directory, { recursive: true, force: true }));
 	const headSha = "f".repeat(40);
 	const ghPath = join(directory, "gh");
@@ -7840,7 +7840,7 @@ test("work.start with repo creates an encoded worktree path from a bare git repo
 		});
 
 		const f = await fixture();
-		const laneRoot = f.gajaewayHome;
+		const laneRoot = f.seoyuHome;
 		const result = await f.manager.start({
 			name: "worktree-test",
 			text: "work",
@@ -7879,7 +7879,7 @@ test("case-distinct lane names create distinct encoded worktree directories", as
 		for (const name of ["Foo", "foo"]) {
 			const result = await f.manager.start({ name, text: "work", repo: bareRepo });
 			if (!result.started) throw new Error(`lane ${name} did not start`);
-			expect(f.job(name).lane.worktreePath).toBe(managedLaneWorktreePath(f.gajaewayHome, name));
+			expect(f.job(name).lane.worktreePath).toBe(managedLaneWorktreePath(f.seoyuHome, name));
 		}
 		expect(f.job("Foo").lane.worktreePath).not.toBe(f.job("foo").lane.worktreePath);
 	} finally {
@@ -7991,7 +7991,7 @@ test("repo-bound work.start retains its created worktree after bind failure so r
 			code: "verb_failed",
 			detail: { reasonCode: "bind_failed", cause: "broker_unavailable" },
 		});
-		const worktreePath = join(f.gajaewayHome, "lanes", Buffer.from("bind-retry", "utf8").toString("hex"));
+		const worktreePath = join(f.seoyuHome, "lanes", Buffer.from("bind-retry", "utf8").toString("hex"));
 		const retainedWorktree = Bun.spawnSync(["git", "-C", worktreePath, "rev-parse", "--show-toplevel"], {
 			stdout: "pipe",
 			stderr: "pipe",
@@ -8688,7 +8688,7 @@ test("issue #480: operator retire tolerates an externally removed worktree", asy
 			.split(/\r?\n/)
 			.filter((line) => line.startsWith("worktree "))
 			.map((line) => line.slice("worktree ".length).replace(/\\/g, "/"));
-		expect(registeredPaths?.includes(managedLaneWorktreePath(f.gajaewayHome, name).replace(/\\/g, "/"))).toBe(true);
+		expect(registeredPaths?.includes(managedLaneWorktreePath(f.seoyuHome, name).replace(/\\/g, "/"))).toBe(true);
 
 		const retired = await f.lanes.retire(name, "operator");
 		expect(retired.retired).toBe(true);
@@ -8974,7 +8974,7 @@ test("issue #480: a managed repository symlink into the service checkout is refu
 	const { bareRepo, cleanup } = await bareRepoFixture("svc-repository");
 	try {
 		const f = await fixture();
-		const laneRoot = join(f.gajaewayHome, "lanes-root");
+		const laneRoot = join(f.seoyuHome, "lanes-root");
 		await mkdir(laneRoot, { recursive: true });
 		await symlink(f.serviceDirectory, join(laneRoot, "repositories"));
 		const manager = await f.restart({ laneRoot });
@@ -9028,6 +9028,10 @@ test("issue #579: a compiled binary resolves the service directory from its own 
 		const outfile = join(dir, "probe");
 		const build = Bun.spawnSync([process.execPath, "build", "--compile", entry, "--outfile", outfile]);
 		expect(build.exitCode).toBe(0);
+		if (process.platform === "darwin") {
+			const sign = Bun.spawnSync(["codesign", "--force", "--sign", "-", outfile]);
+			expect(sign.exitCode).toBe(0);
+		}
 		const run = Bun.spawnSync([outfile], { cwd: dir });
 		expect(run.exitCode).toBe(0);
 		const resolved = run.stdout.toString().trim();
@@ -9148,7 +9152,7 @@ test("#604: a conversation's directive binds only the lanes that conversation st
 	await started(f, "other");
 	const added = await f.manager.directive({
 		action: "add",
-		text: "gajae-way work stops at issues; no fix lanes.",
+		text: "seoyu work stops at issues; no fix lanes.",
 		callerSessionId: "persona-session",
 	});
 	expect(added.propagated).toEqual([{ name: "own", steered: true }]);

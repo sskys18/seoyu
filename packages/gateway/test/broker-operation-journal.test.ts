@@ -117,7 +117,7 @@ async function openGateway(
 }
 
 async function setup() {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-broker-journal-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-broker-journal-"));
 	const path = join(home, "gateway.db");
 	database = await Store.open(path);
 	const authority = initializeTestBrokerAuthority(database, join(home, "agent"));

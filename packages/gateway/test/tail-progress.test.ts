@@ -18,7 +18,7 @@ async function eventually(predicate: () => boolean, message: string | (() => str
 }
 
 test("chat.progress emits periodically from turn start even before tail frames, with real counters from tail", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-tail-progress-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-tail-progress-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home,
@@ -120,7 +120,7 @@ test("chat.progress emits periodically from turn start even before tail frames, 
 });
 
 test("chat.progress without tail frames for >90s still yields periodic progress (keeps adapter stale timer alive)", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-heartbeat-long-think-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-heartbeat-long-think-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home,
@@ -203,7 +203,7 @@ test("chat.progress without tail frames for >90s still yields periodic progress 
 });
 
 test("a started server drives the persona tail stall heartbeat and stops it on shutdown", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-stall-heartbeat-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-stall-heartbeat-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home,
@@ -238,7 +238,7 @@ test("a started server drives the persona tail stall heartbeat and stops it on s
 });
 
 test("red-team G1: chat.progress runs on tail frames only; a turn never issues transcript.list or usage.get", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-tail-progress-nospawn-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-tail-progress-nospawn-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home,
@@ -309,7 +309,7 @@ test("red-team G1: chat.progress runs on tail frames only; a turn never issues t
 });
 
 test("a turn that never announced progress still emits exactly one final chat.progress (adapter's only typing-end signal)", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-final-progress-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-final-progress-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home,
@@ -375,7 +375,7 @@ test("a turn that never announced progress still emits exactly one final chat.pr
 });
 
 test("a turn retired by /new emits its final chat.progress and stops heartbeating (live: 'working…' for hours)", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-retired-progress-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-retired-progress-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home,
@@ -452,7 +452,7 @@ test("a turn retired by /new emits its final chat.progress and stops heartbeatin
 });
 
 test("real Slack turn deliveries share the progress turn and fold into a live reply", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-live-turn-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-live-turn-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home,

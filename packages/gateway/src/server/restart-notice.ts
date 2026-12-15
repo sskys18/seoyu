@@ -212,7 +212,7 @@ export function restartNoticeDeliveryId(restartId: string, key: string, phase: R
 }
 
 /** Persona name substituted for `{name}` when `restartNotice.personaName` is unset. */
-export const DEFAULT_RESTART_NOTICE_NAME = "Gajaeway";
+export const DEFAULT_RESTART_NOTICE_NAME = "Seoyu";
 
 /** Neutral third-person defaults; `restartNotice.messages` replaces any of them per phase. */
 export const DEFAULT_RESTART_NOTICE_MESSAGES: { readonly [phase in RestartNoticePhase]: string } = {

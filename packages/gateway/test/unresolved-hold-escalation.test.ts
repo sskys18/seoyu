@@ -101,7 +101,7 @@ async function heldOrigin(
 		hostExited?: boolean;
 	},
 ) {
-	if (!options.reuseHome) home = await mkdtemp(join(tmpdir(), "gajaeway-unresolved-hold-"));
+	if (!options.reuseHome) home = await mkdtemp(join(tmpdir(), "seoyu-unresolved-hold-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const db = database;
 	const port = new HoldPort({
@@ -756,7 +756,7 @@ test("a failed escalation notice is durable and posted by the next recovery swee
 });
 
 test("the recovery bounds reload live and fall back to their defaults (#686, #687)", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-unresolved-hold-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-unresolved-hold-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const manager = new PersonaSessionManager({
 		database,

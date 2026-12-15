@@ -13,7 +13,7 @@ import { checkConfigFile, configCheckExitCode, defaultConfigPath, renderConfigCh
 import { configuredOwner } from "../src/engagement/policy";
 
 async function configFile(body: string): Promise<string> {
-	const dir = await mkdtemp(join(tmpdir(), "gajaeway-config-check-"));
+	const dir = await mkdtemp(join(tmpdir(), "seoyu-config-check-"));
 	const path = join(dir, "config.json");
 	await writeFile(path, body);
 	return path;
@@ -239,12 +239,12 @@ test("malformed JSON is reported as not_json rather than crashing", async () => 
 });
 
 test("a missing file is reported as unreadable, not as a valid config", async () => {
-	const result = await checkConfigFile(join(tmpdir(), "gajaeway-absent-config-should-not-exist.json"));
+	const result = await checkConfigFile(join(tmpdir(), "seoyu-absent-config-should-not-exist.json"));
 	expect(result.ok).toBe(false);
 	if (result.ok) return;
 	expect(result.code).toBe("unreadable");
 });
 
-test("the default path follows GAJAEWAY_HOME", () => {
-	expect(defaultConfigPath({ GAJAEWAY_HOME: "/tmp/home" } as NodeJS.ProcessEnv)).toBe("/tmp/home/config.json");
+test("the default path follows SEOYU_HOME", () => {
+	expect(defaultConfigPath({ SEOYU_HOME: "/tmp/home" } as NodeJS.ProcessEnv)).toBe("/tmp/home/config.json");
 });

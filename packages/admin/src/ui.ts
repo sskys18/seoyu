@@ -1018,7 +1018,7 @@ export function renderIndex(
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
 <meta name="robots" content="noindex, nofollow">
-<title>gajae-way console</title>
+<title>seoyu console</title>
 <style>${STYLE}</style>
 </head>
 <body>

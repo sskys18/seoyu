@@ -278,7 +278,7 @@ export async function provisionBrokerAgent(options: ProvisionBrokerAgentOptions)
 			dataSource: dataSourceReal,
 			agentDir: targetReal,
 			provisionedAt: new Date().toISOString(),
-			by: process.env.USER ?? "gajaeway",
+			by: process.env.USER ?? "seoyu",
 			entries,
 		};
 		await writeJsonAtomic(layout.brokerProvisionDir, layout.brokerProvisionManifest, manifest);
@@ -303,7 +303,7 @@ export async function provisionBrokerAgent(options: ProvisionBrokerAgentOptions)
 			if (manifest?.genId === genId || outcome === "finished") {
 				logProvisioned(
 					genId,
-					manifest?.by ?? process.env.USER ?? "gajaeway",
+					manifest?.by ?? process.env.USER ?? "seoyu",
 					selected.map((entry) => entry.name),
 					BROKER_AGENT_ALLOWLIST.length - selected.length,
 				);

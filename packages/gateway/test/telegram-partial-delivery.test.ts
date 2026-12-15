@@ -29,7 +29,7 @@ const STEP_MS = 10 * 60_000;
 const DAY_MS = 24 * 60 * 60_000;
 
 async function drive(reject: (text: string, sends: number) => boolean, restartEachRetry = false) {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-tg-partial-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-tg-partial-"));
 	const database = await Store.open(join(directory, "gateway.db"));
 	try {
 		const ledger = new DeliveryService(database);
@@ -149,7 +149,7 @@ async function until(condition: () => boolean): Promise<void> {
 }
 
 test("a socket reconnect resumes a partly delivered reply without reposting its accepted chunks", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-tg-reconnect-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-tg-reconnect-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home,

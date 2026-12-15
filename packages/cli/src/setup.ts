@@ -4,7 +4,7 @@ import { basename, dirname, join } from "node:path";
 import { printDiscordBotReady, printDiscordSetupGuide } from "./discord-setup";
 
 /**
- * `gajaeway setup`: guided credential setup for the platform adapters.
+ * `seoyu setup`: guided credential setup for the platform adapters.
  *
  * Invariants, each pinned by tests:
  * - a token is validated against its platform API before anything is written;
@@ -22,18 +22,18 @@ export type SetupPlatform = (typeof SETUP_PLATFORMS)[number];
 
 /** Environment variables `--from-env` reads. Tokens have no flag spelling on purpose. */
 export const SETUP_ENV = {
-	discordToken: "GAJAEWAY_DISCORD_TOKEN",
-	discordAppId: "GAJAEWAY_DISCORD_APP_ID",
-	slackBotToken: "GAJAEWAY_SLACK_BOT_TOKEN",
-	slackAppToken: "GAJAEWAY_SLACK_APP_TOKEN",
-	telegramToken: "GAJAEWAY_TELEGRAM_TOKEN",
-	ownerIds: "GAJAEWAY_OWNER_IDS",
+	discordToken: "SEOYU_DISCORD_TOKEN",
+	discordAppId: "SEOYU_DISCORD_APP_ID",
+	slackBotToken: "SEOYU_SLACK_BOT_TOKEN",
+	slackAppToken: "SEOYU_SLACK_APP_TOKEN",
+	telegramToken: "SEOYU_TELEGRAM_TOKEN",
+	ownerIds: "SEOYU_OWNER_IDS",
 } as const;
 
 export const SETUP_USAGE =
-	"usage: gajaeway setup [--from-env] [--adapters discord,slack,telegram] [--owner ID[,ID...]] [--discord-app-id ID] | setup --status | setup --broker-agent [--from DIR]";
+	"usage: seoyu setup [--from-env] [--adapters discord,slack,telegram] [--owner ID[,ID...]] [--discord-app-id ID] | setup --status | setup --broker-agent [--from DIR]";
 
-/** Secret file names under `$GAJAEWAY_HOME/secrets`, matching docs/deployment.md. */
+/** Secret file names under `$SEOYU_HOME/secrets`, matching docs/deployment.md. */
 export const SECRET_FILES = {
 	discord: "discord-token",
 	slackBot: "slack-bot-token",
@@ -643,10 +643,10 @@ async function defaultBrokerAgentRunner(command: readonly string[]): Promise<Bro
 async function setupBinDir(options: RunSetupOptions): Promise<string> {
 	if (options.binDir !== undefined) return options.binDir;
 	const env = options.env ?? process.env;
-	if (env.GAJAEWAY_BIN_DIR) return env.GAJAEWAY_BIN_DIR;
+	if (env.SEOYU_BIN_DIR) return env.SEOYU_BIN_DIR;
 	const executable = await realpath(process.execPath).catch(() => undefined);
-	if (executable !== undefined && basename(executable).startsWith("gajaeway")) return dirname(executable);
-	throw new SetupError("setup --broker-agent requires the installed gajaeway binary or an explicit bin directory");
+	if (executable !== undefined && basename(executable).startsWith("seoyu")) return dirname(executable);
+	throw new SetupError("setup --broker-agent requires the installed seoyu binary or an explicit bin directory");
 }
 export interface RunSetupOptions {
 	readonly home: string;
@@ -668,7 +668,7 @@ export async function runSetup(args: readonly string[], options: RunSetupOptions
 	}
 	if (parsed.mode === "broker-agent") {
 		const command = [
-			join(await setupBinDir(options), "gajaeway-gateway"),
+			join(await setupBinDir(options), "seoyu-gateway"),
 			"broker-agent",
 			"provision",
 			"--mode",
@@ -679,7 +679,7 @@ export async function runSetup(args: readonly string[], options: RunSetupOptions
 		if (result.stdout.length > 0) process.stdout.write(result.stdout);
 		if (result.stderr.length > 0) process.stderr.write(result.stderr);
 		if (result.exitCode === 1 && /lease_held name=broker/.test(`${result.stdout}\n${result.stderr}`))
-			log("broker lease is held; stop it with: systemctl --user stop gajaeway-broker");
+			log("broker lease is held; stop it with: systemctl --user stop seoyu-broker");
 		process.exitCode = result.exitCode;
 		return;
 	}

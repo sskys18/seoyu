@@ -1,10 +1,10 @@
-# Migration Guide: Hermes / OpenClaw → gajae-way
+# Migration Guide: Hermes / OpenClaw → seoyu
 
-This document guides operators migrating agent configurations and data from Hermes (NousResearch/hermes-agent) or OpenClaw to gajae-way.
+This document guides operators migrating agent configurations and data from Hermes (NousResearch/hermes-agent) or OpenClaw to seoyu.
 
 ## Overview
 
-The `gajaeway migrate` command automates the migration of:
+The `seoyu migrate` command automates the migration of:
 
 - **Personas and identity**: workspace configuration files
 - **Memory and notes**: long-term curated memory, preserving timestamps
@@ -19,7 +19,7 @@ Unmappable entries are reported (never dropped silently), and the process is ide
 ### Detect Source Layout
 
 ```bash
-gajaeway migrate [--source /path/to/source] --dry-run
+seoyu migrate [--source /path/to/source] --dry-run
 ```
 
 The tool auto-detects whether the source is Hermes or OpenClaw and reports what will be migrated:
@@ -45,13 +45,13 @@ Channels: 2
 ### Apply Migration
 
 ```bash
-gajaeway migrate /path/to/source --target ~/.gajaeway
+seoyu migrate /path/to/source --target ~/.seoyu
 ```
 
-The default target is `~/.gajaeway`. Files are written to the target home, and the migration is logged.
+The default target is `~/.seoyu`. Files are written to the target home, and the migration is logged.
 
 ```
-Migration complete. Output written to /home/user/.gajaeway
+Migration complete. Output written to /home/user/.seoyu
 ```
 
 ### Unmappable Entries
@@ -61,8 +61,8 @@ Some source items cannot be migrated automatically and are reported:
 ```
 Unmapped entries (these will not be migrated):
   credentials:
-    - .env OPENAI_API_KEY: provider/tool credential; gajae-way sessions use the shared gjc agent profile, so set it there if still needed
-    - .env ANTHROPIC_API_KEY: setting has no gajae-way equivalent
+    - .env OPENAI_API_KEY: provider/tool credential; seoyu sessions use the shared gjc agent profile, so set it there if still needed
+    - .env ANTHROPIC_API_KEY: setting has no seoyu equivalent
   monitors:
     - cron/jobs.json job-name-1: cron expression … uses syntax the gateway cron trigger does not evaluate
 ```
@@ -105,9 +105,9 @@ OpenClaw configuration is held in `config.json` and `.env`:
 
 ### Personas and Identity
 
-Hermes: `SOUL.md`, `AGENTS.md`, `USER.md` → gajae-way: `workspace/` directory
+Hermes: `SOUL.md`, `AGENTS.md`, `USER.md` → seoyu: `workspace/` directory
 
-OpenClaw: `config.json` persona field → gajae-way: `persona.json`
+OpenClaw: `config.json` persona field → seoyu: `persona.json`
 
 These files define the agent's instructions and identity.
 
@@ -172,7 +172,7 @@ Bundled/built-in skills are not migrated (they ship with their respective runtim
 All migration commands default to `--dry-run`, which reports what would be written without making changes:
 
 ```bash
-gajaeway migrate /path/to/source --dry-run
+seoyu migrate /path/to/source --dry-run
 ```
 
 Output is logged to stdout and includes the target files and their categories.
@@ -182,7 +182,7 @@ Output is logged to stdout and includes the target files and their categories.
 To write files, use the default (no `--dry-run` flag) or explicitly run:
 
 ```bash
-gajaeway migrate /path/to/source
+seoyu migrate /path/to/source
 ```
 
 ### Non-Destructive
@@ -194,7 +194,7 @@ The migration **never modifies the source**. It always reads and imports.
 If the target workspace already exists, the migration refuses to proceed unless `--force` is set:
 
 ```bash
-gajaeway migrate /path/to/source --target ~/.gajaeway --force
+seoyu migrate /path/to/source --target ~/.seoyu --force
 ```
 
 When `--force` is used, files that would be overwritten are backed up with a timestamp:
@@ -239,18 +239,18 @@ Verify that bot token environment variables use the expected names:
 
 ### Multiple tokens (Hermes only)
 
-Hermes allows comma-separated tokens for multi-workspace operation. gajae-way runs one bot per adapter, so these are unmapped. Manually select the primary workspace token.
+Hermes allows comma-separated tokens for multi-workspace operation. seoyu runs one bot per adapter, so these are unmapped. Manually select the primary workspace token.
 
 ## Next Steps
 
 1. Run a dry-run to review the migration plan.
 2. Back up your source (recommended).
 3. Apply the migration.
-4. Review the gateway configuration in `~/.gajaeway/gateway/config.json`.
-5. Verify credentials in `~/.gajaeway/gateway/secrets.env`.
+4. Review the gateway configuration in `~/.seoyu/gateway/config.json`.
+5. Verify credentials in `~/.seoyu/gateway/secrets.env`.
 6. Start the gateway and test channel integrations.
 7. Add any unmappable items manually.
 
 ## Questions or Issues?
 
-Refer to the issue tracker: [Issue #311](https://github.com/Yeachan-Heo/gajae-way/issues/311)
+Refer to the issue tracker: [Issue #311](https://github.com/sskys18/seoyu/issues/311)

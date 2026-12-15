@@ -1,4 +1,4 @@
-import { GajaewayClient } from "@gajae-gateway/sdk";
+import { SeoyuClient } from "@gajae-gateway/sdk";
 
 type GatewayEventHandler = (payload: unknown) => void;
 
@@ -19,7 +19,7 @@ export class AdminGateway {
 		return gateway;
 	}
 
-	#client?: GajaewayClient;
+	#client?: SeoyuClient;
 	#closed = false;
 	#connecting?: Promise<void>;
 	#connectionAbort?: AbortController;
@@ -50,7 +50,7 @@ export class AdminGateway {
 	async #connectInitially(): Promise<void> {
 		for (;;) {
 			try {
-				this.#attach(await GajaewayClient.connectSocket(this.#socketPath));
+				this.#attach(await SeoyuClient.connectSocket(this.#socketPath));
 				return;
 			} catch (error) {
 				const delayMs = this.#nextRetryDelayMs();
@@ -112,7 +112,7 @@ export class AdminGateway {
 		await Promise.all([client?.close(), connecting]);
 	}
 
-	#attach(client: GajaewayClient): void {
+	#attach(client: SeoyuClient): void {
 		if (this.#closed) {
 			void client.close().catch(() => {});
 			return;
@@ -147,7 +147,7 @@ export class AdminGateway {
 		}
 	}
 
-	#subscribe(client: GajaewayClient, event: string, handler: GatewayEventHandler): void {
+	#subscribe(client: SeoyuClient, event: string, handler: GatewayEventHandler): void {
 		const offs = this.#eventOffs.get(event) ?? new Map<GatewayEventHandler, () => void>();
 		if (offs.has(handler)) return;
 		offs.set(
@@ -162,7 +162,7 @@ export class AdminGateway {
 		this.#eventOffs.clear();
 	}
 
-	#disconnected(client: GajaewayClient): void {
+	#disconnected(client: SeoyuClient): void {
 		if (this.#client !== client) return;
 		this.#client = undefined;
 		if (this.#stabilityTimer !== undefined) this.#clearTimeout(this.#stabilityTimer);
@@ -196,7 +196,7 @@ export class AdminGateway {
 		if (this.#closed || this.#client || this.#connecting) return;
 		const controller = new AbortController();
 		this.#connectionAbort = controller;
-		this.#connecting = GajaewayClient.connectSocket(this.#socketPath, { signal: controller.signal })
+		this.#connecting = SeoyuClient.connectSocket(this.#socketPath, { signal: controller.signal })
 			.then(async (client) => {
 				if (this.#closed || controller.signal.aborted) {
 					await client.close();

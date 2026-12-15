@@ -40,7 +40,7 @@ async function settle(): Promise<void> {
 
 /** An open channel: the adapter promotes human messages here, so every one reaches a turn. */
 async function openChannelGateway(reply: string): Promise<{ frames: any[]; database: Store }> {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-silence-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-silence-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,

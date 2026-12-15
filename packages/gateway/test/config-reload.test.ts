@@ -31,7 +31,7 @@ interface ReloadClient {
 }
 
 async function home(): Promise<string> {
-	const path = await mkdtemp(join(tmpdir(), "gajaeway-config-"));
+	const path = await mkdtemp(join(tmpdir(), "seoyu-config-"));
 	homes.push(path);
 	return path;
 }
@@ -69,7 +69,7 @@ test("file config is canonical while per-process CLI overrides win", async () =>
 	);
 	const config = await loadConfig({
 		home: path,
-		env: { GAJAEWAY_HOME: "/ignored" },
+		env: { SEOYU_HOME: "/ignored" },
 		overrides: { socketPath: "/cli.sock" },
 	});
 	expect(config.socketPath).toBe("/cli.sock");

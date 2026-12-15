@@ -76,7 +76,7 @@ class CrashablePort extends ScriptedSessionPort {
 }
 
 async function fixture(name: string) {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-send-intent-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-send-intent-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const db = database;
 	const port = new CrashablePort();

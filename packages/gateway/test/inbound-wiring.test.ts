@@ -21,7 +21,7 @@ afterEach(async () => {
 const ORIGIN = { platform: "loopback", kind: "loopback", conversationId: "loopback" } as const;
 
 async function makeConfig(): Promise<GatewayConfig> {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-inbound-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-inbound-"));
 	return {
 		schemaVersion: 1,
 		home: directory,

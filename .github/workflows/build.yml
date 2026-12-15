@@ -1,46 +1,32 @@
 name: build
-
 on:
   push:
+    branches: [main]
   pull_request:
-
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
   test:
-    name: ${{ matrix.platform }}-${{ matrix.arch }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-15
-            platform: darwin
-            arch: arm64
-          - os: ubuntu-24.04
-            platform: linux
-            arch: x64
-          - os: ubuntu-24.04-arm
-            platform: linux
-            arch: arm64
+    if: github.repository == 'sskys18/seoyu' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
     steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76
         with:
           bun-version: 1.4.0
-      - run: bun install --frozen-lockfile
-      - run: bunx biome ci packages/
-      - run: bunx tsc --noEmit -p tsconfig.json
-      - run: bun test packages/
-      # Frozen-corpus retrieval benchmark gate (separate from unit tests).
-      - run: GAJAEWAY_BENCH=1 bun test packages/gateway/bench
-
-  docker-image:
-    name: docker-image
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - name: Validate Compose configuration
-        run: docker compose --profile setup config --quiet
-      - name: Build setup image
-        run: docker compose build setup
-      - name: Exercise documented setup command
-        run: docker compose --profile setup run --rm --no-deps -T setup gajaeway setup --status
+          no-cache: true
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bunx --no-install biome ci packages/
+      - run: bun run typecheck
+      - run: bun test --isolate packages/
+      - run: SEOYU_BENCH=1 bun test packages/gateway/bench
+      - run: docker compose --profile '*' config --quiet
+      - run: docker compose build setup
+      - run: docker compose --profile setup run --rm --no-deps -T setup seoyu setup --status

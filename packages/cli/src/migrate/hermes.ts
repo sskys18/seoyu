@@ -46,7 +46,7 @@ export async function detectHermes(root: string): Promise<boolean> {
 	);
 }
 
-/** Channel tokens Hermes reads from `.env`, keyed to the gajae-way credential they become. */
+/** Channel tokens Hermes reads from `.env`, keyed to the seoyu credential they become. */
 const TOKEN_KEYS = {
 	DISCORD_BOT_TOKEN: "discord",
 	TELEGRAM_BOT_TOKEN: "telegram",
@@ -138,7 +138,7 @@ export async function readHermes(tree: SourceTree, home: string): Promise<Source
 				category: "credentials",
 				source: `.env ${key}`,
 				reason:
-					"holds several comma-separated tokens (multi-workspace); gajae-way runs one bot per adapter, so none was imported",
+					"holds several comma-separated tokens (multi-workspace); seoyu runs one bot per adapter, so none was imported",
 			});
 			continue;
 		}
@@ -164,20 +164,20 @@ export async function readHermes(tree: SourceTree, home: string): Promise<Source
 				category: "credentials",
 				source: `.env ${key}`,
 				reason: /(_KEY|_TOKEN|_SECRET|PASSWORD)$/.test(key)
-					? "provider/tool credential; gajae-way sessions use the shared gjc agent profile, so set it there if still needed"
-					: "setting has no gajae-way equivalent",
+					? "provider/tool credential; seoyu sessions use the shared gjc agent profile, so set it there if still needed"
+					: "setting has no seoyu equivalent",
 			});
 	for (const key of Object.keys(config))
 		if (!consumedConfig.has(key))
 			extract.unmapped.push({
 				category: "other",
 				source: `config.yaml ${key}`,
-				reason: "setting has no gajae-way equivalent",
+				reason: "setting has no seoyu equivalent",
 			});
 	return extract;
 }
 
-/** Hermes stores memory as delimited entries; gajae-way memory is Markdown, one bullet block per entry. */
+/** Hermes stores memory as delimited entries; seoyu memory is Markdown, one bullet block per entry. */
 export function entriesToMarkdown(title: string, raw: string): string {
 	const items = raw
 		.split(HERMES_ENTRY_DELIMITER)
@@ -215,7 +215,7 @@ function readHermesChannelPolicy(
 				extract.unmapped.push({
 					category: "channels",
 					source: `config.yaml discord.${key}`,
-					reason: "Discord adapter setting has no gajae-way equivalent",
+					reason: "Discord adapter setting has no seoyu equivalent",
 				});
 	}
 	const slackChannels = env.get("SLACK_ALLOWED_CHANNELS");
@@ -243,7 +243,7 @@ function readHermesChannelPolicy(
 			category: "channels",
 			source: `.env ${key}`,
 			reason:
-				'allow-everyone is not carried over; gajae-way DMs default to the allowlist. Set dmPolicy "open" in config.json deliberately if wanted',
+				'allow-everyone is not carried over; seoyu DMs default to the allowlist. Set dmPolicy "open" in config.json deliberately if wanted',
 		});
 	}
 }
@@ -273,7 +273,7 @@ async function readHermesCron(
 		extract.inventory.schedules.push(source);
 		const skip = (reason: string) => extract.unmapped.push({ category: "monitors", source, reason });
 		if (job.no_agent === true || (typeof job.script === "string" && job.script)) {
-			skip("script job: gajae-way script monitors run a command under scriptRoot, recreate it with a script trigger");
+			skip("script job: seoyu script monitors run a command under scriptRoot, recreate it with a script trigger");
 			continue;
 		}
 		if (typeof job.monitor_script === "string" || typeof job.monitor_url === "string") {

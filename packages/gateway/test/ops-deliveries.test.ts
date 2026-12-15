@@ -3,7 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { GajaewayClient } from "../../sdk/src/client";
+import { SeoyuClient } from "../../sdk/src/client";
 
 import type { GatewayConfig } from "../src/config";
 import { type GatewayServer, startUnixServer } from "../src/server/server";
@@ -12,7 +12,7 @@ import { attachTestBrokerOwnership, sessionPortFromResponder } from "./session-p
 
 let home = "";
 let server: GatewayServer | undefined;
-let client: GajaewayClient | undefined;
+let client: SeoyuClient | undefined;
 afterEach(async () => {
 	await client?.close();
 	client = undefined;
@@ -23,7 +23,7 @@ afterEach(async () => {
 });
 
 async function startDeliveryServer() {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-ops-deliveries-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-ops-deliveries-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home,
@@ -114,7 +114,7 @@ async function startDeliveryServer() {
 	const database = await Store.open(config.dbPath);
 	attachTestBrokerOwnership(database, port, join(home, "agent"));
 	server = await startUnixServer({ config, database, sessionPort: port, onStop: () => database.close() });
-	client = await GajaewayClient.connectSocket(config.socketPath);
+	client = await SeoyuClient.connectSocket(config.socketPath);
 	return { client, base };
 }
 

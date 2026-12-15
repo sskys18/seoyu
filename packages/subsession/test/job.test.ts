@@ -148,13 +148,13 @@ describe("durable record schema: versioned, frozen, fail-closed", () => {
 			branch: "work/lane-jobs",
 			worktreePath: "/wt/lane-jobs",
 			repository: "https://example.test/project.git",
-			repositoryPath: "/home/user/.gajaeway/repositories/lane-jobs",
+			repositoryPath: "/home/user/.seoyu/repositories/lane-jobs",
 			now: () => NOW,
 		});
 		const parsed = parseLaneJobRecord(JSON.stringify(created));
 		expect(parsed.schemaVersion).toBe(3);
 		expect(parsed.lane.repository).toBe("https://example.test/project.git");
-		expect(parsed.lane.repositoryPath).toBe("/home/user/.gajaeway/repositories/lane-jobs");
+		expect(parsed.lane.repositoryPath).toBe("/home/user/.seoyu/repositories/lane-jobs");
 	});
 
 	test("refuses an unknown schemaVersion (migration boundary, fail closed)", () => {

@@ -3,8 +3,7 @@ import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { homeLayout } from "@gajae-gateway/home";
 import { parseRuntimeConfig, type RuntimeConfig, RuntimeConfigError } from "@gajae-gateway/protocol";
-import { type GjcInstallRunner, installPinnedGjc } from "./gjc-install";
-import { readPinnedGjcVersion } from "./update";
+import { type GjcInstallRunner, installPinnedGjc, readPinnedGjcVersion } from "./gjc-install";
 
 const CONFIG_SCHEMA_VERSION = 1;
 
@@ -69,46 +68,46 @@ interface ServiceSpec {
 	readonly dependsOnGateway: boolean;
 }
 
-export const BROKER_UNIT = "gajaeway-broker.service";
-export const GATEWAY_UNIT = "gajaeway-gateway.service";
+export const BROKER_UNIT = "seoyu-broker.service";
+export const GATEWAY_UNIT = "seoyu-gateway.service";
 
 const SERVICE_SPECS: readonly ServiceSpec[] = [
 	{
 		id: "broker",
-		label: "dev.gajaeway.broker",
-		binary: "gajaeway-gateway",
+		label: "dev.seoyu.broker",
+		binary: "seoyu-gateway",
 		args: ["broker"],
 		dependsOnGateway: false,
 	},
 	{
 		id: "gateway",
-		label: "dev.gajaeway.gateway",
-		binary: "gajaeway-gateway",
+		label: "dev.seoyu.gateway",
+		binary: "seoyu-gateway",
 		args: ["daemon"],
 		dependsOnGateway: false,
 	},
 	{
 		id: "adapter-discord",
-		label: "dev.gajaeway.adapter-discord",
-		binary: "gajaeway-discord",
+		label: "dev.seoyu.adapter-discord",
+		binary: "seoyu-discord",
 		args: [],
 		dependsOnGateway: true,
 	},
 	{
 		id: "adapter-slack",
-		label: "dev.gajaeway.adapter-slack",
-		binary: "gajaeway-slack",
+		label: "dev.seoyu.adapter-slack",
+		binary: "seoyu-slack",
 		args: [],
 		dependsOnGateway: true,
 	},
 	{
 		id: "adapter-telegram",
-		label: "dev.gajaeway.adapter-telegram",
-		binary: "gajaeway-telegram",
+		label: "dev.seoyu.adapter-telegram",
+		binary: "seoyu-telegram",
 		args: [],
 		dependsOnGateway: true,
 	},
-	{ id: "admin", label: "dev.gajaeway.admin", binary: "gajaeway-admin", args: ["serve"], dependsOnGateway: true },
+	{ id: "admin", label: "dev.seoyu.admin", binary: "seoyu-admin", args: ["serve"], dependsOnGateway: true },
 ];
 
 export function serviceSpecs(): readonly ServiceSpec[] {
@@ -126,7 +125,7 @@ export function adapterConfigPath(home: string, specId: string): string | undefi
 }
 
 function homeForEnvironment(env: NodeJS.ProcessEnv): string {
-	return env.GAJAEWAY_HOME || join(env.HOME || homedir(), ".gajaeway");
+	return env.SEOYU_HOME || join(env.HOME || homedir(), ".seoyu");
 }
 
 function expandHome(value: string, home: string): string {
@@ -243,7 +242,7 @@ export function renderLaunchAgent(spec: ServiceSpec, binDir: string, home: strin
   <key>ProgramArguments</key><array>${argumentsXml}</array>
   <key>WorkingDirectory</key>${plistString(binDir)}
   <key>EnvironmentVariables</key><dict>
-    <key>GAJAEWAY_HOME</key>${plistString(home)}
+    <key>SEOYU_HOME</key>${plistString(home)}
     <key>PATH</key>${plistString(path)}
   </dict>
   <key>RunAtLoad</key><true/>
@@ -264,7 +263,7 @@ function unitEnvironment(name: string, value: string): string {
 }
 
 export function systemdUnitName(spec: ServiceSpec): string {
-	return `gajaeway-${spec.id}.service`;
+	return `seoyu-${spec.id}.service`;
 }
 
 /**
@@ -282,7 +281,7 @@ export function renderSystemdUnit(spec: ServiceSpec, binDir: string, home: strin
 	const execStart = [join(binDir, spec.binary), ...spec.args].join(" ");
 	const unit = [
 		"[Unit]",
-		`Description=gajaeway ${spec.id}`,
+		`Description=seoyu ${spec.id}`,
 		...(spec.id === "broker"
 			? [`ConditionPathExists=${unitPath(homeLayout(home).brokerProvisionManifest)}`]
 			: spec.id === "gateway"
@@ -294,9 +293,9 @@ export function renderSystemdUnit(spec: ServiceSpec, binDir: string, home: strin
 		"[Service]",
 		`ExecStart=${execStart}`,
 		`WorkingDirectory=${binDir}`,
-		unitEnvironment("GAJAEWAY_HOME", home),
+		unitEnvironment("SEOYU_HOME", home),
 		unitEnvironment("PATH", path),
-		// No `EnvironmentFile=` for broker.env: systemd would apply it over GAJAEWAY_HOME before
+		// No `EnvironmentFile=` for broker.env: systemd would apply it over SEOYU_HOME before
 		// the host loads config. The host reads and validates broker.env itself (as on launchd).
 		"Restart=always",
 		spec.id === "broker" ? "RestartSec=2s" : "RestartSec=2",
@@ -321,7 +320,7 @@ export function systemdUnitDir(env: NodeJS.ProcessEnv, userHome: string): string
 
 /** Gets the path where a service's LaunchAgent plist is stored on darwin. */
 export function launchAgentPlistPath(spec: ServiceSpec, launchAgentsDir: string): string {
-	return join(launchAgentsDir, `dev.gajaeway.${spec.id}.plist`);
+	return join(launchAgentsDir, `dev.seoyu.${spec.id}.plist`);
 }
 
 /** Gets the path where a service's systemd unit file is stored on linux. */
@@ -451,7 +450,7 @@ async function readRuntime(home: string): Promise<RuntimeConfig | undefined> {
  * gateway manifest is deliberately not a candidate — an arbitrary `--bin-dir` is not demonstrably
  * this checkout, and installing the checkout pin for it is how a release broker came to refuse its
  * own install with broker_host_version_mismatch. The launchd/systemd definitions run
- * `<binDir>/gajaeway-gateway`, so this is the manifest the runtime resolves for it.
+ * `<binDir>/seoyu-gateway`, so this is the manifest the runtime resolves for it.
  */
 export function servicePinManifest(binDir: string, env: NodeJS.ProcessEnv = process.env): string {
 	return join(expandHome(binDir, env.HOME || homedir()), "package.json");
@@ -475,7 +474,7 @@ export async function installPinnedGjcForServices(options: {
 		const detail = error instanceof Error ? error.message : String(error);
 		const target = dirname(options.manifestPath);
 		throw new Error(
-			`services requires the release manifest beside the target binaries: ${detail}. Install the release into ${target} with 'gajaeway update --force --bin-dir ${target}'`,
+			`services requires the release manifest beside the target binaries: ${detail}. Restore the verified release and its manifest in ${target}`,
 			{ cause: error },
 		);
 	}
@@ -518,7 +517,7 @@ export async function installServices(options: InstallServicesOptions): Promise<
 	const definitions = specs.map((spec) =>
 		platform === "darwin"
 			? {
-					path: join(targetDir, `dev.gajaeway.${spec.id}.plist`),
+					path: join(targetDir, `dev.seoyu.${spec.id}.plist`),
 					contents: renderLaunchAgent(spec, binDir, home, path),
 				}
 			: { path: join(targetDir, systemdUnitName(spec)), contents: renderSystemdUnit(spec, binDir, home, path) },
@@ -542,5 +541,5 @@ export async function installServices(options: InstallServicesOptions): Promise<
 }
 
 export function serviceUsage(): string {
-	return "usage: gajaeway services install|repair --bin-dir DIR [--launch-agents-dir DIR] [--unit-dir DIR] [--platform darwin|linux]";
+	return "usage: seoyu services install|repair --bin-dir DIR [--launch-agents-dir DIR] [--unit-dir DIR] [--platform darwin|linux]";
 }

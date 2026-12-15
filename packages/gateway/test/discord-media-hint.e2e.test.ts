@@ -36,7 +36,7 @@ const CHANNEL_ORIGIN = { platform: "discord", kind: "channel", conversationId: "
 const as = (authorId: string) => ({ mentioned: true, group: true, authorId });
 
 async function startGateway(prompts: string[]): Promise<GatewayConfig> {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-discord-media-hint-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-discord-media-hint-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,

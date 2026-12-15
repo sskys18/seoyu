@@ -14,7 +14,7 @@ import {
 import { isDirectory, isRecord, parseDotenv, regularFile, type SourceTree, stringList, walkFiles } from "./source-fs";
 
 /**
- * OpenClaw is a gajae-way-compatible agent framework. Migration reads its
+ * OpenClaw is a seoyu-compatible agent framework. Migration reads its
  * config.json, .env, and skill/memory structures from an OpenClaw home.
  */
 export const OPENCLAW_CONFIG = "config.json";

@@ -18,7 +18,7 @@ import { ScriptedSessionPort } from "./session-port.fake";
 
 const RUNTIME_FEEDBACK_INSTRUCTION =
 	"Review the last 24 hours of runtime operation. Report actual friction, failures and latency with public-safe evidence only. Check existing issues before proposing a new one.";
-const RUNTIME_FEEDBACK_EVENT_TYPE = "gajaeway.runtime-feedback.daily";
+const RUNTIME_FEEDBACK_EVENT_TYPE = "seoyu.runtime-feedback.daily";
 
 const CONTRACT_ONLY_DAILY_NOTES = [
 	{
@@ -108,7 +108,7 @@ test("the authoring prompt orders execution before the report, with literal word
 });
 
 test("a monitor's instruction reaches the authoring prompt and survives a store round-trip", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-instruction-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-instruction-"));
 	try {
 		const { database, registry, pipeline, prompts } = await harness(directory);
 		const instruction = "Pull the deploy queue and post the oldest blocked release with its owner.";
@@ -142,7 +142,7 @@ test("a monitor's instruction reaches the authoring prompt and survives a store 
 });
 
 test("a monitor without an instruction gets no task segment", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-no-instruction-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-no-instruction-"));
 	try {
 		const { database, registry, pipeline, prompts } = await harness(directory);
 		const monitor = registry.add({
@@ -170,7 +170,7 @@ test("a monitor without an instruction gets no task segment", async () => {
 });
 
 test("an instruction is prepended to the built-in maintenance guidance, not replacing it", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-both-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-both-"));
 	try {
 		const { database, registry, pipeline, prompts } = await harness(directory);
 		const instruction = "Start from the newest daily capture only.";
@@ -194,7 +194,7 @@ test("an instruction is prepended to the built-in maintenance guidance, not repl
 });
 
 test("instruction validation rejects non-strings and over-long text", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-invalid-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-invalid-"));
 	try {
 		const { database, registry } = await harness(directory);
 		const base = {
@@ -219,13 +219,13 @@ test("instruction validation rejects non-strings and over-long text", async () =
 });
 
 test("monitor.add refuses an event type that cannot be an executing-session origin", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-eventtype-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-eventtype-"));
 	try {
 		const { registry } = await harness(directory);
 		const base = { trigger: { kind: "cron", schedule: "0 6 * * *" } as const };
 		// Live: a 469-character "event type" that was really the whole instruction
 		// registered fine and then every event died at dispatch with OriginRefError.
-		const instruction = `gajaeway.runtime-feedback.daily.gaebal.channel-1470204268933022023.${"review-last-24h-runtime-operation.".repeat(14)}`;
+		const instruction = `seoyu.runtime-feedback.daily.gaebal.channel-1470204268933022023.${"review-last-24h-runtime-operation.".repeat(14)}`;
 		expect(instruction.length).toBeGreaterThan(256);
 		expect(() => registry.add({ name: "too-long", eventTypes: [instruction], ...base })).toThrow(
 			/not a valid origin segment/,
@@ -242,7 +242,7 @@ test("monitor.add refuses an event type that cannot be an executing-session orig
 });
 
 test("#180/#369: typed targets survive restart and echoed instructions retain appended findings", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-typed-target-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-typed-target-"));
 	try {
 		const instruction =
 			"Review the last 24 hours of runtime operation. Report actual friction, failures and latency with public-safe evidence only. Check existing issues before proposing a new one.";
@@ -256,7 +256,7 @@ test("#180/#369: typed targets survive restart and echoed instructions retain ap
 			monitorId = registry.add({
 				name: "runtime-feedback",
 				trigger: { kind: "cron", schedule: "0 11 * * *" },
-				eventTypes: ["gajaeway.runtime-feedback.daily"],
+				eventTypes: ["seoyu.runtime-feedback.daily"],
 				instruction,
 				channelTarget,
 			}).monitorId;
@@ -267,7 +267,7 @@ test("#180/#369: typed targets survive restart and echoed instructions retain ap
 		const registry = new MonitorRegistry(database);
 		const restored = registry.get(monitorId)!;
 		expect(restored.instruction).toBe(instruction);
-		expect(restored.eventTypes).toEqual(["gajaeway.runtime-feedback.daily"]);
+		expect(restored.eventTypes).toEqual(["seoyu.runtime-feedback.daily"]);
 		expect(restored.channelTarget).toEqual(channelTarget);
 
 		const prompts: string[] = [];
@@ -288,7 +288,7 @@ test("#180/#369: typed targets survive restart and echoed instructions retain ap
 			emit: () => {},
 			deliver: (payload) => delivered.push(payload),
 		});
-		pipeline.submit(monitorId, "gajaeway.runtime-feedback.daily", { at: "2026-09-07T11:00:00.000Z" });
+		pipeline.submit(monitorId, "seoyu.runtime-feedback.daily", { at: "2026-09-07T11:00:00.000Z" });
 		await Bun.sleep(250);
 		expect(prompts[0]!.startsWith(`${MONITOR_AUTHORING_HEADER}\nTask: ${instruction}\n`)).toBe(true);
 		expect(delivered).toHaveLength(1);
@@ -302,7 +302,7 @@ test("#180/#369: typed targets survive restart and echoed instructions retain ap
 });
 
 test("memory.debloat: the authoring turn sees the oversized memory files scanned at dispatch", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-debloat-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-debloat-"));
 	try {
 		const memory = join(directory, "memory");
 		await mkdir(join(memory, "people"), { recursive: true });
@@ -348,7 +348,7 @@ test("memory.debloat: the authoring turn sees the oversized memory files scanned
 });
 
 test("#632: dated contract-only notes are terminal and never delivered", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-contract-echo-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-contract-echo-"));
 	try {
 		const database = await Store.open(join(directory, "gateway.db"));
 		const registry = new MonitorRegistry(database);
@@ -499,7 +499,7 @@ test("#632: reports with novel commands, PRs, SHAs, URLs, paths, or numeric resu
 		"Ran bun test packages/gateway/test/monitor-instruction.test.ts: 12 tests passed and 0 failed.",
 		"Opened PR #640 to add the missing event payload to the contract gate.",
 		"Applied the fix in commit c534283180.",
-		"Review evidence: https://github.com/Yeachan-Heo/gajae-way/pull/632/checks.",
+		"Review evidence: https://github.com/sskys18/seoyu/pull/632/checks.",
 		"Changed packages/gateway/src/monitors/compaction.ts and verified the new verdict.",
 		"The monitor scan found 3 failures and 0 unresolved warnings.",
 	];
@@ -546,7 +546,7 @@ test("#632: reports with novel commands, PRs, SHAs, URLs, paths, or numeric resu
 });
 
 test("#180: mention targets are validated as platform ids", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-mention-invalid-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-mention-invalid-"));
 	try {
 		const { database, registry } = await harness(directory);
 		const base = {

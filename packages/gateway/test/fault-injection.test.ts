@@ -96,7 +96,7 @@ function virtualTime(start = Date.now()) {
 
 /** One persona origin over a scripted host; the test owns time and the retry timers. */
 async function origin(name: string, port: ScriptedSessionPort, options: { unresolvedHoldMs?: number } = {}) {
-	home = await mkdtemp(join(tmpdir(), `gajaeway-fault-${name}-`));
+	home = await mkdtemp(join(tmpdir(), `seoyu-fault-${name}-`));
 	database = await Store.open(join(home, "gateway.db"));
 	const db = database;
 	const originKey = `loopback/loopback/${name}`;
@@ -300,7 +300,7 @@ async function journaledOrigin(name: string, port: JournaledBusyPort) {
 }
 
 test("host death during busy-wait: the real busy loop keeps the refusal and the trigger is answered once within the budget (#689)", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-fault-busy-host-death-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-fault-busy-host-death-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const db = database;
 	const agentDir = join(home, "agent");

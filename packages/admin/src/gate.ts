@@ -147,7 +147,7 @@ export const DEFAULT_ALLOWLIST: readonly MutationOperation[] = [
 				label: "Backup path",
 				kind: "path",
 				required: true,
-				placeholder: "~/.gajaeway/backups/manual.sqlite",
+				placeholder: "~/.seoyu/backups/manual.sqlite",
 			},
 		],
 	},

@@ -163,7 +163,7 @@ describe("/model clear", () => {
 
 describe("listModelChoices", () => {
 	test("lists models.yml profile names plus the configured selector, sorted and deduped", async () => {
-		const agentDir = await mkdtemp(join(tmpdir(), "gajaeway-model-choices-"));
+		const agentDir = await mkdtemp(join(tmpdir(), "seoyu-model-choices-"));
 		try {
 			await Bun.write(
 				join(agentDir, "models.yml"),
@@ -192,7 +192,7 @@ describe("listModelChoices", () => {
 	});
 
 	test("fails soft on a missing, unparseable or profile-less models file", async () => {
-		const agentDir = await mkdtemp(join(tmpdir(), "gajaeway-model-choices-"));
+		const agentDir = await mkdtemp(join(tmpdir(), "seoyu-model-choices-"));
 		try {
 			expect(await listModelChoices(agentDir, undefined)).toEqual([]);
 			expect(await listModelChoices(undefined, { preset: "base" })).toEqual(["base"]);
@@ -206,16 +206,16 @@ describe("listModelChoices", () => {
 	});
 
 	test("appends gjc-listed provider models after the named choices, deduped and sorted", async () => {
-		const agentDir = await mkdtemp(join(tmpdir(), "gajaeway-model-choices-"));
+		const agentDir = await mkdtemp(join(tmpdir(), "seoyu-model-choices-"));
 		try {
 			await Bun.write(
 				join(agentDir, "models.yml"),
 				["profiles:", "  zeta-preset:", "    model_mapping: { default: a/b }"].join("\n"),
 			);
 			const providerModels = [
-				"xai/grok-4.7",
+				"zzz/mock-4.7",
 				"openai-codex/gpt-6-luna",
-				"xai/grok-4.7",
+				"zzz/mock-4.7",
 				"z-ai/glm-5.3",
 				"",
 				"bad provider/model",
@@ -228,7 +228,7 @@ describe("listModelChoices", () => {
 				"zeta-preset",
 				"google-antigravity/gemini-4-pro",
 				"openai-codex/gpt-6-luna",
-				"xai/grok-4.7",
+				"zzz/mock-4.7",
 			]);
 			// No provider listing keeps the pre-existing result exactly.
 			expect(await listModelChoices(agentDir, "z-ai/glm-5.3")).toEqual(["z-ai/glm-5.3", "zeta-preset"]);
@@ -239,12 +239,12 @@ describe("listModelChoices", () => {
 	});
 
 	test("still offers provider models when models.yml is missing or malformed", async () => {
-		const agentDir = await mkdtemp(join(tmpdir(), "gajaeway-model-choices-"));
+		const agentDir = await mkdtemp(join(tmpdir(), "seoyu-model-choices-"));
 		try {
-			expect(await listModelChoices(agentDir, undefined, ["xai/grok-4.7"])).toEqual(["xai/grok-4.7"]);
+			expect(await listModelChoices(agentDir, undefined, ["zzz/mock-4.7"])).toEqual(["zzz/mock-4.7"]);
 			await Bun.write(join(agentDir, "models.yml"), "profiles: [unterminated");
-			expect(await listModelChoices(agentDir, { preset: "base" }, ["xai/grok-4.7"])).toEqual(["base", "xai/grok-4.7"]);
-			expect(await listModelChoices(undefined, undefined, ["xai/grok-4.7"])).toEqual(["xai/grok-4.7"]);
+			expect(await listModelChoices(agentDir, { preset: "base" }, ["zzz/mock-4.7"])).toEqual(["base", "zzz/mock-4.7"]);
+			expect(await listModelChoices(undefined, undefined, ["zzz/mock-4.7"])).toEqual(["zzz/mock-4.7"]);
 		} finally {
 			await rm(agentDir, { recursive: true, force: true });
 		}
@@ -257,12 +257,12 @@ describe("listModelChoices", () => {
 const LIST_MODELS_STDOUT = [
 	"Canonical models",
 	"canonical    selected                 variants  context  max-out",
-	"grok-4.7     xai/grok-4.7             2         2M       64K    ",
+	"mock-4.7     zzz/mock-4.7             2         2M       64K    ",
 	"",
 	"Provider models",
 	"provider            model                 context  max-out  thinking          images",
 	"openai-codex        gpt-6-luna            400K     128K     low,medium,high   yes   ",
-	"xai                 grok-4.7              2M       64K      low,medium,high   yes   ",
+	"zzz                 mock-4.7              2M       64K      low,medium,high   yes   ",
 	"amazon-bedrock      anthropic.claude-3-5-haiku-20241022-v1:0  200K  8.2K  -  yes",
 	"",
 ].join("\n");
@@ -271,7 +271,7 @@ describe("parseListModelsOutput", () => {
 	test("reads provider/model ids from the provider table only", () => {
 		expect(parseListModelsOutput(LIST_MODELS_STDOUT)).toEqual([
 			"openai-codex/gpt-6-luna",
-			"xai/grok-4.7",
+			"zzz/mock-4.7",
 			"amazon-bedrock/anthropic.claude-3-5-haiku-20241022-v1:0",
 		]);
 	});
@@ -279,14 +279,14 @@ describe("parseListModelsOutput", () => {
 	test("yields nothing when gjc has no available models or the table layout changed", () => {
 		expect(parseListModelsOutput("No models available. Set API keys in environment variables.\n")).toEqual([]);
 		expect(parseListModelsOutput('No models matching "zzz"\n')).toEqual([]);
-		expect(parseListModelsOutput("Provider models\nname  id\nxai  grok-4.7\n")).toEqual([]);
+		expect(parseListModelsOutput("Provider models\nname  id\nzzz  mock-4.7\n")).toEqual([]);
 		expect(parseListModelsOutput("")).toEqual([]);
 	});
 });
 
 describe("GlobalGjcClient.listAvailableModels", () => {
 	test("runs gjc --list-models as background work and parses the provider table", async () => {
-		const home = await mkdtemp(join(tmpdir(), "gajaeway-list-models-"));
+		const home = await mkdtemp(join(tmpdir(), "seoyu-list-models-"));
 		const calls: Array<{ args: readonly string[]; priority?: string }> = [];
 		let result = { exitCode: 0, stdout: LIST_MODELS_STDOUT, stderr: "" };
 		try {
@@ -301,7 +301,7 @@ describe("GlobalGjcClient.listAvailableModels", () => {
 			});
 			expect(await broker.listAvailableModels()).toEqual([
 				"openai-codex/gpt-6-luna",
-				"xai/grok-4.7",
+				"zzz/mock-4.7",
 				"amazon-bedrock/anthropic.claude-3-5-haiku-20241022-v1:0",
 			]);
 			expect(calls).toEqual([{ args: ["--list-models"], priority: "background" }]);
@@ -325,23 +325,23 @@ describe("ProviderModelCatalog", () => {
 		const catalog = new ProviderModelCatalog(
 			async () => {
 				loads++;
-				return ["xai/grok-4.7"];
+				return ["zzz/mock-4.7"];
 			},
 			{ ttlMs: 1_000, now: time.now },
 		);
 		expect(await Promise.all([catalog.list(), catalog.list(), catalog.list()])).toEqual([
-			["xai/grok-4.7"],
-			["xai/grok-4.7"],
-			["xai/grok-4.7"],
+			["zzz/mock-4.7"],
+			["zzz/mock-4.7"],
+			["zzz/mock-4.7"],
 		]);
 		time.advance(999);
-		expect(await catalog.list()).toEqual(["xai/grok-4.7"]);
+		expect(await catalog.list()).toEqual(["zzz/mock-4.7"]);
 		expect(loads).toBe(1);
 	});
 
 	test("answers stale while it refreshes after the TTL", async () => {
 		const time = clock();
-		let next = ["xai/grok-4.7"];
+		let next = ["zzz/mock-4.7"];
 		let loads = 0;
 		const catalog = new ProviderModelCatalog(
 			async () => {
@@ -350,12 +350,12 @@ describe("ProviderModelCatalog", () => {
 			},
 			{ ttlMs: 1_000, now: time.now },
 		);
-		expect(await catalog.list()).toEqual(["xai/grok-4.7"]);
-		next = ["xai/grok-4.7", "xai/grok-5"];
+		expect(await catalog.list()).toEqual(["zzz/mock-4.7"]);
+		next = ["zzz/mock-4.7", "zzz/mock-5"];
 		time.advance(1_000);
-		expect(await catalog.list()).toEqual(["xai/grok-4.7"]);
+		expect(await catalog.list()).toEqual(["zzz/mock-4.7"]);
 		await Bun.sleep(1);
-		expect(await catalog.list()).toEqual(["xai/grok-4.7", "xai/grok-5"]);
+		expect(await catalog.list()).toEqual(["zzz/mock-4.7", "zzz/mock-5"]);
 		expect(loads).toBe(2);
 	});
 
@@ -369,9 +369,9 @@ describe("ProviderModelCatalog", () => {
 			{ waitMs: 5 },
 		);
 		expect(await catalog.list()).toEqual([]);
-		release?.(["xai/grok-4.7"]);
+		release?.(["zzz/mock-4.7"]);
 		await Bun.sleep(1);
-		expect(await catalog.list()).toEqual(["xai/grok-4.7"]);
+		expect(await catalog.list()).toEqual(["zzz/mock-4.7"]);
 	});
 
 	test("fails soft: errors log, back off, and keep the last good listing", async () => {
@@ -383,7 +383,7 @@ describe("ProviderModelCatalog", () => {
 			async () => {
 				loads++;
 				if (fail) throw new Error("gjc --list-models exited 1");
-				return ["xai/grok-4.7"];
+				return ["zzz/mock-4.7"];
 			},
 			{ ttlMs: 1_000, retryMs: 100, now: time.now, log: (line) => logs.push(line) },
 		);
@@ -395,12 +395,12 @@ describe("ProviderModelCatalog", () => {
 		expect(loads).toBe(1);
 		fail = false;
 		time.advance(1);
-		expect(await catalog.list()).toEqual(["xai/grok-4.7"]);
+		expect(await catalog.list()).toEqual(["zzz/mock-4.7"]);
 		fail = true;
 		time.advance(1_000);
-		expect(await catalog.list()).toEqual(["xai/grok-4.7"]);
+		expect(await catalog.list()).toEqual(["zzz/mock-4.7"]);
 		await Bun.sleep(1);
-		expect(await catalog.list()).toEqual(["xai/grok-4.7"]);
+		expect(await catalog.list()).toEqual(["zzz/mock-4.7"]);
 		expect(loads).toBe(3);
 	});
 
@@ -445,7 +445,7 @@ async function connect(
 }
 
 test("/model live-rebind keeps the session transcript and applies the new model to the next persistent turn", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-model-rebind-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-model-rebind-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home,
@@ -605,7 +605,7 @@ async function withLoopbackModelGateway(
 		logs: string[];
 	}) => Promise<void>,
 ): Promise<void> {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-model-refused-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-model-refused-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home,
@@ -856,7 +856,7 @@ async function withModelGateway<T>(
 		readonly channels?: GatewayConfig["channels"];
 	} = {},
 ): Promise<T> {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-model-choices-server-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-model-choices-server-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home,
@@ -926,9 +926,9 @@ async function modelChoicesOverSocket(
 }
 
 test("session.modelChoices appends gjc-listed provider models to the named choices", async () => {
-	expect(await modelChoicesOverSocket(async () => ["xai/grok-4.7", "openai-codex/gpt-6-luna"])).toMatchObject({
+	expect(await modelChoicesOverSocket(async () => ["zzz/mock-4.7", "openai-codex/gpt-6-luna"])).toMatchObject({
 		type: "response",
-		result: { choices: ["base", "openai-codex/gpt-6-luna", "xai/grok-4.7"] },
+		result: { choices: ["base", "openai-codex/gpt-6-luna", "zzz/mock-4.7"] },
 	});
 });
 
@@ -949,7 +949,7 @@ test("session.modelChoices keeps the named choices when the provider listing fai
 });
 
 test("#798 reload rebinds persisted default sessions without changing overrides or history", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-default-rebind-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-default-rebind-"));
 	const agentDir = join(home, "agent");
 	const writeConfig = (model: string) =>
 		Bun.write(join(home, "config.json"), JSON.stringify({ schemaVersion: 1, gjc: { agentDir }, model }));
@@ -1019,7 +1019,7 @@ test("#798 reload rebinds persisted default sessions without changing overrides 
 });
 
 test("#798 reload retries a model-refused inherited turn without unpausing an override", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-default-refusal-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-default-refusal-"));
 	const agentDir = join(home, "agent");
 	const writeConfig = (model?: string) =>
 		Bun.write(join(home, "config.json"), JSON.stringify({ schemaVersion: 1, gjc: { agentDir }, model }));
@@ -1101,7 +1101,7 @@ test("#798 reload retries a model-refused inherited turn without unpausing an ov
 });
 
 test("#798 reload updates monitor defaults while preserving per-monitor models", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-monitor-reload-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-monitor-reload-"));
 	const agentDir = join(home, "agent");
 	const writeConfig = (model: string) =>
 		Bun.write(join(home, "config.json"), JSON.stringify({ schemaVersion: 1, gjc: { agentDir }, model }));
@@ -1191,7 +1191,7 @@ test("session.modelChoices lists nothing to anyone but the owner (#796)", async 
 	let listed = 0;
 	const listProviderModels = async () => {
 		listed++;
-		return ["xai/grok-4.7"];
+		return ["zzz/mock-4.7"];
 	};
 	expect(await modelChoicesOverSocket(listProviderModels, "member-1")).toMatchObject({
 		type: "response",

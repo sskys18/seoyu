@@ -54,7 +54,7 @@ describe("resolveBaseRef", () => {
 	});
 
 	test("skips a configured branch that does not exist in this repository", async () => {
-		// gajae-way has no origin/dev: the configured default must not win by name.
+		// seoyu has no origin/dev: the configured default must not win by name.
 		const { runGit } = fakeGit({ "origin/main": SHA_MAIN }, "origin/main");
 		const resolved = await resolveBaseRef({ configuredRef: "origin/dev", runGit });
 		expect(resolved.baseRef).toBe("origin/main");

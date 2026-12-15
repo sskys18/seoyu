@@ -2,8 +2,8 @@ import type { Store } from "../store";
 import type { MonitorRegistry } from "./registry";
 
 /**
- * Default memory-maintenance monitors, seeded once per gateway database on
- * first boot (generic product behavior, not per-deployment setup):
+ * Built-in memory-maintenance monitor definitions. Boot seeds these only when
+ * `memory.seedDefaultMonitors` is explicitly enabled:
  * - memory.canonicalize every 6 hours: consolidate daily captures into the
  *   canonical memory axes.
  * - memory.audit daily: run the structural validator and report.
@@ -42,11 +42,13 @@ const LEGACY_SEEDED = new Set(["memory-canonicalize", "memory-audit"]);
 const seedFlag = (name: string) => `default_monitor_seeded:${name}`;
 
 /**
- * Seeds each default at most once per database. A default that already exists
- * (operator-created under the same name) is recorded as seeded, so removing it
- * later is final too.
+ * Seeds each default at most once per database when explicitly enabled. A
+ * disabled call leaves records and seed flags untouched. A default that already
+ * exists (operator-created under the same name) is recorded as seeded, so
+ * removing it later is final too.
  */
-export function seedDefaultMonitors(registry: MonitorRegistry, database: Store): number {
+export function seedDefaultMonitors(registry: MonitorRegistry, database: Store, enabled: boolean): number {
+	if (!enabled) return 0;
 	const existingNames = new Set(registry.list().map((monitor) => monitor.name));
 	const legacy = database.core.metaGet(LEGACY_SEED_FLAG) !== undefined;
 	const at = new Date().toISOString();

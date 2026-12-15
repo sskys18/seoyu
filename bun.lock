@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "gajae-way",
+      "name": "seoyu",
       "devDependencies": {
         "@biomejs/biome": "2.5.2",
         "@types/bun": "^1.3.14",
@@ -55,7 +55,7 @@
       "name": "@gajae-gateway/cli",
       "version": "0.5.4",
       "bin": {
-        "gajaeway": "./dist/main.js",
+        "seoyu": "./dist/main.js",
       },
       "dependencies": {
         "@gajae-gateway/protocol": "workspace:*",
@@ -76,7 +76,7 @@
       "name": "@gajae-gateway/gateway",
       "version": "0.1.0",
       "bin": {
-        "gajaeway-gateway": "./src/main.ts",
+        "seoyu-gateway": "./src/main.ts",
       },
       "dependencies": {
         "@gajae-gateway/home": "workspace:*",

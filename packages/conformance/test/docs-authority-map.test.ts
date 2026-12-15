@@ -20,8 +20,8 @@ const FORBIDDEN_RULES: readonly ForbiddenRule[] = [
 	{ id: "adapter-discord.pid", pattern: /adapter-discord\.pid/i, positive: "adapter-discord.pid" },
 	{ id: "memory-receipts.jsonl", pattern: /memory-receipts\.jsonl/i, positive: "memory-receipts.jsonl" },
 	{ id: "gjc-authority-cutover", pattern: /gjc-authority-cutover/i, positive: "gjc-authority-cutover" },
-	{ id: "ops restore", pattern: /\bops\s+restore\b/i, positive: "gajaeway ops restore <backup>" },
-	{ id: "ops upgrade", pattern: /\bops\s+upgrade\b/i, positive: "gajaeway ops upgrade" },
+	{ id: "ops restore", pattern: /\bops\s+restore\b/i, positive: "seoyu ops restore <backup>" },
+	{ id: "ops upgrade", pattern: /\bops\s+upgrade\b/i, positive: "seoyu ops upgrade" },
 	{ id: "GJC_EXECUTABLE", pattern: /GJC_EXECUTABLE/i, positive: "GJC_EXECUTABLE=/path/to/gjc" },
 	{ id: "BrokerSpawnerGuard", pattern: /BrokerSpawnerGuard/i, positive: "BrokerSpawnerGuard was removed" },
 ];
@@ -107,7 +107,7 @@ describe("current-state authority documentation", () => {
 			"docs/architecture.md",
 			"docs/deployment.md",
 			"docs/memory.md",
-			"docs/runbooks/gajaeway-v1.md",
+			"docs/runbooks/seoyu-v1.md",
 			"packages/gateway/src/persona/self-ops/config-and-restarts.md",
 			"packages/gateway/src/persona/self-ops/service-control.md",
 		])
@@ -126,7 +126,7 @@ describe("current-state authority documentation", () => {
 	}
 
 	test("canonical offline restore syntax is not confused with an obsolete ops verb", () => {
-		expect(forbiddenMatches("gajaeway-gateway restore /backup/gateway.db --abort")).toEqual([]);
+		expect(forbiddenMatches("seoyu-gateway restore /backup/gateway.db --abort")).toEqual([]);
 	});
 
 	test("architecture contains the required Authority Map headers", () => {

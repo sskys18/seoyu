@@ -4,16 +4,14 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { launchRestartStack } from "../../src/restart-stack";
 
-const home = process.env.GAJAEWAY_HOME;
-if (!home) throw new Error("fixture needs GAJAEWAY_HOME");
+const home = process.env.SEOYU_HOME;
+if (!home) throw new Error("fixture needs SEOYU_HOME");
 
-// Fail loudly if GAJAEWAY_HOME is not a temporary test directory.
+// Fail loudly if SEOYU_HOME is not a temporary test directory.
 // This prevents the fixture from accidentally touching real system files like ~/Library/LaunchAgents.
-// Test directories are created by mkdtemp and will contain "gajaeway-restart" in their path.
-if (!home.includes("gajaeway-restart")) {
-	throw new Error(
-		`fixture GAJAEWAY_HOME must be a test temp directory (should contain 'gajaeway-restart'), got: ${home}`,
-	);
+// Test directories are created by mkdtemp and will contain "seoyu-restart" in their path.
+if (!home.includes("seoyu-restart")) {
+	throw new Error(`fixture SEOYU_HOME must be a test temp directory (should contain 'seoyu-restart'), got: ${home}`);
 }
 
 const launchAgentsDir = join(home, "Library", "LaunchAgents");

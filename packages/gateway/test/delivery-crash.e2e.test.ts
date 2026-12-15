@@ -25,7 +25,7 @@ async function start(): Promise<string> {
 	child = Bun.spawn({
 		cmd: ["bun", "packages/gateway/test/daemon-entry.ts"],
 		cwd: join(import.meta.dir, "../../.."),
-		env: { ...process.env, GAJAEWAY_HOME: home },
+		env: { ...process.env, SEOYU_HOME: home },
 		stdout: "ignore",
 		stderr: "inherit",
 	});
@@ -75,7 +75,7 @@ async function waitFor(frames: any[], predicate: (frame: any) => boolean) {
 test("inflight platform delivery is duplicate-labeled after a process crash", async () => {
 	// The gateway resolves the persona workspace to its canonical path (#396); on
 	// macOS tmpdir() sits behind the /var -> /private/var symlink.
-	home = await realpath(await mkdtemp(join(tmpdir(), "gajaeway-crash-")));
+	home = await realpath(await mkdtemp(join(tmpdir(), "seoyu-crash-")));
 	const first = await client(await start());
 	first.send({
 		v: "0.1",

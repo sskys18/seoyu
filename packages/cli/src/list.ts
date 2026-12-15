@@ -2,7 +2,7 @@ import type { MonitorRecord, MonitorScheduleProjection } from "@gajae-gateway/pr
 import { originKey } from "@gajae-gateway/protocol";
 
 /**
- * Presentation layer for `gajaeway monitors list` / `sessions list`.
+ * Presentation layer for `seoyu monitors list` / `sessions list`.
  *
  * Rendering contract:
  * - Default output is a padded column table, one record per line, so agent

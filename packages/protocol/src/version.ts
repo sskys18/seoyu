@@ -1,5 +1,5 @@
 /**
- * gajaeway-owned protocol profile versioning (plan §1 driver 1, ARCH-006).
+ * seoyu-owned protocol profile versioning (plan §1 driver 1, ARCH-006).
  *
  * The wire `profileVersion` is distinct from any package semver. Pre-1.0 the
  * profile is explicitly unstable: breaking changes require a new profile

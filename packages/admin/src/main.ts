@@ -12,20 +12,20 @@ import { ADMIN_USAGE, USAGE_EXIT_CODE, usageFor } from "./cli";
 import { AdminGateway } from "./gateway";
 import { startAdminServer } from "./server";
 
-function gajaewayHome(): string {
-	return process.env.GAJAEWAY_HOME ?? `${process.env.HOME ?? "~"}/.gajaeway`;
+function seoyuHome(): string {
+	return process.env.SEOYU_HOME ?? `${process.env.HOME ?? "~"}/.seoyu`;
 }
 
 function socketPath(): string {
-	return process.env.GAJAEWAY_SOCKET ?? `${gajaewayHome()}/gateway.sock`;
+	return process.env.SEOYU_SOCKET ?? `${seoyuHome()}/gateway.sock`;
 }
 
 function adminPort(): number {
-	const raw = process.env.GAJAEWAY_ADMIN_PORT;
+	const raw = process.env.SEOYU_ADMIN_PORT;
 	if (raw === undefined) return 8788;
 	const port = Number(raw);
 	if (!Number.isInteger(port) || port < 1 || port > 65_535) {
-		throw new Error(`GAJAEWAY_ADMIN_PORT must be a port number, got ${JSON.stringify(raw)}`);
+		throw new Error(`SEOYU_ADMIN_PORT must be a port number, got ${JSON.stringify(raw)}`);
 	}
 	return port;
 }
@@ -53,11 +53,11 @@ const server = startAdminServer({
 			for (const off of offs) off();
 		};
 	},
-	auditLog: jsonlAuditLog(`${gajaewayHome()}/admin-audit.jsonl`),
+	auditLog: jsonlAuditLog(`${seoyuHome()}/admin-audit.jsonl`),
 	port,
 });
 
-console.error(`gajaeway console on ${server.url} (gateway ${socket})`);
+console.error(`seoyu console on ${server.url} (gateway ${socket})`);
 
 const shutdown = (): void => {
 	server.stop();

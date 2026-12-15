@@ -31,7 +31,7 @@ afterEach(async () => {
 });
 
 async function fixture() {
-	const root = await mkdtemp(join(tmpdir(), "gajaeway-restore-"));
+	const root = await mkdtemp(join(tmpdir(), "seoyu-restore-"));
 	roots.push(root);
 	const home = join(root, "home");
 	await mkdir(home);
@@ -103,7 +103,7 @@ async function faultRestore(
 		process.exitCode = await runRestore(${JSON.stringify(backup)}, { home: ${JSON.stringify(home)} });
 	`;
 	const child = Bun.spawn([process.execPath, "--eval", script], {
-		env: { ...process.env, GAJAEWAY_TEST_RESTORE_FAULT: point },
+		env: { ...process.env, SEOYU_TEST_RESTORE_FAULT: point },
 		stdout: "ignore",
 		stderr: "ignore",
 	});

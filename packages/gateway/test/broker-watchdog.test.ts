@@ -215,7 +215,7 @@ test("a throwing probe counts as a failure and abort stops the watch quietly", a
 });
 
 test("a watchdog restart ends session-host descendants with the broker process group", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-broker-process-group-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-broker-process-group-"));
 	const brokerPath = join(directory, "broker.sh");
 	const hostPath = join(directory, "session-host.sh");
 	const readyPath = join(directory, "ready");

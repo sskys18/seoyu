@@ -22,10 +22,10 @@ export interface MigrateOptions {
 
 /**
  * Main migration entry point. Detects the source type (Hermes or OpenClaw),
- * reads its configuration, and writes the gajae-way-compatible output.
+ * reads its configuration, and writes the seoyu-compatible output.
  */
 export async function migrate(options: MigrateOptions): Promise<void> {
-	const targetHome = expandHome(options.target ?? process.env.GAJAEWAY_HOME ?? `${process.env.HOME ?? "~"}/.gajaeway`);
+	const targetHome = expandHome(options.target ?? process.env.SEOYU_HOME ?? `${process.env.HOME ?? "~"}/.seoyu`);
 	if (options.dryRun) return migrateUnlocked(options, targetHome);
 
 	let lease: Lease;

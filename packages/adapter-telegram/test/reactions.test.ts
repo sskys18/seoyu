@@ -386,14 +386,18 @@ test("treats a network failure after dispatch as ambiguous", async () => {
 	}
 });
 
-test("asks Telegram for message_reaction updates while keeping plain messages", async () => {
+test("asks Telegram for message, message_reaction, and callback_query updates", async () => {
 	const bodies: Array<Record<string, unknown>> = [];
 	const bot = new TelegramBotApi("not-a-real-token", async (_url, init) => {
 		bodies.push(JSON.parse(String(init?.body)));
 		return Response.json({ ok: true, result: [] });
 	});
 	await bot.getUpdates(12);
-	expect(bodies[0]).toEqual({ timeout: 30, allowed_updates: ["message", "message_reaction"], offset: 12 });
+	expect(bodies[0]).toEqual({
+		timeout: 30,
+		allowed_updates: ["message", "message_reaction", "callback_query"],
+		offset: 12,
+	});
 });
 
 test("describes an added reaction, a removed reaction, and ignores our own bot", () => {
@@ -542,7 +546,7 @@ function reactionUpdate(
 }
 
 async function temporaryHome(): Promise<string> {
-	return mkdtemp(join(tmpdir(), "gajaeway-telegram-reactions-"));
+	return mkdtemp(join(tmpdir(), "seoyu-telegram-reactions-"));
 }
 
 function mockGateway(requests: Array<{ verb: string; params: unknown }>): GatewayClientLike {

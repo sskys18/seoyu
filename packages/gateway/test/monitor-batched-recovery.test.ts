@@ -21,7 +21,7 @@ afterEach(async () => {
 });
 
 async function harness(respond: SessionPortResponder) {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-monitor-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-monitor-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const registry = new MonitorRegistry(database);
 	const monitor = registry.add({
@@ -123,7 +123,7 @@ test("a mid-batch fence failure never leaves a coalesced authoring pointer half-
 	// pointer that no longer covers the batch, rejects it, and re-authors events
 	// whose work already ran. The fence and the whole batch's pointer retirement
 	// must commit (or roll back) together.
-	const fenceHome = await mkdtemp(join(tmpdir(), "gajaeway-monitor-fence-"));
+	const fenceHome = await mkdtemp(join(tmpdir(), "seoyu-monitor-fence-"));
 	const db = await Store.open(join(fenceHome, "gateway.db"));
 	const propagatorRef: { current?: MonitorPropagator } = {};
 	try {
@@ -180,7 +180,7 @@ test("a mid-batch fence failure never leaves a coalesced authoring pointer half-
 });
 
 test("historical recovery probes a shared batch once before an independent operation, including after restart", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-monitor-history-batch-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-monitor-history-batch-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const db = database;
 	const registry = new MonitorRegistry(db);

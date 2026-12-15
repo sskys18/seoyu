@@ -66,7 +66,7 @@ function gatewayConfig(): GatewayConfig {
 }
 
 async function startGateway(port: ScriptedSessionPort) {
-	if (!directory) directory = await mkdtemp(join(tmpdir(), "gajaeway-post-"));
+	if (!directory) directory = await mkdtemp(join(tmpdir(), "seoyu-post-"));
 	const config = gatewayConfig();
 	database = await Store.open(config.dbPath);
 	attachTestBrokerOwnership(database, port, join(directory, "agent"));

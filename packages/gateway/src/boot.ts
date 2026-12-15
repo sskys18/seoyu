@@ -29,7 +29,7 @@ export interface BootGatewayOptions {
 	readonly overrides?: ConfigOverrides;
 	/** Test/deployment seam for the shared user's SDK client. */
 	readonly broker?: Partial<Omit<GlobalGjcClientDependencies, "agentDir">>;
-	/** Explicit home is useful for isolated boot tests; normal startup uses GAJAEWAY_HOME. */
+	/** Explicit home is useful for isolated boot tests; normal startup uses SEOYU_HOME. */
 	readonly home?: string;
 
 	/** How long boot waits for an unavailable shared broker before exiting; see {@link waitForBroker}. */
@@ -153,9 +153,9 @@ export async function bootGateway(options: BootGatewayOptions = {}): Promise<Boo
 			await waitForBroker("preflight", () => client.preflight(), options.brokerWait);
 			const persona = new PersonaLoader(config.home);
 			await persona.ensureWorkspace();
-			// Opt-out skips seeding before the runtime starts, without consuming seed
-			// flags or changing existing monitors. Unset preserves the seed-once default.
-			if (config.memory?.seedDefaultMonitors !== false) seedDefaultMonitors(new MonitorRegistry(database), database);
+			// Built-in monitors are opt-in. Unset and false skip seeding without
+			// consuming seed flags or changing existing monitors.
+			seedDefaultMonitors(new MonitorRegistry(database), database, config.memory?.seedDefaultMonitors === true);
 			const ledger = new DeliveryService(database);
 			// Holds escalated by an older gateway have no retention link yet; link
 			// them before the first prune, or a confirmed notice near the cutoff is

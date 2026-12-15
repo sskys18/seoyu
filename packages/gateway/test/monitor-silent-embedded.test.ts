@@ -33,7 +33,7 @@ async function harness(
 		onReadinessSuccess?: (input: { originKey: string; at: number }) => void;
 	} = {},
 ) {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-silent-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-silent-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const registry = new MonitorRegistry(database);
 	const monitor = registry.add({

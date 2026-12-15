@@ -10,7 +10,7 @@ import { Store } from "../src/store";
 import { sessionPortFromScript } from "./session-port.fake";
 
 test("event-type sessions persist until their explicit epoch is bumped", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-eventtype-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-eventtype-"));
 	try {
 		const database = await Store.open(join(directory, "gateway.db"));
 		const registry = new MonitorRegistry(database);

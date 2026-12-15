@@ -16,7 +16,7 @@ afterEach(async () => {
 });
 
 async function setup(): Promise<GatewayConfig> {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-bootstrap-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-bootstrap-"));
 	await mkdir(join(home, "workspace"), { recursive: true });
 	await mkdir(join(home, "memory", "channels"), { recursive: true });
 	return {

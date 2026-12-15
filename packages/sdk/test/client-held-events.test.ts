@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { encodeFrame, PROFILE_VERSION } from "@gajae-gateway/protocol";
-import { GajaewayClient } from "../src/client";
+import { SeoyuClient } from "../src/client";
 
 for (const count of [2, 1001]) {
 	test(`RT-SLACK-32 first SDK subscriber receives newest held events in order (${count})`, async () => {
@@ -11,7 +11,7 @@ for (const count of [2, 1001]) {
 			},
 		});
 		let helloCount = 0;
-		const client = await GajaewayClient.connectStdio({
+		const client = await SeoyuClient.connectStdio({
 			readable,
 			writable: {
 				write(data) {

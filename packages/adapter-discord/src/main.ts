@@ -17,7 +17,7 @@ import {
 	type ReactionAction,
 	type SessionModelChoicesResult,
 } from "@gajae-gateway/protocol";
-import { GajaewayClient } from "@gajae-gateway/sdk";
+import { SeoyuClient } from "@gajae-gateway/sdk";
 import { AttachmentBuilder, Client, GatewayIntentBits, MessageFlags, Partials } from "discord.js";
 import pkg from "../package.json";
 import {
@@ -1813,7 +1813,7 @@ export type RecoveredSendResult =
 	| { readonly verdict: "unavailable"; readonly failure: RecoveryFailureClass; readonly summary: string };
 
 export class ReconnectingGateway {
-	#client: GajaewayClient | undefined;
+	#client: SeoyuClient | undefined;
 	#reconnecting = false;
 	#attempt = 0;
 	#deliveryOff: (() => void) | undefined;
@@ -1840,7 +1840,7 @@ export class ReconnectingGateway {
 		readonly status?: WorkingStatus,
 		readonly recoveryCursorPath: string = defaultRecoveryCursorPath(),
 		readonly getBotUser: () => unknown = () => undefined,
-		initialClient?: GajaewayClient,
+		initialClient?: SeoyuClient,
 		/** Injectable only so tests do not pay real recovery backoff. */
 		readonly sleep: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 		readonly speech?: DiscordSpeechPorts,
@@ -1912,7 +1912,7 @@ export class ReconnectingGateway {
 	}
 
 	/** Test seam: the link came back with this client (what connect() does after a successful socket open). */
-	adoptClient(client: GajaewayClient): void {
+	adoptClient(client: SeoyuClient): void {
 		this.#client = client;
 		this.#attempt = 0;
 		void this.downAlarm?.up();
@@ -1958,8 +1958,8 @@ export class ReconnectingGateway {
 					),
 			};
 			const client = initial
-				? await GajaewayClient.connectSocketWithBackoff(this.socketPath, options)
-				: await GajaewayClient.connectSocket(this.socketPath, options);
+				? await SeoyuClient.connectSocketWithBackoff(this.socketPath, options)
+				: await SeoyuClient.connectSocket(this.socketPath, options);
 			this.#client = client;
 			this.#everConnected = true;
 			this.#attempt = 0;
@@ -2673,7 +2673,7 @@ export class ReconnectingGateway {
 		};
 	}
 
-	private monitor(client: GajaewayClient, strikes = 0): void {
+	private monitor(client: SeoyuClient, strikes = 0): void {
 		setTimeout(
 			() => {
 				if (this.#client !== client) return;
@@ -2707,7 +2707,7 @@ export class ReconnectingGateway {
 }
 
 function defaultGatewaySocket(): string {
-	return `${process.env.GAJAEWAY_HOME ?? `${process.env.HOME ?? "~"}/.gajaeway`}/gateway.sock`;
+	return `${process.env.SEOYU_HOME ?? `${process.env.HOME ?? "~"}/.seoyu`}/gateway.sock`;
 }
 
 function escapeRegExp(value: string): string {
@@ -2832,13 +2832,13 @@ export async function runDiscordAdapterWithLease<T>(home: string, start: (lease:
 }
 
 export const DISCORD_USAGE = [
-	"usage: gajaeway-discord [--help] [--version]",
+	"usage: seoyu-discord [--help] [--version]",
 	"",
 	"Runs the Discord adapter in the foreground. Configuration is read from",
-	"$GAJAEWAY_HOME/adapter-discord.json; one instance at a time per home.",
+	"$SEOYU_HOME/adapter-discord.json; one instance at a time per home.",
 ].join("\n");
 
-/** Usage errors exit 2, as `gajaeway-gateway` does; 1 stays a runtime failure. */
+/** Usage errors exit 2, as `seoyu-gateway` does; 1 stays a runtime failure. */
 export const USAGE_EXIT_CODE = 2;
 
 export type DiscordArgv =
@@ -2856,7 +2856,7 @@ export function parseDiscordArgs(args: readonly string[]): DiscordArgv {
 	if (args.length === 0) return { kind: "run" };
 	if (args.length === 1 && (args[0] === "--help" || args[0] === "-h")) return { kind: "help" };
 	if (args.length === 1 && (args[0] === "--version" || args[0] === "-v")) return { kind: "version" };
-	return { kind: "usage", message: `gajaeway-discord: unexpected argument ${args[0]}\n${DISCORD_USAGE}` };
+	return { kind: "usage", message: `seoyu-discord: unexpected argument ${args[0]}\n${DISCORD_USAGE}` };
 }
 
 if (import.meta.main) {

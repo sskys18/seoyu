@@ -17,6 +17,21 @@ export function telegramMessageOrigin(message: TelegramMessageOriginShape): Orig
 	const chatId = String(message.chat.id);
 	if (message.chat.type === "private") {
 		if (!message.from) throw new Error(`Telegram private chat ${chatId} has no sender id`);
+		if (message.is_topic_message && message.message_thread_id !== undefined) {
+			if (
+				!/^[1-9]\d*$/.test(chatId) ||
+				String(message.from.id) !== chatId ||
+				!Number.isSafeInteger(message.message_thread_id) ||
+				message.message_thread_id <= 0
+			)
+				throw new Error("Invalid private Telegram topic");
+			return {
+				platform: "telegram",
+				kind: "dm",
+				conversationId: `${chatId}.${message.message_thread_id}`,
+				peerId: chatId,
+			};
+		}
 		return { platform: "telegram", kind: "dm", conversationId: chatId, peerId: String(message.from.id) };
 	}
 	if (

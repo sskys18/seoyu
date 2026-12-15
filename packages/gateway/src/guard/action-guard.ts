@@ -14,28 +14,26 @@ export type ActionGuardResult =
  */
 export class ActionGuard {
 	readonly #home: string;
-	readonly #gajaewayHome: string;
+	readonly #seoyuHome: string;
 	readonly mode: ActionGuardMode;
 
-	constructor(
-		options: { readonly mode?: ActionGuardMode; readonly home?: string; readonly gajaewayHome?: string } = {},
-	) {
+	constructor(options: { readonly mode?: ActionGuardMode; readonly home?: string; readonly seoyuHome?: string } = {}) {
 		this.mode = options.mode ?? "permissive";
 		this.#home = resolve(options.home ?? homedir());
-		this.#gajaewayHome = resolve(options.gajaewayHome ?? process.env.GAJAEWAY_HOME ?? `${this.#home}/.gajaeway`);
+		this.#seoyuHome = resolve(options.seoyuHome ?? process.env.SEOYU_HOME ?? `${this.#home}/.seoyu`);
 	}
 
 	checkCommand(command: string): ActionGuardResult {
 		if (isUnrecoverable(command))
 			return { refused: true, floor: "unrecoverable", reason: "unrecoverable command floor" };
-		if (violatesPathScope(command, this.#home, this.#gajaewayHome))
+		if (violatesPathScope(command, this.#home, this.#seoyuHome))
 			return { refused: true, floor: "path-scope", reason: "recursive deletion path is outside permitted scope" };
 		return { allowed: true };
 	}
 }
 
 export const ACTION_GUARD_SYSTEM_NOTICE =
-	"Never execute unrecoverable commands or recursively delete $HOME itself or absolute paths outside $HOME and $GAJAEWAY_HOME. These safety floors are unoverridable. Never launch gjc sessions directly from a turn (tmux/nohup/setsid gjc, gjc -p, gjc sdk session create): delegated long coding work uses gateway work.start (optionally with a model preset), work.status for read-only observation, and work.steer for an open attempt; an accepted start receipt is not completion. A caller timeout or disconnect does not cancel admission or settle the worker; unknown work lane, a missing attempt or an older attempt does not prove a lost request will not be admitted. Observe and reconcile the original request; never blindly retry, even with the same name, which is not an idempotency key. Use work.retire only after the attempt settles and ownership is proven. When the owner adds a standing prohibition or constraint mid-conversation, register it with `gajaeway work directive add <text>`: it is steered into this conversation's running lanes and prepended to every later lane start. Synchronous work.run is response-only. Only gateway-owned lanes are counted against the lane cap, indexed, and retired. Delegated lanes report to you, not to chat: a work.start lane is bound to this conversation, and its settled result arrives here as an internal lane report turn (not from a human). Lane -> you -> human is the formal path; relay what the conversation needs in your own words, or answer [SILENT].";
+	"Never execute unrecoverable commands or recursively delete $HOME itself or absolute paths outside $HOME and $SEOYU_HOME. These safety floors are unoverridable. Never launch gjc sessions directly from a turn (tmux/nohup/setsid gjc, gjc -p, gjc sdk session create): delegated long coding work uses gateway work.start (optionally with a model preset), work.status for read-only observation, and work.steer for an open attempt; an accepted start receipt is not completion. A caller timeout or disconnect does not cancel admission or settle the worker; unknown work lane, a missing attempt or an older attempt does not prove a lost request will not be admitted. Observe and reconcile the original request; never blindly retry, even with the same name, which is not an idempotency key. Use work.retire only after the attempt settles and ownership is proven. When the owner adds a standing prohibition or constraint mid-conversation, register it with `seoyu work directive add <text>`: it is steered into this conversation's running lanes and prepended to every later lane start. Synchronous work.run is response-only. Only gateway-owned lanes are counted against the lane cap, indexed, and retired. Delegated lanes report to you, not to chat: a work.start lane is bound to this conversation, and its settled result arrives here as an internal lane report turn (not from a human). Lane -> you -> human is the formal path; relay what the conversation needs in your own words, or answer [SILENT].";
 
 function isUnrecoverable(command: string): boolean {
 	return (
@@ -49,7 +47,7 @@ function isUnrecoverable(command: string): boolean {
 	);
 }
 
-function violatesPathScope(command: string, home: string, gajaewayHome: string): boolean {
+function violatesPathScope(command: string, home: string, seoyuHome: string): boolean {
 	const match =
 		/(?:^|[;&|]\s*)rm\s+(?:-[A-Za-z]*[rR][A-Za-z]*\s+|--recursive\s+)(?:--[^\s]+\s+)*(~\/[^\s;|&]*|~|\/[^\s;|&]*)/g;
 	for (const found of command.matchAll(match)) {
@@ -57,7 +55,7 @@ function violatesPathScope(command: string, home: string, gajaewayHome: string):
 		if (!raw) continue;
 		if (!raw.startsWith("/") && raw !== "~" && !raw.startsWith("~/")) continue;
 		const target = raw === "~" ? home : raw.startsWith("~/") ? resolve(home, raw.slice(2)) : resolve(raw);
-		if (target === home || (!within(target, home) && !within(target, gajaewayHome))) return true;
+		if (target === home || (!within(target, home) && !within(target, seoyuHome))) return true;
 	}
 	return false;
 }

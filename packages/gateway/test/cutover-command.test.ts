@@ -16,7 +16,7 @@ afterEach(async () => {
 });
 
 async function fixture() {
-	const root = await mkdtemp(join(tmpdir(), "gajaeway-cutover-"));
+	const root = await mkdtemp(join(tmpdir(), "seoyu-cutover-"));
 	homes.push(root);
 	const home = join(root, "home");
 	const oldAgent = join(root, "old-agent");
@@ -66,7 +66,7 @@ test("cutover backs up, exports open work, then quarantines under one lease", as
 	}
 	const exported = JSON.parse(await readFile(exportPath, "utf8"));
 	expect(exported).toMatchObject({
-		kind: "gajaeway.open-work-export",
+		kind: "seoyu.open-work-export",
 		version: 1,
 		reason: "cutover",
 		counts: { inbound: 1 },

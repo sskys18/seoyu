@@ -18,9 +18,9 @@ async function run(killPoint?: string, recover = false): Promise<number> {
 		cwd: join(import.meta.dir, "../../.."),
 		env: {
 			...process.env,
-			GAJAEWAY_HOME: home,
-			...(killPoint ? { GAJAEWAY_MEMORY_KILL_POINT: killPoint } : {}),
-			...(recover ? { GAJAEWAY_MEMORY_RUNNER_MODE: "recover" } : {}),
+			SEOYU_HOME: home,
+			...(killPoint ? { SEOYU_MEMORY_KILL_POINT: killPoint } : {}),
+			...(recover ? { SEOYU_MEMORY_RUNNER_MODE: "recover" } : {}),
 		},
 		stdout: "ignore",
 		stderr: "ignore",
@@ -37,7 +37,7 @@ async function intent() {
 }
 
 async function trailerCommits(id: string): Promise<string[]> {
-	const child = Bun.spawn(["git", "log", "--format=%H", "--grep", `Gajaeway-Mutation-Id: ${id}`], {
+	const child = Bun.spawn(["git", "log", "--format=%H", "--grep", `Seoyu-Mutation-Id: ${id}`], {
 		cwd: memoryRoot(home),
 		stdout: "pipe",
 		stderr: "ignore",
@@ -48,7 +48,7 @@ async function trailerCommits(id: string): Promise<string[]> {
 }
 
 test("quarantined memory intents persist their reason in the database and log it", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-memory-quarantine-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-memory-quarantine-"));
 	const database = await Store.open(join(home, "gateway.db"));
 	const id = "invalid-memory-intent";
 	const origin = { platform: "discord", kind: "channel", conversationId: "C1" } as const;
@@ -85,7 +85,7 @@ for (const [name, killPoint] of [
 	["M3", "after-commit"],
 ] as const) {
 	test(`${name} real process kill recovers closure intent exactly once`, async () => {
-		home = await mkdtemp(join(tmpdir(), "gajaeway-memory-crash-"));
+		home = await mkdtemp(join(tmpdir(), "seoyu-memory-crash-"));
 		expect(await run(killPoint)).not.toBe(0);
 		const before = await intent();
 		if (name === "M1") {

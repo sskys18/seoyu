@@ -1,0 +1,16 @@
+**
+!package.json
+!bun.lock
+!tsconfig.json
+!biome.json
+!bunfig.toml
+!packages/
+!packages/**
+!scripts/
+!scripts/**
+**/node_modules
+**/dist
+**/.env*
+**/.git
+**/.gjc
+**/evidence

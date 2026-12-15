@@ -11,7 +11,7 @@ const quiet = { log: () => {}, error: () => {} };
 
 let home: string;
 beforeAll(async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-down-alert-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-down-alert-"));
 });
 afterAll(async () => {
 	await rm(home, { recursive: true, force: true });
@@ -157,7 +157,7 @@ test("config resolves the log file next to the config and rejects a malformed se
 	const write = (section: unknown) =>
 		writeFile(join(home, "adapter-discord.json"), JSON.stringify({ tokenFile: "token", gatewayDownAlert: section }));
 	await write({ channelId: "room", mentionUserId: "morgan", logFile: "gateway.stderr.log" });
-	const loaded = await loadDiscordAdapterConfig({ GAJAEWAY_HOME: home });
+	const loaded = await loadDiscordAdapterConfig({ SEOYU_HOME: home });
 	expect(loaded.gatewayDownAlert).toEqual({
 		channelId: "room",
 		mentionUserId: "morgan",
@@ -165,7 +165,7 @@ test("config resolves the log file next to the config and rejects a malformed se
 	});
 	for (const bad of [{}, { channelId: "" }, { channelId: "room", afterMs: 0 }, { channelId: "room", logFile: 7 }]) {
 		await write(bad);
-		await expect(loadDiscordAdapterConfig({ GAJAEWAY_HOME: home })).rejects.toThrow("gatewayDownAlert");
+		await expect(loadDiscordAdapterConfig({ SEOYU_HOME: home })).rejects.toThrow("gatewayDownAlert");
 	}
 });
 

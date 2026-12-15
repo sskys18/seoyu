@@ -52,7 +52,7 @@ const CHANNEL_ORIGIN = { platform: "discord", kind: "channel", conversationId: "
 const as = (authorId: string) => ({ mentioned: true, group: true, authorId });
 
 async function startGateway(): Promise<{ config: GatewayConfig; database: Store }> {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-discord-app-owner-e2e-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-discord-app-owner-e2e-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -143,7 +143,7 @@ test("lookup failure stays fail closed: the refusal names ownerTarget", async ()
 });
 
 test("an explicit ownerTarget overrides the app owners: the app owner is refused when it differs", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-discord-app-owner-explicit-e2e-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-discord-app-owner-explicit-e2e-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -274,7 +274,7 @@ test("after a disconnect the owner set refreshes and a removed member is revoked
 });
 
 test("channel ownerTarget with explicit owner: configured owner may /model, app owner is rejected, non-owner members rejected", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-channel-owner-explicit-e2e-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-channel-owner-explicit-e2e-"));
 	const CONFIGURED_OWNER = "2000000000000000002";
 	const config: GatewayConfig = {
 		schemaVersion: 1,
@@ -335,7 +335,7 @@ test("channel ownerTarget with explicit owner: configured owner may /model, app 
 });
 
 test("DM ownerTarget keeps working unchanged: peerId takes precedence over adapter owners", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-dm-owner-unchanged-e2e-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-dm-owner-unchanged-e2e-"));
 	const DM_OWNER = "4000000000000000004";
 	const config: GatewayConfig = {
 		schemaVersion: 1,
@@ -385,7 +385,7 @@ test("DM ownerTarget keeps working unchanged: peerId takes precedence over adapt
 });
 
 test("channel ownerTarget without explicit owner field: fails closed, no access to anyone", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-channel-owner-no-field-e2e-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-channel-owner-no-field-e2e-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,

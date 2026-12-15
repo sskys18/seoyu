@@ -46,7 +46,7 @@ afterEach(async () => {
 
 /** Every git command run through PATH leaves a 30s holder on its stdout and stderr. */
 async function holdGitOutputOpen(): Promise<void> {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-memory-git-output-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-memory-git-output-"));
 	const realGit = Bun.which("git");
 	if (!realGit) throw new Error("git is required");
 	const bin = join(home, "bin");
@@ -87,7 +87,7 @@ test("a capture closes and shutdown drains while every git helper holds its outp
 		expect(queue.failures).toBe(0);
 		expect(errors).not.toHaveBeenCalled();
 		expect(database.memory.get(id)).toMatchObject({ state: "receipted", attempts: 1 });
-		const commits = await memoryGit(memoryRoot(home), ["log", "--format=%H", "--grep", `Gajaeway-Mutation-Id: ${id}`]);
+		const commits = await memoryGit(memoryRoot(home), ["log", "--format=%H", "--grep", `Seoyu-Mutation-Id: ${id}`]);
 		expect(commits.split("\n").filter(Boolean)).toHaveLength(1);
 	} finally {
 		errors.mockRestore();
@@ -114,7 +114,7 @@ function spawnWithLostExit() {
 }
 
 test("git that exits while Bun never reports the exit still returns its result", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-memory-git-output-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-memory-git-output-"));
 	const root = join(home, "repo");
 	await mkdir(root);
 	const spawn = spawnWithLostExit();
@@ -128,7 +128,7 @@ test("git that exits while Bun never reports the exit still returns its result",
 }, 20_000);
 
 test("a capture closes and the queue drains while Bun never reports git's exit", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-memory-git-output-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-memory-git-output-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const queue = new MemoryClosureQueue(database, home);
 	const spawn = spawnWithLostExit();
@@ -142,12 +142,12 @@ test("a capture closes and the queue drains while Bun never reports git's exit",
 	}
 	expect(queue.failures).toBe(0);
 	expect(database.memory.get(id)).toMatchObject({ state: "receipted", attempts: 1 });
-	const commits = await memoryGit(memoryRoot(home), ["log", "--format=%H", "--grep", `Gajaeway-Mutation-Id: ${id}`]);
+	const commits = await memoryGit(memoryRoot(home), ["log", "--format=%H", "--grep", `Seoyu-Mutation-Id: ${id}`]);
 	expect(commits.split("\n").filter(Boolean)).toHaveLength(1);
 }, 20_000);
 
 test("a shell killed before it records git's status fails with the shell's exit", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-memory-git-output-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-memory-git-output-"));
 	const bin = join(home, "bin");
 	await mkdir(bin);
 	await writeFile(join(bin, "git"), "#!/bin/sh\nkill -9 $PPID\nexit 0\n");
@@ -157,7 +157,7 @@ test("a shell killed before it records git's status fails with the shell's exit"
 });
 
 test("an output file that cannot be read fails the command instead of reading as empty", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-memory-git-output-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-memory-git-output-"));
 	await memoryGit(home, ["init"]);
 	const realReadFile = fsPromises.readFile;
 	const broken = Object.assign(new Error("EIO: i/o error, read"), { code: "EIO" });
@@ -220,7 +220,7 @@ test("the production deadline is the work lane's local git budget", () => {
 });
 
 test("a git that never exits is killed with its helpers at the deadline and fails typed, leaving no scratch dir", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-memory-git-output-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-memory-git-output-"));
 	const scratchParent = join(home, "tmp");
 	await mkdir(scratchParent);
 	process.env.TMPDIR = scratchParent;
@@ -252,7 +252,7 @@ test("a git that never exits is killed with its helpers at the deadline and fail
 }, 20_000);
 
 test("a stuck git fails only its own intent: the FIFO moves on to the next one", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-memory-git-output-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-memory-git-output-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const queue = new MemoryClosureQueue(database, home);
 	await queue.initialize();
@@ -271,7 +271,7 @@ test("a stuck git fails only its own intent: the FIFO moves on to the next one",
 	expect(logged).toContain(`memory intent ${stuck} failed; left for boot recovery: MemoryGitTimeoutError`);
 	expect(database.memory.get(stuck)).toMatchObject({ state: "written", attempts: 1, quarantine_reason: null });
 	expect(database.memory.get(next)).toMatchObject({ state: "receipted", attempts: 1 });
-	const commits = await memoryGit(memoryRoot(home), ["log", "--format=%H", "--grep", `Gajaeway-Mutation-Id: ${next}`]);
+	const commits = await memoryGit(memoryRoot(home), ["log", "--format=%H", "--grep", `Seoyu-Mutation-Id: ${next}`]);
 	expect(commits.split("\n").filter(Boolean)).toHaveLength(1);
 	const pids = await holderPids();
 	expect(pids).toHaveLength(2);
@@ -279,7 +279,7 @@ test("a stuck git fails only its own intent: the FIFO moves on to the next one",
 }, 20_000);
 
 test("boot recovery leaves an intent open, not quarantined, when its git times out", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-memory-git-output-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-memory-git-output-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const first = new MemoryClosureQueue(database, home);
 	await first.initialize();
@@ -313,7 +313,7 @@ test("boot recovery leaves an intent open, not quarantined, when its git times o
 }, 20_000);
 
 test("a status that cannot be read while git still runs kills git's group before failing", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-memory-git-output-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-memory-git-output-"));
 	await installStuckGit("status");
 	const realReadFile = fsPromises.readFile;
 	const broken = Object.assign(new Error("EIO: i/o error, read"), { code: "EIO" });
@@ -333,7 +333,7 @@ test("a status that cannot be read while git still runs kills git's group before
 }, 20_000);
 
 test("a git init killed at its deadline fails initialization, and the half-made .git is repaired next time", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-memory-git-output-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-memory-git-output-"));
 	const root = memoryRoot(home);
 	// The stand-in's init leaves what a killed init can: a `.git` without HEAD, objects or refs.
 	await installStuckGit("init");
@@ -366,7 +366,7 @@ test("a git init killed at its deadline fails initialization, and the half-made 
 }, 20_000);
 
 test("a gateway that exits mid-command takes the memory git group down with it", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-memory-git-output-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-memory-git-output-"));
 	await installStuckGit("status");
 	const script = join(home, "exit-mid-command.ts");
 	await writeFile(
@@ -388,7 +388,7 @@ process.exit(0);
 }, 20_000);
 
 test("a shell killed while git and its helper live on takes them down before the call fails", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-memory-git-output-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-memory-git-output-"));
 	const bin = join(home, "bin");
 	await mkdir(bin);
 	const holders = join(home, "holders");
@@ -405,7 +405,7 @@ test("a shell killed while git and its helper live on takes them down before the
 }, 20_000);
 
 test("a stuck git whose killed shell's exit Bun never reports still fails within the deadline plus the reap grace", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-memory-git-output-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-memory-git-output-"));
 	await installStuckGit("status");
 	const spawn = spawnWithLostExit();
 	const started = performance.now();
@@ -428,7 +428,7 @@ function runMemoryGitExitCleanup(): void {
 }
 
 test("exit cleanup never signals a finished command, whose shell pid may already be reused", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-memory-git-output-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-memory-git-output-"));
 	await memoryGit(home, ["init"]);
 	const realReadFile = fsPromises.readFile;
 	let release!: () => void;
@@ -459,7 +459,7 @@ test("exit cleanup never signals a finished command, whose shell pid may already
 });
 
 test("cleanup of a stuck or orphaned group signals the group, never a bare pid", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-memory-git-output-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-memory-git-output-"));
 	await installStuckGit("status");
 	const kill = spyOn(process, "kill");
 	spies.push(kill);
@@ -475,7 +475,7 @@ test("cleanup of a stuck or orphaned group signals the group, never a bare pid",
 }, 20_000);
 
 test("a corpus whose .git is a gitfile is recognized, never re-initialized", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-memory-git-output-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-memory-git-output-"));
 	const root = memoryRoot(home);
 	const gitDir = join(home, "separate.git");
 	await mkdir(root, { recursive: true });
@@ -505,7 +505,7 @@ for (const [label, content] of [
 	["is malformed", "not a gitfile\n"],
 ] as const) {
 	test(`a gitfile that ${label} fails initialization and leaves open intents unquarantined`, async () => {
-		home = await mkdtemp(join(tmpdir(), "gajaeway-memory-git-output-"));
+		home = await mkdtemp(join(tmpdir(), "seoyu-memory-git-output-"));
 		const root = memoryRoot(home);
 		await mkdir(root, { recursive: true });
 		await writeFile(join(root, ".git"), content);

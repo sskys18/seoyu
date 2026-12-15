@@ -15,7 +15,7 @@ afterEach(async () => {
 });
 
 async function fixture() {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-census-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-census-"));
 	homes.push(home);
 	await mkdir(join(home, "agent"));
 	await writeFile(join(home, "config.json"), JSON.stringify({ schemaVersion: 1 }));
@@ -107,7 +107,7 @@ test("main wires the census verb to the offline command", async () => {
 	const f = await fixture();
 	const entry = join(import.meta.dir, "../src/main.ts");
 	const child = Bun.spawn([process.execPath, entry, "census"], {
-		env: { ...process.env, GAJAEWAY_HOME: f.home },
+		env: { ...process.env, SEOYU_HOME: f.home },
 		stdout: "pipe",
 		stderr: "pipe",
 	});

@@ -10,7 +10,7 @@ import { TailRunner } from "../src/orchestrator/tail-runner";
 import { Store } from "../src/store";
 import { superviseLiveBroker } from "./live-broker";
 
-const liveTest = process.env.GAJAEWAY_E2E_GJC === "1" ? test : test.skip;
+const liveTest = process.env.SEOYU_E2E_GJC === "1" ? test : test.skip;
 
 async function waitForTerminal(port: BrokerSessionPort, sessionId: string, repo: string, opRef: string): Promise<void> {
 	const deadline = Date.now() + 120_000;
@@ -86,13 +86,13 @@ liveTest(
 	async () => {
 		const executable = process.env.GJC_EXECUTABLE;
 		const agentDir = process.env.GJC_CODING_AGENT_DIR;
-		const model = process.env.GAJAEWAY_E2E_MODEL;
+		const model = process.env.SEOYU_E2E_MODEL;
 		if (!executable || !agentDir || !model || !isAbsolute(executable) || !isAbsolute(agentDir)) {
 			throw new Error(
-				"live test requires explicit absolute GJC_EXECUTABLE/GJC_CODING_AGENT_DIR and GAJAEWAY_E2E_MODEL from existing user configuration",
+				"live test requires explicit absolute GJC_EXECUTABLE/GJC_CODING_AGENT_DIR and SEOYU_E2E_MODEL from existing user configuration",
 			);
 		}
-		const home = await mkdtemp(join(tmpdir(), "gajaeway-persistent-e2e-"));
+		const home = await mkdtemp(join(tmpdir(), "seoyu-persistent-e2e-"));
 		const repo = join(home, "workspace");
 		await mkdir(repo, { mode: 0o700 });
 		const initialized = Bun.spawn(["git", "init", "--quiet", repo], { stdout: "ignore", stderr: "pipe" });
@@ -201,7 +201,7 @@ liveTest(
 				port.send({ sessionId, repo, text: "This duplicate must be rejected.", opRef: firstRef }),
 			).rejects.toMatchObject({ name: "OpRefRejectedError", code: "client_ref_conflict" });
 			let marker = "PERSISTENT_E2E_FIRST";
-			if (process.env.GAJAEWAY_E2E_STEER === "1") {
+			if (process.env.SEOYU_E2E_STEER === "1") {
 				stage = "own-session-steer";
 				const opRef = `gw-e2e-steer-${crypto.randomUUID()}`;
 				marker = `PERSISTENT_E2E_STEER_${crypto.randomUUID().replaceAll("-", "")}`;

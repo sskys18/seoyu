@@ -19,7 +19,7 @@ if (!gjcPath) {
 }
 const gjc: string = gjcPath;
 
-const root = await mkdtemp(join(tmpdir(), "gajaeway-gjc-spike-"));
+const root = await mkdtemp(join(tmpdir(), "seoyu-gjc-spike-"));
 const sessions = join(root, "sessions");
 const sdkAgent = join(root, "sdk-agent");
 const repo = join(root, "repo");

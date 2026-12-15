@@ -13,7 +13,7 @@ import { sessionPortFromScript } from "./session-port.fake";
 // `monitor/eventtype/<type>` session — its history, its instruction, and its
 // failure domain.
 test("monitors sharing an event type each own a separate session and failure domain", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-scope-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-scope-"));
 	try {
 		const database = await Store.open(join(directory, "gateway.db"));
 		const registry = new MonitorRegistry(database);

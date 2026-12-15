@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ChatMessagePayload, originKey } from "@gajae-gateway/protocol";
-import { GajaewayClient } from "../../sdk/src/client";
+import { SeoyuClient } from "../../sdk/src/client";
 import type { GatewayConfig } from "../src/config";
 import type { TailAttachInput, TailHandle } from "../src/orchestrator/tail-runner";
 import { type GatewayServer, startUnixServer } from "../src/server/server";
@@ -13,7 +13,7 @@ import { attachTestBrokerOwnership, ScriptedSessionPort } from "./session-port.f
 
 let home = "";
 let server: GatewayServer | undefined;
-let client: GajaewayClient | undefined;
+let client: SeoyuClient | undefined;
 let sessionPort: PermissionSessionPort | undefined;
 afterEach(async () => {
 	for (const turn of sessionPort?.sends ?? []) sessionPort?.complete(turn.opRef, "Finished");
@@ -86,7 +86,7 @@ test("panel rejections stay outside model context and only the trigger author ca
 	const port = attachTestBrokerOwnership(database, new PermissionSessionPort(), join(home, "agent"));
 	sessionPort = port;
 	server = await startUnixServer({ config, database, sessionPort: port, onStop: () => database.close() });
-	const gateway = await GajaewayClient.connectSocket(config.socketPath);
+	const gateway = await SeoyuClient.connectSocket(config.socketPath);
 	client = gateway;
 	const messages: ChatMessagePayload[] = [];
 	gateway.onChatMessage((message) => messages.push(message));

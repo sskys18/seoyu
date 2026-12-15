@@ -49,7 +49,7 @@ test("a native reply to our message is addressed, including for a bot author", (
 			message({
 				author,
 				reference: { messageId: "outbound-1", type: 0 },
-				mentions: { has: () => false, repliedUser: { id: "self-bot", username: "gajaeway" } },
+				mentions: { has: () => false, repliedUser: { id: "self-bot", username: "seoyu" } },
 			}),
 			SELF,
 			CHANNELS,

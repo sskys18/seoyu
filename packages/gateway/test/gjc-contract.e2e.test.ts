@@ -14,11 +14,11 @@ import { type LiveBroker, superviseLiveBroker } from "./live-broker";
 /**
  * Contract check against the INSTALLED gjc. Run it before raising
  * VERIFIED_GJC_THROUGH and on every host after a gjc upgrade:
- *   GAJAEWAY_E2E_GJC=1 bun test packages/gateway/test/gjc-contract.e2e.test.ts
+ *   SEOYU_E2E_GJC=1 bun test packages/gateway/test/gjc-contract.e2e.test.ts
  * The first probe is read-only; the lifecycle probe creates and closes only a
  * scratch session under its own temporary agent directory, without an LLM turn.
  */
-const liveTest = process.env.GAJAEWAY_E2E_GJC === "1" ? test : test.skip;
+const liveTest = process.env.SEOYU_E2E_GJC === "1" ? test : test.skip;
 
 async function failureCode(client: GlobalGjcClient, args: string[]): Promise<unknown> {
 	const result = await client.cli(args, { timeoutMs: 30_000 });
@@ -123,7 +123,7 @@ async function reapOwnedProcesses(agentDir: string, env: Record<string, string>,
 	// process environment evidence. Unrelated runtime installations are untouched.
 	const modules = runtime.indexOf("/node_modules/");
 	const runtimeFamily = modules < 0 ? runtime : runtime.slice(0, modules + "/node_modules/".length);
-	const owner = env.GAJAEWAY_TEST_OWNER;
+	const owner = env.SEOYU_TEST_OWNER;
 	if (!owner) throw new Error("missing fixture ownership marker; retaining scratch state");
 	const isCandidate = ({ pid, command }: ProcessRecord) =>
 		pid !== process.pid &&
@@ -144,7 +144,7 @@ async function reapOwnedProcesses(agentDir: string, env: Record<string, string>,
 			if (process.platform === "darwin" && !entries.some((entry) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(entry)))
 				throw new Error("ps environment unavailable");
 			return (
-				entries.includes(`GAJAEWAY_TEST_OWNER=${owner}`) &&
+				entries.includes(`SEOYU_TEST_OWNER=${owner}`) &&
 				["GJC_AGENT_DIR", "GJC_CODING_AGENT_DIR"].some((key) => entries.includes(`${key}=${canonicalAgentDir}`))
 			);
 		} catch {
@@ -189,14 +189,14 @@ async function reapOwnedProcesses(agentDir: string, env: Record<string, string>,
 }
 
 test("cleanup finds an env-only SDK host without signaling a differently owned sibling", async () => {
-	const root = await realpath(await mkdtemp(join(tmpdir(), "gajaeway-gjc-reaper-")));
+	const root = await realpath(await mkdtemp(join(tmpdir(), "seoyu-gjc-reaper-")));
 	const agentDir = join(root, "agent");
 	await mkdir(agentDir);
 	const env = {
 		PATH: process.env.PATH ?? "/usr/bin:/bin",
 		HOME: root,
 		LANG: "C",
-		GAJAEWAY_TEST_OWNER: randomUUID(),
+		SEOYU_TEST_OWNER: randomUUID(),
 		GJC_AGENT_DIR: agentDir,
 	};
 	const launch = (owner: string) =>
@@ -209,12 +209,12 @@ test("cleanup finds an env-only SDK host without signaling a differently owned s
 				"sdk",
 				"session-host-internal",
 			],
-			{ env: { ...env, GAJAEWAY_TEST_OWNER: owner }, stdin: "ignore", stdout: "pipe", stderr: "ignore" },
+			{ env: { ...env, SEOYU_TEST_OWNER: owner }, stdin: "ignore", stdout: "pipe", stderr: "ignore" },
 		);
 	const children: ReturnType<typeof launch>[] = [];
 	const errors: unknown[] = [];
 	try {
-		const owned = launch(env.GAJAEWAY_TEST_OWNER);
+		const owned = launch(env.SEOYU_TEST_OWNER);
 		children.push(owned);
 		const sibling = launch(randomUUID());
 		children.push(sibling);
@@ -286,7 +286,7 @@ liveTest(
 	async () => {
 		const executable = process.env.GJC_EXECUTABLE;
 		if (!executable || !isAbsolute(executable)) throw new Error("requires an absolute GJC_EXECUTABLE");
-		const root = await realpath(await mkdtemp(join(tmpdir(), "gajaeway-gjc-contract-")));
+		const root = await realpath(await mkdtemp(join(tmpdir(), "seoyu-gjc-contract-")));
 		const agentDir = join(root, "agent");
 		const repo = join(root, "repo");
 		const home = join(root, "home");
@@ -296,7 +296,7 @@ liveTest(
 			USERPROFILE: home,
 			LANG: "C",
 			TMPDIR: home,
-			GAJAEWAY_TEST_OWNER: randomUUID(),
+			SEOYU_TEST_OWNER: randomUUID(),
 			GJC_CODING_AGENT_DIR: agentDir,
 			GJC_SDK_BROKER_AUTOSTART: "0",
 		};

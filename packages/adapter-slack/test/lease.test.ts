@@ -6,7 +6,7 @@ import { acquireLease, leaseHeld } from "@gajae-gateway/home";
 import { runSlackAdapterWithLease } from "../src/main";
 
 async function withHome(body: (home: string) => Promise<void>): Promise<void> {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-slack-lease-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-slack-lease-"));
 	try {
 		await body(home);
 	} finally {
@@ -18,7 +18,7 @@ async function runAdapter(home: string): Promise<{ code: number; stderr: string 
 	const child = Bun.spawn(["bun", join(import.meta.dir, "../src/main.ts")], {
 		stdout: "pipe",
 		stderr: "pipe",
-		env: { ...process.env, GAJAEWAY_HOME: home },
+		env: { ...process.env, SEOYU_HOME: home },
 	});
 	const [stderr, code] = await Promise.all([new Response(child.stderr).text(), child.exited]);
 	return { code, stderr };

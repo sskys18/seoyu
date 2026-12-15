@@ -1,19 +1,20 @@
 {
 	"name": "@gajae-gateway/protocol",
 	"version": "0.5.4",
+	"private": true,
 	"type": "module",
-	"description": "gajaeway protocol profile v0.x: frames, negotiation, verbs, events, error codes, origin normalization. Zero runtime dependencies.",
+	"description": "seoyu protocol profile v0.x: frames, negotiation, verbs, events, error codes, origin normalization. Zero runtime dependencies.",
 	"license": "AGPL-3.0-only",
 	"author": "Yeachan Heo",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/Yeachan-Heo/gajae-way.git",
+		"url": "git+https://github.com/sskys18/seoyu.git",
 		"directory": "packages/protocol"
 	},
-	"homepage": "https://github.com/Yeachan-Heo/gajae-way/tree/main/packages/protocol#readme",
-	"bugs": "https://github.com/Yeachan-Heo/gajae-way/issues",
+	"homepage": "https://github.com/sskys18/seoyu/tree/main/packages/protocol#readme",
+	"bugs": "https://github.com/sskys18/seoyu/issues",
 	"keywords": [
-		"gajaeway",
+		"seoyu",
 		"protocol",
 		"ndjson",
 		"gateway"
@@ -31,12 +32,8 @@
 			"default": "./dist/index.js"
 		}
 	},
-	"publishConfig": {
-		"access": "public"
-	},
 	"scripts": {
-		"build": "rm -rf dist && bun build src/index.ts --outdir dist --target node --format esm && tsc -p tsconfig.build.json",
-		"prepublishOnly": "bun run build"
+		"build": "rm -rf dist && bun build src/index.ts --outdir dist --target node --format esm && tsc -p tsconfig.build.json"
 	},
 	"engines": {
 		"bun": ">=1.4.0"

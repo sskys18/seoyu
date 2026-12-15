@@ -37,10 +37,10 @@ function gitEnv(): Record<string, string> {
 		// have any commits"). macOS Homebrew git follows the system language even
 		// with LANG unset, so the locale is pinned rather than inherited.
 		LC_ALL: "C",
-		GIT_AUTHOR_NAME: "gajaeway",
-		GIT_AUTHOR_EMAIL: "gajaeway@local",
-		GIT_COMMITTER_NAME: "gajaeway",
-		GIT_COMMITTER_EMAIL: "gajaeway@local",
+		GIT_AUTHOR_NAME: "seoyu",
+		GIT_AUTHOR_EMAIL: "seoyu@local",
+		GIT_COMMITTER_NAME: "seoyu",
+		GIT_COMMITTER_EMAIL: "seoyu@local",
 	};
 }
 
@@ -157,7 +157,7 @@ process.on("exit", () => {
 
 async function memoryGitUnserialized(root: string, args: readonly string[], timeoutMs: number): Promise<string> {
 	const deadline = performance.now() + timeoutMs;
-	const scratch = await mkdtemp(join(tmpdir(), "gajaeway-memory-git-"));
+	const scratch = await mkdtemp(join(tmpdir(), "seoyu-memory-git-"));
 	let group: number | undefined;
 	try {
 		const stdoutPath = join(scratch, "stdout");

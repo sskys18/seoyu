@@ -93,7 +93,7 @@ function timerSeam(timers: ScheduledTimer[]) {
 }
 
 async function directFixture(options: DirectFixtureOptions = {}): Promise<DirectFixture> {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-generation5-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-generation5-"));
 	let database = await Store.open(join(home, "gateway.db"));
 	const clock = options.clock ?? new FixtureClock();
 	const port =
@@ -618,7 +618,7 @@ test("G6: post-send session-unavailable retains the admitted operation across St
 });
 
 test("G7: migration 19 requeues a settled-bound trigger and ride-along member together in arrival order", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-generation5-migrate-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-generation5-migrate-"));
 	const path = join(home, "gateway.db");
 	let upgraded: Store | undefined;
 	try {
@@ -766,7 +766,7 @@ type ServerFixture = {
 };
 
 async function serverFixture(port: TornReplayPort): Promise<ServerFixture> {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-generation5-server-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-generation5-server-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home,

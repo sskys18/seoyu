@@ -8,11 +8,12 @@ The fastest way to get running: a one-command setup experience with persistent v
 
 ```sh
 # Clone the repository
-git clone https://github.com/Yeachan-Heo/gajae-way.git
-cd gajae-way
+git clone https://github.com/sskys18/seoyu.git
+cd seoyu
 
 # Run interactive setup (choose Discord, Slack, or Telegram)
-docker compose run --rm -it setup gajaeway setup
+docker compose run --rm -it setup seoyu setup
+# Provision the private broker profile as documented under Docker Compose before starting.
 
 # Start the gateway and adapters
 docker compose up
@@ -26,17 +27,17 @@ If you prefer a local installation, build the binaries and use the one-command `
 
 ```sh
 # Requirements: Bun ≥1.4.0, gjc ≥0.16.0 on PATH
-git clone https://github.com/Yeachan-Heo/gajae-way.git
-cd gajae-way
+git clone https://github.com/sskys18/seoyu.git
+cd seoyu
 
 bun install
 bun run build
 
 # One-command setup and status check
-GAJAEWAY_HOME=~/.gajaeway ./dist/gajaeway up
+SEOYU_HOME=~/.seoyu ./dist/seoyu up
 ```
 
-The `gajaeway up` command:
+The `seoyu up` command:
 - Prompts for credentials if `config.json` doesn't exist
 - Validates tokens against each platform API
 - Reports next steps (daemon start, service installation, etc.)
@@ -52,19 +53,19 @@ bun run build
 The result is:
 
 ```text
-dist/gajaeway-gateway
-dist/gajaeway-discord
-dist/gajaeway-telegram
-dist/gajaeway-slack
-dist/gajaeway-admin
-dist/gajaeway
+dist/seoyu-gateway
+dist/seoyu-discord
+dist/seoyu-telegram
+dist/seoyu-slack
+dist/seoyu-admin
+dist/seoyu
 ```
 
-On macOS, `bun run build` finishes with `scripts/sign-dist.sh`, which re-signs every binary with a local code-signing identity if one is configured (identifiers: `dev.gajaeway.<gateway|slack|discord|telegram|admin|cli>`). Without macOS code signing, TCC grants (Documents, Desktop, Downloads, Full Disk Access) are pinned to one build's hash, so every rebuild re-prompts; with a stable identity a grant persists. The script reads the signing identity from `GAJAEWAY_CODESIGN_IDENTITY` or `~/.gajaeway/codesign-identity` (first line); if neither is set, ad-hoc signatures remain in place. On non-macOS hosts the script exits early, making it a safe no-op.
+On macOS, `bun run build` finishes with `scripts/sign-dist.sh`, which re-signs every binary with a local code-signing identity if one is configured (identifiers: `dev.seoyu.<gateway|slack|discord|telegram|admin|cli>`). Without macOS code signing, TCC grants (Documents, Desktop, Downloads, Full Disk Access) are pinned to one build's hash, so every rebuild re-prompts; with a stable identity a grant persists. The script reads the signing identity from `SEOYU_CODESIGN_IDENTITY` or `~/.seoyu/codesign-identity` (first line); if neither is set, ad-hoc signatures remain in place. On non-macOS hosts the script exits early, making it a safe no-op.
 
-Each adapter binary runs in the foreground. Discord and Slack `--help` and `--version` return without connecting. Every adapter acquires its own non-blocking home lease (`adapter-discord`, `adapter-slack`, or `adapter-telegram`) and refuses a second owner for the same `$GAJAEWAY_HOME`; no PID file decides ownership.
+Each adapter binary runs in the foreground. Discord and Slack `--help` and `--version` return without connecting. Every adapter acquires its own non-blocking home lease (`adapter-discord`, `adapter-slack`, or `adapter-telegram`) and refuses a second owner for the same `$SEOYU_HOME`; no PID file decides ownership.
 
-The release gateway does not use an arbitrary executable found on `PATH`. It reads the exact GJC version from the package manifest beside the installed binaries; only a source run under Bun falls back to the build-time checkout's manifest, and a compiled release whose adjacent manifest is missing, unreadable, malformed, or pin-less refuses to boot instead of enforcing another manifest's pin. The current pin is `0.22.0`. When installing a release or running `gajaeway update --force`, the updater installs that version under `$GAJAEWAY_HOME/gjc/<version>/bin/gjc`, verifies its reported version, and atomically flips `$GAJAEWAY_HOME/gjc/current` to it. The previous version is retained for rollback. The binaries need no source checkout or Bun to run; installing/updating the pinned GJC package uses Bun on the update host.
+The release gateway does not use an arbitrary executable found on `PATH`. It reads the exact GJC version from the package manifest beside the installed binaries; only a source run under Bun falls back to the build-time checkout's manifest, and a compiled release whose adjacent manifest is missing, unreadable, malformed, or pin-less refuses to boot instead of enforcing another manifest's pin. The current pin is `0.22.0`. The private runtime belongs under `$SEOYU_HOME/gjc/<version>/bin/gjc`.
 
 The gateway's error contract is verified through GJC 0.22.x. Client preflight admits the package pin or newer, but this is not production runtime selection: the broker host requires exact equality with the package pin before spawning. A newer unverified minor raises `gjc_unverified_version`. Updating a host-global `gjc` does not upgrade the private runtime or an already-running broker. GJC 0.22.0 keeps a supervised foreground broker alive when idle; only detached autostart brokers reap themselves when abandoned. The gateway continues to use the public foreground command and owns shutdown through its service manager.
 
@@ -74,49 +75,18 @@ The gateway and broker host pass `GJC_SDK_BROKER_AUTOSTART=0` to GJC child proce
 
 ## Upgrades
 
-`gajaeway update` upgrades an installed binary release and serializes its installation with the `update` home lease:
-
-```sh
-gajaeway update --check                 # report only; touches nothing
-gajaeway update                         # download, replace, and queue the stack restart
-gajaeway update --no-restart            # replace binaries; restart later with ops restart-stack
-gajaeway update --bin-dir /opt/gajaeway # when driving the update from elsewhere
-```
-
-The updater stages the platform release, backs up replaced binaries, reads the staged gateway package's GJC pin, installs and verifies that exact version in the private prefix, then installs service definitions. When a broker manifest exists and restart is enabled, it enables the broker unit on Linux and queues the restart supervisor. The supervisor restarts the broker, gateway, and connected services in order. `--force` reinstalls the current release and its pinned GJC version. `GAJAEWAY_UPDATE_REPO=owner/name` redirects release checks to a fork.
-
-With `--no-restart`, stale service definitions for missing binaries are left alone so a healthy running process is not stopped during the staged update. The later `gajaeway ops restart-stack` stops and removes those stale services before restarting the installed stack.
-
-A source checkout upgrades through `git`, `bun run build`, and `gajaeway services repair --bin-dir "$PWD/dist"` (the build writes `dist/package.json` beside the binaries); when running under Bun, pass `--bin-dir DIR` to update. The release update requires Bun to install the pinned GJC package.
+Seoyu has no self-update command. Build a reviewed source revision with `bun install --frozen-lockfile` and `bun run build`. Keep the six binaries and adjacent package manifest together. Do not activate an unverified release.
 
 ### Gateway and adapter rollout for `chat.images`
 
 For a staged rollout, install and restart the gateway before installing or restarting adapters that require `chat.images`. Verify that the gateway advertises `chat.images` in its negotiated capabilities, then start the new Discord, Slack, or Telegram adapters. An older gateway rejects a new adapter during negotiation before any messages are accepted, including text-only messages; there is intentionally no text-only fallback.
 
-### macOS upgrade from 0.1.x to 0.2.0
-
-When migrating the broker to its private GJC agent directory, keep the updated gateway stopped until provisioning and the authority cutover are complete:
-
-```sh
-export GAJAEWAY_HOME=/absolute/path/to/gajaeway-home
-gajaeway update --no-restart
-gajaeway setup --broker-agent
-gajaeway-gateway census
-gajaeway-gateway cutover --agent-dir CANONICAL
-gajaeway ops restart-stack
-gajaeway ops restart-stack --status
-```
-
-Before census, stop the gateway service and disable managed startup for the entire cutover window; follow [Explicit broker-authority cutover](runbooks/gajaeway-v1.md#explicit-broker-authority-cutover) and retain its census and cutover evidence. The final restart loads a missing macOS LaunchAgent from its plist, including `dev.gajaeway.broker` once its provision manifest exists.
-
-Check `schemaVersion` in the census report before cutover. This procedure requires the current schema 45; cutover refuses older databases. Gateway startup migrates older schemas only after confirming that configured `gjc.agentDir` matches the authority recorded in the database. If census reports an older version, stop here, migrate under the recorded authority, stop the gateway again, and repeat census. Do not start it against the new private directory or manually alter the recorded authority.
-
 ## Home and configuration
 
-`GAJAEWAY_HOME` selects the state directory; it defaults to `~/.gajaeway`. The gateway makes it private (`0700`). A typical layout is:
+`SEOYU_HOME` selects the state directory; it defaults to `~/.seoyu`. The gateway makes it private (`0700`). A typical layout is:
 
 ```text
-$GAJAEWAY_HOME/
+$SEOYU_HOME/
   config.json
   adapter-discord.json
   adapter-telegram.json
@@ -163,17 +133,17 @@ $GAJAEWAY_HOME/
 
 Use `config.json` schema version 1. Every configured secret is a credential-file reference; a credential file may be referenced by only one configured credential.
 
-Outbound secret redaction is always on and is configured only through the gateway's environment, never `config.json`: it indexes secret-named environment variables, `$GAJAEWAY_HOME/secrets/`, the gjc `agent.db` credentials, plus `GAJAEWAY_SECRET_GUARD_FILES` (colon-separated files or directories, e.g. Kubernetes secret mounts) and `GAJAEWAY_SECRET_GUARD_ENV` (comma-separated extra variable names). See the architecture notes for what is matched.
+Outbound secret redaction is always on and is configured only through the gateway's environment, never `config.json`: it indexes secret-named environment variables, `$SEOYU_HOME/secrets/`, the gjc `agent.db` credentials, plus `SEOYU_SECRET_GUARD_FILES` (colon-separated files or directories, e.g. Kubernetes secret mounts) and `SEOYU_SECRET_GUARD_ENV` (comma-separated extra variable names). See the architecture notes for what is matched.
 
 ```json
 {
   "schemaVersion": 1,
   "logVerbosity": "info",
-  "socketPath": "/Users/me/gajaeway/gateway.sock",
-  "dbPath": "/Users/me/gajaeway/gateway.db",
+  "socketPath": "/Users/me/seoyu/gateway.sock",
+  "dbPath": "/Users/me/seoyu/gateway.db",
   "credentials": {
-    "discord": { "credentialFile": "/Users/me/gajaeway/secrets/discord-token" },
-    "telegram": { "credentialFile": "/Users/me/gajaeway/secrets/telegram-token" }
+    "discord": { "credentialFile": "/Users/me/seoyu/secrets/discord-token" },
+    "telegram": { "credentialFile": "/Users/me/seoyu/secrets/telegram-token" }
   },
   "channels": {
     "discord-channel-id": { "engagement": "open", "audience": "human-only" },
@@ -191,11 +161,11 @@ Outbound secret redaction is always on and is configured only through the gatewa
 
 `socketPath`, `dbPath`, `logVerbosity`, credentials, channels, webhook, watcher roots, script root, `monitorCatchUp`, `stallTimeoutMs`, `sessions`, and `sqlite` are optional. Socket and database paths default inside the home directory, `stallTimeoutMs` defaults to 120000 ms, and log verbosity defaults to `info`.
 
-`ownerTarget` is optional and restart-required: it names the owner conversation (a chat `OriginRef`, usually a Discord DM with `peerId`) that owner-only verbs (`/model`, `/restart`) and the DM policy treat as the owner's. To send owner reports to a channel instead, give the channel origin and name the owner explicitly with `owner`, a user id on that origin's platform; `owner` is valid only on a Discord, Telegram or Slack origin: `{"origin": {"platform": "discord", "kind": "channel", "conversationId": "…"}, "owner": "<user id>"}`. `owner` is rejected on a DM origin, whose `peerId` already is the owner, and on non-chat origins (`loopback`, `monitor`, `work`), which remain valid origin-only targets that configure no owner. Any configured `ownerTarget` replaces adapter-reported owners entirely; a channel `ownerTarget` without `owner` configures no owner, so owner-only verbs are refused (#901). When it is unset, the Discord adapter resolves the application's owners at login (`client.application.fetch()`: the `owner` user of a user-owned app; for a Team-owned application the team owner plus accepted members with an `admin` or `developer` role — `read_only` members are never owners) and reports them over its authenticated gateway hello; the gateway then treats those ids as owners for discord origins only. The adapter re-resolves that set every 10 minutes and after every reconnect and pushes changes over the live connection (`gateway.adapterOwners`), so removing a Team member (or a failed re-resolution, which clears the set) revokes owner access without an adapter restart (#862). An explicit `ownerTarget` fully replaces that application-owner set. If the lookup fails or resolves nobody, owner-only verbs stay closed for everyone outside loopback and the refusal names the fix (`set ownerTarget`); guild ownership is never authority. `gajaeway setup` does not persist application owners into `mentionAllowlist` — that list stays user-managed — and only ever allows DMs from the `owner` user of a user-owned app.
+`ownerTarget` is optional and restart-required: it names the owner conversation (a chat `OriginRef`, usually a Discord DM with `peerId`) that owner-only verbs (`/model`, `/restart`) and the DM policy treat as the owner's. To send owner reports to a channel instead, give the channel origin and name the owner explicitly with `owner`, a user id on that origin's platform; `owner` is valid only on a Discord, Telegram or Slack origin: `{"origin": {"platform": "discord", "kind": "channel", "conversationId": "…"}, "owner": "<user id>"}`. `owner` is rejected on a DM origin, whose `peerId` already is the owner, and on non-chat origins (`loopback`, `monitor`, `work`), which remain valid origin-only targets that configure no owner. Any configured `ownerTarget` replaces adapter-reported owners entirely; a channel `ownerTarget` without `owner` configures no owner, so owner-only verbs are refused (#901). When it is unset, the Discord adapter resolves the application's owners at login (`client.application.fetch()`: the `owner` user of a user-owned app; for a Team-owned application the team owner plus accepted members with an `admin` or `developer` role — `read_only` members are never owners) and reports them over its authenticated gateway hello; the gateway then treats those ids as owners for discord origins only. The adapter re-resolves that set every 10 minutes and after every reconnect and pushes changes over the live connection (`gateway.adapterOwners`), so removing a Team member (or a failed re-resolution, which clears the set) revokes owner access without an adapter restart (#862). An explicit `ownerTarget` fully replaces that application-owner set. If the lookup fails or resolves nobody, owner-only verbs stay closed for everyone outside loopback and the refusal names the fix (`set ownerTarget`); guild ownership is never authority. `seoyu setup` does not persist application owners into `mentionAllowlist` — that list stays user-managed — and only ever allows DMs from the `owner` user of a user-owned app.
 
 `sessions.idleResetMs` is an optional 60000–2592000000 ms idle window. When set, the 60-second sweep rotates a quiet non-loopback, non-monitor persona session like `/new`; it skips running turns and sessions already unbound after a previous rotation. Unlike `sessions.idleRetireMs`, which ends an idle host but preserves its session history, this deliberately starts the conversation's next turn with fresh context. `sessions.busyStallMs` (60000–86400000 ms, default 300000) bounds a pre-send busy wait on a host whose inspect activity stamp and saved transcript stop moving; past it the host is ended and the session resumed on a new host (#687). `sessions.unresolvedHoldMs` (60000–86400000 ms, default 600000) bounds how long one turn with unknown operation state on a dead host may hold its origin before it moves to a retired hold and newer messages continue on a fresh session (#686). `sessions.retiredHoldAbandonMs` (3600000–2592000000 ms, default 86400000) bounds how long such an escalated retired hold is swept every minute once its host is gone: once its escalation notice is confirmed by the origin and its host has read `live=false`, with the same host incarnation and activity stamp, at both ends of that window (loopback holds are excluded) while its operation state stayed unknown or unreadable, and the host process is confirmed gone (a disowned id is not proof of exit, and neither is `live=false` alone), the hold is parked: still tracked, its late answer still delivered, but probed once an hour instead of every sweep, indefinitely until evidence arrives. It is never closed on that evidence, never resent, and no second notice is posted. The `sessions` object is reloadable.
 
-`restartNotice` controls the chat notices around a stack restart. They are on when unset; `{ "enabled": false }` turns them off and writes no restart record. `personaName` (1–80 characters) is the name filled into `{name}`; unset means `Gajaeway`. `workspace/SOUL.md` is never read for the name. The default texts are neutral third person:
+`restartNotice` controls the chat notices around a stack restart. They are on when unset; `{ "enabled": false }` turns them off and writes no restart record. `personaName` (1–80 characters) is the name filled into `{name}`; unset means `Seoyu`. `workspace/SOUL.md` is never read for the name. The default texts are neutral third person:
 
 | Phase | Default text |
 | --- | --- |
@@ -222,19 +192,19 @@ A template is 1–1000 characters, may use `{name}` any number of times, and is 
 
 `interimSpeech` is optional and restart-required. Mid-work assistant messages that are pure procedural narration ("let me check…", "채널 더 볼게요") or a near-repeat of the previous one are held back and logged as `gateway mid-work speech suppressed (<turn>, procedural|duplicate)`; everything else ships. `interimSpeech.maxPerTurn` caps delivered mid-work messages per turn (`0` delivers none) and `interimSpeech.minGapMs` spaces them; both are unlimited when unset. `turnTimeoutMs` is rejected because persistent-session liveness is alert-only; `settleWindowMs`, `channels.*.settleWindowMs` and `maxInboundAgeMs` are rejected because every message is steered or sent immediately and nothing expires while queued.
 
-`monitorCatchUp` bounds cron replay after downtime: `maxSlots` is the newest due slots to admit (1–1000, default 24), and `maxAgeMs` excludes slots older than the lookback (60000–604800000 ms, default 86400000 / 24 hours). Refused slots advance the durable monitor cursor, are counted and logged, and appear in `gajaeway monitors inspect <id>` as `catchUp`; the setting is restart-required.
+`monitorCatchUp` bounds cron replay after downtime: `maxSlots` is the newest due slots to admit (1–1000, default 24), and `maxAgeMs` excludes slots older than the lookback (60000–604800000 ms, default 86400000 / 24 hours). Refused slots advance the durable monitor cursor, are counted and logged, and appear in `seoyu monitors inspect <id>` as `catchUp`; the setting is restart-required.
 
-`memory.seedDefaultMonitors` is an optional boolean (default `true`). Set it to `false` in `config.json` before the first boot to skip creation of the three built-in memory-maintenance monitors and their seed markers. It does not disable or remove existing monitors. Changing it requires restart; switching back to `true` or omitting it uses the normal seed-once behavior, preserving removals and disabled records. See [default memory monitors](monitors.md#default-memory-monitors).
+`memory.seedDefaultMonitors` defaults to `false`. Only explicit `true` enables creation of the three built-in memory-maintenance monitors and their seed markers on restart. Keep this disabled during migration. Existing monitors retain their enabled state. See [default memory monitors](monitors.md#default-memory-monitors).
 
 ### Private broker runtime
 
-`gjc.agentDir` is optional and must be absolute when set. Its default is `$GAJAEWAY_HOME/broker/agent`, the private directory owned by the broker service. The gateway uses the pinned GJC executable from `$GAJAEWAY_HOME/gjc/current/bin/gjc`; it does not fall back to a system executable or mutate the operator's source profile.
+`gjc.agentDir` is optional and must be absolute when set. Its default is `$SEOYU_HOME/broker/agent`, the private directory owned by the broker service. The gateway uses the pinned GJC executable from `$SEOYU_HOME/gjc/current/bin/gjc`; it does not fall back to a system executable or mutate the operator's source profile.
 
-Provision the private directory with `gajaeway setup --broker-agent` while the broker is stopped. By default, the command reads the operator's `~/.gjc/agent` profile; `--from DIR` selects another source. It copies only the source allowlist: required `agent.db` credentials (captured with a read-only SQLite snapshot), optional `models.yml` and `config.yml`, and the supported `model-presets` files (`state.json`, `state.backup.json`, `control.json`). Symlinks and live broker URL settings are refused. Gajaeway reads the source for provisioning and drift checks but does not write it.
+Provision the private directory with `seoyu setup --broker-agent` while the broker is stopped. By default, the command reads the operator's `~/.gjc/agent` profile; `--from DIR` selects another source. It copies only the source allowlist: required `agent.db` credentials (captured with a read-only SQLite snapshot), optional `models.yml` and `config.yml`, and the supported `model-presets` files (`state.json`, `state.backup.json`, `control.json`). Symlinks and live broker URL settings are refused. Seoyu reads the source for provisioning and drift checks but does not write it.
 
 Provisioning uses the `broker` lease and journaled generations under `broker/provision/`. A staged `gen-*` generation is swapped into the private agent directory while the old files are held in `prev-*`; a manifest records the generation and entry fingerprints. If provisioning is interrupted, the broker host or next provisioning command recovers the journal under the same lease by finishing the manifest-committed generation or rolling back to the previous files.
 
-Inspect the provision result with `gajaeway-gateway broker-agent status` (or `--json`). Entry states distinguish source changes, private-copy changes, divergence, and missing inputs. `gajaeway ops cycle` projects that drift under `brokerAgent`; it raises `broker_agent_unprovisioned` for an unprovisioned/interrupted state or a missing required `agent.db` copy. Review other drift before forcing a new snapshot, since a changed private copy may contain broker-refreshed state.
+Inspect the provision result with `seoyu-gateway broker-agent status` (or `--json`). Entry states distinguish source changes, private-copy changes, divergence, and missing inputs. `seoyu ops cycle` projects that drift under `brokerAgent`; it raises `broker_agent_unprovisioned` for an unprovisioned/interrupted state or a missing required `agent.db` copy. Review other drift before forcing a new snapshot, since a changed private copy may contain broker-refreshed state.
 
 ## Docker Compose
 
@@ -244,14 +214,13 @@ The repository includes a `compose.yaml` for containerized deployment with persi
 
 ```sh
 # Interactive setup (choose adapters and enter credentials)
-docker compose run --rm -it setup gajaeway setup
+docker compose run --rm -it setup seoyu setup
 
-# Or with environment variables (non-interactive)
-docker compose run --rm -it \
-  -e GAJAEWAY_DISCORD_TOKEN=$DISCORD_TOKEN \
-  -e GAJAEWAY_OWNER_IDS=$YOUR_ID \
-  setup gajaeway setup --from-env --adapters discord
+# With the broker stopped, provision once from an approved read-only profile.
+docker compose run --rm -v "$GJC_PROFILE:/profile:ro" setup seoyu setup --broker-agent --from /profile
 ```
+
+Set `GJC_PROFILE` to an absolute source directory accessible to the container user. Only the provisioning helper receives this mount. The broker and gateway share the private home volume; neither needs a live operator profile. A new volume inherits the image's `gjc` link to the read-only, versioned runtime in `/opt/seoyu/gjc`. Check existing volumes separately before upgrading: Docker does not seed a nonempty volume. Never overwrite an existing runtime in place.
 
 ### Start the services
 
@@ -269,95 +238,29 @@ docker compose --profile discord,slack up    # Discord + Slack
 
 ```sh
 # Check configuration
-docker compose exec gajaeway-gateway gajaeway setup --status
+docker compose exec seoyu-gateway seoyu setup --status
 
 # View logs
-docker compose logs -f gajaeway-gateway
+docker compose logs -f seoyu-gateway
 
 # Access shell
-docker compose exec gajaeway-gateway sh
+docker compose exec seoyu-gateway sh
 
 # Restart adapters
-docker compose restart gajaeway-discord
+docker compose restart seoyu-discord
 ```
 
-Configuration and state are stored in the `gajaeway_home` volume, which persists across container restarts.
-
-### Model Credentials for GJC
-
-The Docker image includes gjc (the AI coding agent) installed at `/usr/local/bin/gjc`. To enable gjc to access AI models (Claude, etc.), you must mount your gjc agent directory with credentials from the host:
-
-**Option 1: Mount gjc agent directory** (recommended)
-
-Edit `compose.yaml` and uncomment the gjc volume mount:
-
-```yaml
-services:
-  gajaeway-gateway:
-    volumes:
-      - gajaeway_home:/home/gajaeway/.gajaeway
-      # Uncomment to share model credentials with gjc inside container:
-      - ${GJC_AGENT_DIR:-~/.gjc}:/home/gajaeway/.gjc:ro
-```
-
-Then start with:
-```bash
-GJC_AGENT_DIR=~/.gjc docker compose up
-```
-
-**Option 2: Mount credentials only** (if gjc config is elsewhere)
-
-```yaml
-services:
-  gajaeway-gateway:
-    volumes:
-      - gajaeway_home:/home/gajaeway/.gajaeway
-      # Mount just the credentials directory:
-      - ${GJC_CREDENTIALS_PATH:-~/.gjc/credentials}:/home/gajaeway/.gjc/credentials:ro
-```
-
-**Option 3: Separate compose override file**
-
-Create `compose.credentials.yaml`:
-
-```yaml
-services:
-  gajaeway-gateway:
-    volumes:
-      - ~/.gjc:/home/gajaeway/.gjc:ro
-  gajaeway-discord:
-    volumes:
-      - ~/.gjc:/home/gajaeway/.gjc:ro
-  gajaeway-slack:
-    volumes:
-      - ~/.gjc:/home/gajaeway/.gjc:ro
-  gajaeway-telegram:
-    volumes:
-      - ~/.gjc:/home/gajaeway/.gjc:ro
-```
-
-Then start with:
-```bash
-docker compose -f compose.yaml -f compose.credentials.yaml up
-```
-
-**Without model credentials**
-
-If you do not mount credentials, gjc will fall back to configured models in the Docker container's isolated gjc config at `/home/gajaeway/.gjc`, but most users will want to reuse their host's gjc configuration with authenticated providers (see above).
-
-**Read-only mounts**
-
-All gjc mounts should be read-only (`:ro`) to prevent the container from accidentally modifying your host's credentials.
+Configuration and state are stored in the `seoyu_home` volume, which persists across container restarts.
 
 ## Manual Configuration
 
-If you prefer not to use the interactive `gajaeway setup` command, you can manually create the configuration files:
+If you prefer not to use the interactive `seoyu setup` command, you can manually create the configuration files:
 
 ### 1. Create the home directory
 
 ```sh
-mkdir -p $GAJAEWAY_HOME/secrets
-chmod 0700 $GAJAEWAY_HOME
+mkdir -p $SEOYU_HOME/secrets
+chmod 0700 $SEOYU_HOME
 ```
 
 ### 2. Create credential files
@@ -366,17 +269,17 @@ Store each credential in a separate file (0600 permissions):
 
 ```sh
 # Discord
-echo "YOUR_DISCORD_BOT_TOKEN" > $GAJAEWAY_HOME/secrets/discord-token
-chmod 0600 $GAJAEWAY_HOME/secrets/discord-token
+echo "YOUR_DISCORD_BOT_TOKEN" > $SEOYU_HOME/secrets/discord-token
+chmod 0600 $SEOYU_HOME/secrets/discord-token
 
 # Slack
-echo "xoxb-YOUR-SLACK-BOT-TOKEN" > $GAJAEWAY_HOME/secrets/slack-bot-token
-echo "xapp-YOUR-SLACK-APP-TOKEN" > $GAJAEWAY_HOME/secrets/slack-app-token
-chmod 0600 $GAJAEWAY_HOME/secrets/slack-*
+echo "xoxb-YOUR-SLACK-BOT-TOKEN" > $SEOYU_HOME/secrets/slack-bot-token
+echo "xapp-YOUR-SLACK-APP-TOKEN" > $SEOYU_HOME/secrets/slack-app-token
+chmod 0600 $SEOYU_HOME/secrets/slack-*
 
 # Telegram
-echo "123456:YOUR_TELEGRAM_BOT_TOKEN" > $GAJAEWAY_HOME/secrets/telegram-token
-chmod 0600 $GAJAEWAY_HOME/secrets/telegram-token
+echo "123456:YOUR_TELEGRAM_BOT_TOKEN" > $SEOYU_HOME/secrets/telegram-token
+chmod 0600 $SEOYU_HOME/secrets/telegram-token
 ```
 
 ### 3. Create config.json
@@ -386,41 +289,45 @@ chmod 0600 $GAJAEWAY_HOME/secrets/telegram-token
   "schemaVersion": 1,
   "logVerbosity": "info",
   "credentials": {
-    "discord": { "credentialFile": "$GAJAEWAY_HOME/secrets/discord-token" }
+    "discord": { "credentialFile": "$SEOYU_HOME/secrets/discord-token" }
   }
 }
 ```
 
-Save this as `$GAJAEWAY_HOME/config.json`.
+Save this as `$SEOYU_HOME/config.json`.
 
 ### 4. Create adapter configurations
 
 For each enabled adapter, create a configuration file:
 
-**Discord** (`$GAJAEWAY_HOME/adapter-discord.json`):
+**Discord** (`$SEOYU_HOME/adapter-discord.json`):
 ```json
 {
-  "tokenFile": "$GAJAEWAY_HOME/secrets/discord-token",
+  "tokenFile": "$SEOYU_HOME/secrets/discord-token",
   "intents": ["GUILDS", "GUILD_MESSAGES", "DIRECT_MESSAGES", "MESSAGE_CONTENT"]
 }
 ```
 
-**Slack** (`$GAJAEWAY_HOME/adapter-slack.json`):
+**Slack** (`$SEOYU_HOME/adapter-slack.json`):
 ```json
 {
-  "botTokenFile": "$GAJAEWAY_HOME/secrets/slack-bot-token",
-  "appTokenFile": "$GAJAEWAY_HOME/secrets/slack-app-token",
+  "botTokenFile": "$SEOYU_HOME/secrets/slack-bot-token",
+  "appTokenFile": "$SEOYU_HOME/secrets/slack-app-token",
   "socketMode": true
 }
 ```
 
-**Telegram** (`$GAJAEWAY_HOME/adapter-telegram.json`):
+**Telegram** (`$SEOYU_HOME/adapter-telegram.json`):
 ```json
 {
-  "tokenFile": "$GAJAEWAY_HOME/secrets/telegram-token",
+  "tokenFile": "$SEOYU_HOME/secrets/telegram-token",
   "pollingTimeout": 30
 }
 ```
+
+`ignoreChats` is an optional array of numeric chat IDs encoded as strings. Ignored chats cannot dispatch messages, reactions, or callback commands. The adapter acknowledges button presses before delivery. Acknowledgement does not mean that an action succeeded.
+
+`callbackCommand` is disabled unless configured as an argument array starting with an absolute executable path. The command receives one JSON object on stdin (`data`, `fromId`, `chatId`, `messageId`, `threadId`), not shell arguments derived from the button. Only configure it for a trusted handler that independently checks the requested action and destination. The adapter checks the Telegram owner and `mentionAllowlist` before dispatch. Treat these IDs as command permissions. The update cursor advances before acknowledgement; a failed acknowledgement or handler does not trigger automatic replay.
 
 The gateway accepts standalone `MEDIA:<absolute-path>` lines for Telegram replies as well as Slack: the adapter uploads each checked file into the same chat and forum topic as the reply with multipart `sendPhoto` (JPEG/PNG/WebP up to 10 MB) or `sendDocument` (everything else, and any photo Telegram refuses as a photo). The bot needs permission to send photos and documents in the chat.
 
@@ -437,32 +344,32 @@ When a Telegram file download or gateway request fails transiently, the adapter 
 ### 5. Start the gateway
 
 ```sh
-dist/gajaeway-gateway daemon
+dist/seoyu-gateway daemon
 ```
 
 Then start your adapters in separate terminals:
 
 ```sh
-dist/gajaeway-discord
-dist/gajaeway-slack
-dist/gajaeway-telegram
+dist/seoyu-discord
+dist/seoyu-slack
+dist/seoyu-telegram
 ```
 
 ## Slack adapter
 
-`gajaeway-slack` connects over **Socket Mode**, so the host needs no public URL and no inbound firewall rule. It reads `$GAJAEWAY_HOME/adapter-slack.json`:
+`seoyu-slack` connects over **Socket Mode**, so the host needs no public URL and no inbound firewall rule. It reads `$SEOYU_HOME/adapter-slack.json`:
 
 ```json
 {
   "botTokenFile": "secrets/slack-bot-token",
   "appTokenFile": "secrets/slack-app-token",
-  "gatewaySocket": "/Users/me/gajaeway/gateway.sock",
+  "gatewaySocket": "/Users/me/seoyu/gateway.sock",
   "channels": { "C0123456789": { "engagement": "open" } },
   "liveReplies": true
 }
 ```
 
-Both token files are credential-file references (relative paths resolve against the config directory) and are validated by prefix: the bot token must start with `xoxb-`, the app-level token with `xapp-`. A wrong prefix is a startup error naming the file, never the value. `gatewaySocket` defaults to `$GAJAEWAY_HOME/gateway.sock`. The adapter's own `channels` map only promotes an `open` channel's messages to a mention before they reach the gateway; the gateway's `config.json` `channels` map, keyed `slack:<channelId>`, remains the authority for mode and audience.
+Both token files are credential-file references (relative paths resolve against the config directory) and are validated by prefix: the bot token must start with `xoxb-`, the app-level token with `xapp-`. A wrong prefix is a startup error naming the file, never the value. `gatewaySocket` defaults to `$SEOYU_HOME/gateway.sock`. The adapter's own `channels` map only promotes an `open` channel's messages to a mention before they reach the gateway; the gateway's `config.json` `channels` map, keyed `slack:<channelId>`, remains the authority for mode and audience.
 
 Create the Slack app from a manifest with:
 
@@ -511,14 +418,14 @@ The reload is fail-safe and reports exactly what it did:
 
 Every reload is logged with the trigger and all three field lists.
 
-The Discord adapter has a separate `$GAJAEWAY_HOME/adapter-discord.json` because it reads its own token:
+The Discord adapter has a separate `$SEOYU_HOME/adapter-discord.json` because it reads its own token:
 
 ```json
 {
-  "tokenFile": "/Users/me/gajaeway/secrets/discord-token",
-  "gatewaySocket": "/Users/me/gajaeway/gateway.sock",
+  "tokenFile": "/Users/me/seoyu/secrets/discord-token",
+  "gatewaySocket": "/Users/me/seoyu/gateway.sock",
   "channels": { "discord-channel-id": { "engagement": "open", "audience": "human-only" } },
-  "mediaDirectories": ["/Users/me/gajaeway/shared-files"]
+  "mediaDirectories": ["/Users/me/seoyu/shared-files"]
 }
 ```
 
@@ -530,31 +437,31 @@ Only standalone `MEDIA:` lines outside fenced code request uploads. Examples ins
 
 Bot-authored turns admitted by a widened audience are unlimited in sequence by default. Set `botAudience.maxConsecutiveTurns` globally, or `channels.<key>.botAudienceMaxConsecutiveTurns`, to require a human message after N consecutive bot turns. The runaway guard is the rolling-minute rate limit `botAudience.maxTurnsPerWindow` (per-channel override `botAudienceMaxTurnsPerWindow`), default 30 bot admissions per conversation per minute; it is not reset by a human message. Both declines are logged with the origin's current counts and counted in `gateway.status` (`engagement.botAudienceDeclines`, `engagement.botAudienceRateLimited`).
 
-On startup and gateway reconnect, the adapter backfills each configured Discord channel, its active threads, and recent archived threads whose last activity is within 30 days. DMs cannot be enumerated through Discord, so live DM ingress records a bounded recovery set before `chat.send`; the adapter retains at most 100 DM conversations and expires entries after 30 days. Progress is stored atomically in `$GAJAEWAY_HOME/adapters/discord/recovery-cursor.json`. A missing-access or deleted conversation keeps its watermark and is retried twice, then quarantined on the third unreadable result so healthy conversations can finish; a later reconnect probes it and re-admits it when history is readable again. Message-id dedupe in the gateway makes live/recovery races and restart resumes exactly-once.
+On startup and gateway reconnect, the adapter backfills each configured Discord channel, its active threads, and recent archived threads whose last activity is within 30 days. DMs cannot be enumerated through Discord, so live DM ingress records a bounded recovery set before `chat.send`; the adapter retains at most 100 DM conversations and expires entries after 30 days. Progress is stored atomically in `$SEOYU_HOME/adapters/discord/recovery-cursor.json`. A missing-access or deleted conversation keeps its watermark and is retried twice, then quarantined on the third unreadable result so healthy conversations can finish; a later reconnect probes it and re-admits it when history is readable again. Message-id dedupe in the gateway makes live/recovery races and restart resumes exactly-once.
 
 Keep token files out of version control and restrict their permissions. Replace a token file and restart the relevant service to rotate it.
 
 ## Service manager: leases and broker unit
 
-Keep binaries and state outside macOS TCC-protected directories such as Desktop, Documents, and Downloads. A launchd process can hang when its working directory or GJC executable is under a protected path. The generated definitions use the installed binaries and `$GAJAEWAY_HOME`; configure service secrets through protected environment or credential files as appropriate for the host.
+Keep binaries and state outside macOS TCC-protected directories such as Desktop, Documents, and Downloads. A launchd process can hang when its working directory or GJC executable is under a protected path. The generated definitions use the installed binaries and `$SEOYU_HOME`; configure service secrets through protected environment or credential files as appropriate for the host.
 
-`gajaeway services install --bin-dir DIR` writes service definitions for the broker, gateway, adapters, and admin. `DIR` must be a release directory: the binaries plus the `package.json` beside them that `update` installs. The GJC pin installed for the services is read from that manifest, so the broker validates the same version `services install` installed; a `DIR` without a readable pin is refused instead of being served the CLI's own checkout pin. The runtime resolves the pin by the same rule: a compiled release reads only the manifest beside its binary and refuses to boot when that manifest is missing, unreadable, malformed, or pin-less, rather than enforcing the build checkout's pin; only a source run under `bun` falls back to the checkout manifest. Linux systemd user units are named `gajaeway-broker.service` and `gajaeway-gateway.service`; the macOS LaunchAgent labels are `dev.gajaeway.broker` and `dev.gajaeway.gateway`. On Linux, the broker unit runs `gajaeway-gateway broker` and has `ConditionPathExists` for the broker provision manifest. Provision the private agent first with `gajaeway setup --broker-agent`; a systemd unit without a manifest does not start a broker. The broker host takes the `broker` lease for its lifetime, validates the provisioned directory and exact GJC pin, then launches the pinned executable against that private directory.
+`seoyu services install --bin-dir DIR` writes service definitions for the broker, gateway, adapters, and admin. `DIR` must be a release directory: the binaries plus the `package.json` beside them that `update` installs. The GJC pin installed for the services is read from that manifest, so the broker validates the same version `services install` installed; a `DIR` without a readable pin is refused instead of being served the CLI's own checkout pin. The runtime resolves the pin by the same rule: a compiled release reads only the manifest beside its binary and refuses to boot when that manifest is missing, unreadable, malformed, or pin-less, rather than enforcing the build checkout's pin; only a source run under `bun` falls back to the checkout manifest. Linux systemd user units are named `seoyu-broker.service` and `seoyu-gateway.service`; the macOS LaunchAgent labels are `dev.seoyu.broker` and `dev.seoyu.gateway`. On Linux, the broker unit runs `seoyu-gateway broker` and has `ConditionPathExists` for the broker provision manifest. Provision the private agent first with `seoyu setup --broker-agent`; a systemd unit without a manifest does not start a broker. The broker host takes the `broker` lease for its lifetime, validates the provisioned directory and exact GJC pin, then launches the pinned executable against that private directory.
 
-The gateway takes the `gateway` lease followed by the `memory` lease and holds both for its lifetime. Each adapter takes its own lease. All use the same kernel-backed, non-blocking flock implementation and permanent files under `$GAJAEWAY_HOME/leases`; a diagnostic owner record or service-manager PID is not the ownership authority. Offline census, cutover, and restore also require the `gateway` lease and refuse while the daemon holds it. The `update` lease serializes binary updates and the restart supervisor.
+The gateway takes the `gateway` lease followed by the `memory` lease and holds both for its lifetime. Each adapter takes its own lease. All use the same kernel-backed, non-blocking flock implementation and permanent files under `$SEOYU_HOME/leases`; a diagnostic owner record or service-manager PID is not the ownership authority. Offline census, cutover, and restore also require the `gateway` lease and refuse while the daemon holds it. The `update` lease serializes binary updates and the restart supervisor.
 
 On Linux, the gateway unit has `Wants=` and `After=` for the broker unit; adapters and admin are bound to the gateway unit. The broker uses `KillMode=control-group` and a 30-second stop timeout. The gateway uses `KillMode=mixed` and `TimeoutStopSec=40s` so its own relays and commands stop with it; the broker is a different service and is not in the gateway unit's cgroup. A normal gateway restart does not restart the broker. During orderly shutdown, the gateway blocks new persona admissions and gives accepted turns up to 15 seconds to settle while monitor writers drain; pending inbound rows remain durable for the next boot. An accepted operation that does not settle is not blindly replayed because it may already have produced side effects. A gateway whose main thread stops servicing its event loop for 120 seconds is killed by its own off-thread liveness watchdog after one `gateway_exit cause=event_loop_stalled` line on stderr, so the service manager restarts it instead of leaving a live process that accepts socket connections and never answers. On macOS, use the service manager definitions and the supervisor below; launchd does not propagate systemd dependencies.
 
 ```sh
-gajaeway ops restart-stack
-gajaeway ops restart-stack --status
-gajaeway ops restart-stack --recover --confirm-service-manager-settled
+seoyu ops restart-stack
+seoyu ops restart-stack --status
+seoyu ops restart-stack --recover --confirm-service-manager-settled
 ```
 
-The command returns after a detached supervisor is queued. The supervisor restarts the broker, gateway, then connected adapters and admin; on Linux it restarts the broker and gateway units and lets gateway dependencies restart clients, while on macOS it restarts gateway-dependent jobs before the gateway so the old gateway holds the drain through those restarts. It bootstraps a LaunchAgent plist when a job has not been loaded. It verifies process start and deployed binary; lease-backed services additionally require the lease owner's PID to match the service manager's main PID. The receipt is `$GAJAEWAY_HOME/restart-stack.json`; `--status` is successful only when it reports `ok` and exits 0.
+The command returns after a detached supervisor is queued. The supervisor restarts the broker, gateway, then connected adapters and admin; on Linux it restarts the broker and gateway units and lets gateway dependencies restart clients, while on macOS it restarts gateway-dependent jobs before the gateway so the old gateway holds the drain through those restarts. It bootstraps a LaunchAgent plist when a job has not been loaded. It verifies process start and deployed binary; lease-backed services additionally require the lease owner's PID to match the service manager's main PID. The receipt is `$SEOYU_HOME/restart-stack.json`; `--status` is successful only when it reports `ok` and exits 0.
 
-If a service command times out with an indeterminate outcome, the restart receipt records that state and the gateway keeps persona dispatch fenced rather than guessing whether a restart is still in flight. Inspect `--status` and the service manager first. Run `--recover --confirm-service-manager-settled` only after confirming no restart operation remains active; Linux also checks for pending Gajaeway systemd jobs. Recovery requires a connected gateway to acknowledge drain cancellation, or an unlocked gateway lease proving that no gateway process can still hold the drain. If the socket is unavailable while the lease remains held, leave the receipt untouched and retry after the gateway is ready or stopped. Recovery does not retry the interrupted sequence, so queue a new `ops restart-stack` after checking service health.
+If a service command times out with an indeterminate outcome, the restart receipt records that state and the gateway keeps persona dispatch fenced rather than guessing whether a restart is still in flight. Inspect `--status` and the service manager first. Run `--recover --confirm-service-manager-settled` only after confirming no restart operation remains active; Linux also checks for pending Seoyu systemd jobs. Recovery requires a connected gateway to acknowledge drain cancellation, or an unlocked gateway lease proving that no gateway process can still hold the drain. If the socket is unavailable while the lease remains held, leave the receipt untouched and retry after the gateway is ready or stopped. Recovery does not retry the interrupted sequence, so queue a new `ops restart-stack` after checking service health.
 
-An update-triggered restart stops the broker, runs journaled `broker-agent provision --mode update` under the broker lease, then starts the broker. If provisioning is unrecoverable, the restart receipt says to run `gajaeway setup --broker-agent`; inspect the provision status before restarting. On Linux, the service manager names the broker unit `gajaeway-broker.service`; on macOS the supervisor uses `dev.gajaeway.broker`.
+An update-triggered restart stops the broker, runs journaled `broker-agent provision --mode update` under the broker lease, then starts the broker. If provisioning is unrecoverable, the restart receipt says to run `seoyu setup --broker-agent`; inspect the provision status before restarting. On Linux, the service manager names the broker unit `seoyu-broker.service`; on macOS the supervisor uses `dev.seoyu.broker`.
 
 `ops cycle` includes the private broker agent's status and source/copy drift. It also reports `broker_respawn_churn`, `broker_index_lock_blocked`, and `gjc_unverified_version` when those gates apply, and `origin_silent` when a user message has gone unanswered for 15 minutes (see the runbook). The current schema is 45; `broker_quarantine` and `broker_cutovers` remain part of the broker-authority evidence.
 
@@ -579,7 +486,7 @@ If the gate model is unreachable, both steps fail open: the turn runs and the re
 - **Every turn fails with an API error:** confirm `gjc` is on the service `PATH` and its model-key environment variables are present. If the log says a model was not found, use an explicit selector (`"model": "provider/model"`) or activate a gjc profile (`"model": { "preset": "profile-name" }`); profile default-role arrays retain gjc's native fallback-chain handling. A poisoned conversation session can be rebound with `/new`.
   Fast/priority processing is independent of the model selector: set `"serviceTier": "priority"` in gateway `config.json`. The gateway applies GJC `service_tier.set` once per persona session before its first prompt (OpenAI `service_tier=priority`; Anthropic fast speed where supported). Use `"model": { "preset": "gpt-heavy" }` to pin the model profile separately.
 - **launchd hangs:** move the working directory, state, `gjc`, and symlink targets out of TCC-protected paths; then send `/new` to sessions created under the old location.
-- **Webhook or monitor failure:** verify the gateway configuration and use `gajaeway monitors inspect <monitor-id>`.
-- **Recovery or restore:** use the [operator runbook](runbooks/gajaeway-v1.md), especially its backup, restore, crash-recovery, and schema guidance.
+- **Webhook or monitor failure:** verify the gateway configuration and use `seoyu monitors inspect <monitor-id>`.
+- **Recovery or restore:** use the [operator runbook](runbooks/seoyu-v1.md), especially its backup, restore, crash-recovery, and schema guidance.
 
 Read [architecture](architecture.md) for delivery semantics and [memory](memory.md) for the private Markdown repository.

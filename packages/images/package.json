@@ -1,19 +1,20 @@
 {
 	"name": "@gajae-gateway/images",
 	"version": "0.1.1",
+	"private": true,
 	"type": "module",
-	"description": "Bounded image validation, downloading, and prompt-image preparation for gajaeway clients.",
+	"description": "Bounded image validation, downloading, and prompt-image preparation for seoyu clients.",
 	"license": "AGPL-3.0-only",
 	"author": "Yeachan Heo",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/Yeachan-Heo/gajae-way.git",
+		"url": "git+https://github.com/sskys18/seoyu.git",
 		"directory": "packages/images"
 	},
-	"homepage": "https://github.com/Yeachan-Heo/gajae-way/tree/main/packages/images#readme",
-	"bugs": "https://github.com/Yeachan-Heo/gajae-way/issues",
+	"homepage": "https://github.com/sskys18/seoyu/tree/main/packages/images#readme",
+	"bugs": "https://github.com/sskys18/seoyu/issues",
 	"keywords": [
-		"gajaeway",
+		"seoyu",
 		"images",
 		"image-processing",
 		"gateway"
@@ -31,12 +32,8 @@
 			"default": "./dist/index.js"
 		}
 	},
-	"publishConfig": {
-		"access": "public"
-	},
 	"scripts": {
-		"build": "rm -rf dist && bun build src/index.ts --outdir dist --target node --format esm --external @gajae-gateway/protocol --external image-size --external jimp && tsc -p tsconfig.build.json",
-		"prepublishOnly": "bun run build"
+		"build": "rm -rf dist && bun build src/index.ts --outdir dist --target node --format esm --external @gajae-gateway/protocol --external image-size --external jimp && tsc -p tsconfig.build.json"
 	},
 	"dependencies": {
 		"@gajae-gateway/protocol": "workspace:*",

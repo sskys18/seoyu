@@ -67,7 +67,7 @@ test("rejects empty MEDIA paths and more than ten files", () => {
 // Purpose: ensure a file changing after its open-handle stat cannot become an incomplete successful attachment.
 // Expected: truncation, growth, and same-size writes all reject before upload construction.
 test("rejects files truncated, extended, or rewritten during preparation", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-discord-media-race-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-discord-media-race-"));
 	try {
 		const truncatedPath = join(home, "truncated.bin");
 		await writeFile(truncatedPath, "original");
@@ -111,7 +111,7 @@ test("rejects files truncated, extended, or rewritten during preparation", async
 // Purpose: verify the accepted file-count boundary at the upload loader, not only in its parser caller.
 // Expected: ten allowlisted files load; eleven direct paths fail gracefully with failure results.
 test("accepts ten files and rejects eleven at the upload boundary", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-discord-media-count-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-discord-media-count-"));
 	try {
 		const paths = await Promise.all(
 			Array.from({ length: 10 }, async (_, index) => {
@@ -133,7 +133,7 @@ test("accepts ten files and rejects eleven at the upload boundary", async () => 
 // Purpose: ensure uploads accept regular absolute files only and enforce the aggregate memory/upload bound.
 // Expected: relative paths, directories, oversized files, and multiple files over 25 MiB all fail gracefully.
 test("rejects relative paths, directories, and oversized uploads", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-discord-media-validation-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-discord-media-validation-"));
 	try {
 		const oversized = join(home, "oversized.bin");
 		const first = join(home, "first.bin");
@@ -161,7 +161,7 @@ test("rejects relative paths, directories, and oversized uploads", async () => {
 // Purpose: prove MEDIA uploads cannot escape configured roots through direct paths, traversal, or symlinks.
 // Expected: outside targets are rejected even when the symlink itself is inside the allowlist; all assertions must complete.
 test("rejects files outside mediaDirectories, including traversal and outward symlinks", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-discord-media-allowlist-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-discord-media-allowlist-"));
 	const allowed = join(home, "allowed");
 	const outside = join(home, "outside");
 	try {
@@ -192,7 +192,7 @@ test("rejects files outside mediaDirectories, including traversal and outward sy
 // Purpose: ensure outside-allowlist refusals use identical notes regardless of actual file state.
 // Expected: missing, existing, and unreadable files outside the allowlist all get the same reason.
 test("uses identical reason for missing, existing, and unreadable outside paths", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-discord-media-outside-state-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-discord-media-outside-state-"));
 	const allowed = join(home, "allowed");
 	const outside = join(home, "outside");
 	try {
@@ -230,7 +230,7 @@ test("uses identical reason for missing, existing, and unreadable outside paths"
 // and a configured directory that does not exist must behave like an unset one instead of failing the reply.
 // Expected: the symlinked root uploads; the missing root reports uploads disabled.
 test("accepts files under a symlinked mediaDirectory and ignores missing mediaDirectories", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-discord-media-symlink-root-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-discord-media-symlink-root-"));
 	const target = join(home, "target");
 	const link = join(home, "link");
 	try {

@@ -41,7 +41,7 @@ async function fixture(
 		burstPolicy?: "serialize" | "coalesce";
 	} = {},
 ) {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-monitor-retry-idempotency-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-monitor-retry-idempotency-"));
 	const store = await Store.open(join(home, "gateway.db"));
 	database = store;
 	const authority = options.brokerOwnership ? initializeTestBrokerAuthority(store, join(home, "agent")) : undefined;

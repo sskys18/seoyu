@@ -463,7 +463,7 @@ export class WorkFixture {
 			],
 			{
 				cwd: repository,
-				env: { ...process.env, GAJAEWAY_HOME: this.home, GJCHOME: this.home },
+				env: { ...process.env, SEOYU_HOME: this.home, GJCHOME: this.home },
 				stdout: "ignore",
 				stderr: "inherit",
 			},

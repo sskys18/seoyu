@@ -9,12 +9,12 @@ import { join } from "node:path";
  * shutdown task itself would self-await forever and the daemon would never exit.
  */
 test("a stdio gateway.shutdown request completes ordered shutdown and exits the daemon", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-stdio-shutdown-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-stdio-shutdown-"));
 	await Bun.write(join(home, "config.json"), JSON.stringify({ schemaVersion: 1 }));
 	const child = Bun.spawn({
 		cmd: ["bun", "packages/gateway/test/daemon-entry.ts", "--stdio"],
 		cwd: join(import.meta.dir, "../../.."),
-		env: { ...process.env, GAJAEWAY_HOME: home },
+		env: { ...process.env, SEOYU_HOME: home },
 		stdin: "pipe",
 		stdout: "pipe",
 		stderr: "ignore",
@@ -40,7 +40,7 @@ test("a stdio gateway.shutdown request completes ordered shutdown and exits the 
 });
 
 test("stdio retention logs successful deletions as info, failures as errors, and keeps stdout clean", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-stdio-retention-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-stdio-retention-"));
 	await Bun.write(join(home, "config.json"), JSON.stringify({ schemaVersion: 1 }));
 	const script = `
 		import { join } from "node:path";
@@ -48,7 +48,7 @@ test("stdio retention logs successful deletions as info, failures as errors, and
 		import { bootGateway } from "./packages/gateway/src/boot.ts";
 		import { Store } from "./packages/gateway/src/store/index.ts";
 		import { testOnlyBrokerDependencies } from "./packages/gateway/src/orchestrator/test-broker.ts";
-		const home = process.env.GAJAEWAY_HOME;
+		const home = process.env.SEOYU_HOME;
 		let runRetention;
 		const originalTimeout = globalThis.setTimeout;
 		globalThis.setTimeout = (fn, ms, ...args) => {
@@ -71,7 +71,7 @@ test("stdio retention logs successful deletions as info, failures as errors, and
 	`;
 	const child = Bun.spawn([process.execPath, "-e", script], {
 		cwd: join(import.meta.dir, "../../.."),
-		env: { ...process.env, GAJAEWAY_HOME: home },
+		env: { ...process.env, SEOYU_HOME: home },
 		stdin: "pipe",
 		stdout: "pipe",
 		stderr: "pipe",

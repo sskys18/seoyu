@@ -41,7 +41,7 @@ let home = "";
 let database: Store | undefined;
 
 test("opt-in fake ownership records only successful binds and refuses unknown saved sessions", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-fake-ownership-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-fake-ownership-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const agentDir = join(home, "agent");
 	const repo = join(home, "workspace");
@@ -85,7 +85,7 @@ afterEach(async () => {
 });
 
 async function brokerPortFixture(cli: CliRunner, instanceId = "session-port-rebind") {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-port-rebind-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-port-rebind-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const agentDir = join(home, "agent");
 	const authority = initializeTestBrokerAuthority(database, agentDir);
@@ -438,7 +438,7 @@ test("session.create diagnostics are sanitized before failures reach callers", a
 });
 
 test("a binding recorded under a symlinked workspace stays owned when the runtime asks with the resolved path", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-symlink-repo-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-symlink-repo-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const agentDir = join(home, "agent");
 	const real = join(home, "real-workspace");
@@ -465,7 +465,7 @@ test("a binding recorded under a symlinked workspace stays owned when the runtim
 });
 
 test("failed-turn evidence comes from the owned shared session file without exposing provider text", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-failure-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-failure-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const repo = join(home, "workspace");
 	const agentDir = join(home, "agent");
@@ -523,7 +523,7 @@ test("failed-turn evidence comes from the owned shared session file without expo
 });
 
 test("AC-K rendered SDK prompt is notice + blank line + task; broker SessionPort preserves op-ref, model, terminal status, and transcript", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-port-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-port-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const authority = initializeTestBrokerAuthority(database, join(home, "agent"));
 	const calls: string[][] = [];
@@ -632,7 +632,7 @@ for (const [name, row] of [
 	["names another session", { sessionId: "other-session" }],
 ] as const) {
 	test(`a cold create keeps waiting on a dead inspect row that ${name}`, async () => {
-		home = await mkdtemp(join(tmpdir(), "gajaeway-session-cold-ready-"));
+		home = await mkdtemp(join(tmpdir(), "seoyu-session-cold-ready-"));
 		database = await Store.open(join(home, "gateway.db"));
 		const authority = initializeTestBrokerAuthority(database, join(home, "agent"));
 		const repo = join(home, "workspace");
@@ -673,7 +673,7 @@ for (const [name, row] of [
 }
 
 test("model thinking suffix is applied on create and explicit model changes", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-thinking-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-thinking-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const authority = initializeTestBrokerAuthority(database, join(home, "agent"));
 	const repo = join(home, "workspace");
@@ -738,7 +738,7 @@ test("model thinking suffix is applied on create and explicit model changes", as
 });
 
 test("control setters without a boolean changed receipt throw SessionContractError with fixed text", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-contract-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-contract-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const authority = initializeTestBrokerAuthority(database, join(home, "agent"));
 	const repo = join(home, "workspace");
@@ -780,7 +780,7 @@ test("control setters without a boolean changed receipt throw SessionContractErr
 });
 
 test("broker SessionPort reuses the durable epoch binding and does not recreate a session", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-port-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-port-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const authority = initializeTestBrokerAuthority(database, join(home, "agent"));
 	const calls: string[][] = [];
@@ -816,7 +816,7 @@ test("broker SessionPort reuses the durable epoch binding and does not recreate 
 });
 
 test("broker SessionPort rebinds a saved binding on an explicit session_unavailable envelope", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-public-error-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-public-error-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const authority = initializeTestBrokerAuthority(database, join(home, "agent"));
 	const repo = join(home, "workspace");
@@ -862,7 +862,7 @@ test("broker SessionPort rebinds a saved binding on an explicit session_unavaila
 });
 
 test("generic inspect errors preserve saved authority and do not trigger a replacement session", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-generic-error-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-generic-error-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const authority = initializeTestBrokerAuthority(database, join(home, "agent"));
 	const repo = join(home, "workspace");
@@ -899,7 +899,7 @@ test("generic inspect errors preserve saved authority and do not trigger a repla
 });
 
 test("structured nonzero session failures survive normalization at the global lifecycle route", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-envelope-error-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-envelope-error-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const authority = initializeTestBrokerAuthority(database, join(home, "agent"));
 	const repo = join(home, "workspace");
@@ -939,7 +939,7 @@ async function resumeHarness(options: {
 	onResume: (args: string[]) => { exitCode: number; stdout: string };
 	transcript?: boolean;
 }) {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-port-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-port-"));
 	const db = await Store.open(join(home, "gateway.db"));
 	database = db;
 	const agentDir = join(home, "agent");
@@ -1083,7 +1083,7 @@ test("가8: no unique saved transcript means no resume request at all", async ()
 });
 
 test("가8: broker SessionPort resumes a gjc >= 0.16 session whose locator has only cwd, and refuses deleted or foreign ones", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-port-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-port-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const authority = initializeTestBrokerAuthority(database!, join(home, "agent"));
 	const repo = join(home, "workspace");
@@ -1149,7 +1149,7 @@ test("가8: broker SessionPort resumes a gjc >= 0.16 session whose locator has o
 });
 
 test("broker SessionPort preserves a structured client-ref conflict emitted with a non-zero CLI status", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-port-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-port-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const authority = initializeTestBrokerAuthority(database, join(home, "agent"));
 	const run: CliRunner = async (args) => {
@@ -1177,7 +1177,7 @@ test("broker SessionPort preserves a structured client-ref conflict emitted with
 });
 
 test("broker SessionPort does not retry a terminal-uncertain lifecycle create", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-port-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-port-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const authority = initializeTestBrokerAuthority(database, join(home, "agent"));
 	let createCalls = 0;
@@ -1223,7 +1223,7 @@ test("bind rebinds a persisted live-false session instead of handing a dead moni
 	const { Store } = await import("../src/store");
 	const { BrokerSessionPort } = await import("../src/orchestrator/session-port");
 	const { TailRunner } = await import("../src/orchestrator/tail-runner");
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-bind-dead-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-bind-dead-"));
 	const database = await Store.open(join(home, "gateway.db"));
 	const authority = initializeTestBrokerAuthority(database, join(home, "agent"));
 	try {
@@ -1274,7 +1274,7 @@ test("bind rebinds a persisted live-false session instead of handing a dead moni
 });
 
 test("a recovered answer is the full body, never the 500-character summary", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-session-port-body-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-session-port-body-"));
 	const database = await Store.open(join(home, "gateway.db"));
 	const authority = initializeTestBrokerAuthority(database, join(home, "agent"));
 	const body = `${"가".repeat(700)} 끝.`;
@@ -1320,7 +1320,7 @@ test("a recovered answer is the full body, never the 500-character summary", asy
 });
 
 test("fetchAssistantSince follows transcript continuation pages and returns the newest turn-scoped assistant", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-session-port-pages-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-session-port-pages-"));
 	const database = await Store.open(join(home, "gateway.db"));
 	const authority = initializeTestBrokerAuthority(database, join(home, "agent"));
 	const floor = Date.now();
@@ -1378,7 +1378,7 @@ test("fetchAssistantSince follows transcript continuation pages and returns the 
 });
 
 test("fetchAssistantSince with preferSpoken skips a trailing silent row for the last spoken answer", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-session-port-spoken-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-session-port-spoken-"));
 	const database = await Store.open(join(home, "gateway.db"));
 	const authority = initializeTestBrokerAuthority(database, join(home, "agent"));
 	const floor = Date.now();
@@ -1430,7 +1430,7 @@ test("fetchAssistantSince with preferSpoken skips a trailing silent row for the 
 });
 
 test("liveness carries the host's activity {state, at} from session inspect, and omits a malformed one", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-port-activity-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-port-activity-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const authority = initializeTestBrokerAuthority(database!, join(home, "agent"));
 	const repo = join(home, "workspace");
@@ -1470,7 +1470,7 @@ test("liveness carries the host's activity {state, at} from session inspect, and
 });
 
 test("close uses the global lifecycle route: the per-session control route prohibits session.close for the daemon CLI", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-port-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-port-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const authority = initializeTestBrokerAuthority(database, join(home, "agent"));
 	const calls: string[][] = [];
@@ -1514,7 +1514,7 @@ test("close uses the global lifecycle route: the per-session control route prohi
 });
 
 test("foreign live and saved sessions and wrong-repo owned UUIDs never reach any SDK surface", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-ownership-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-ownership-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const authority = initializeTestBrokerAuthority(database, join(home, "agent"));
 	const repo = join(home, "workspace");
@@ -1562,7 +1562,7 @@ test("foreign live and saved sessions and wrong-repo owned UUIDs never reach any
 });
 
 test("legacy private bindings cannot initialize a global port or be resumed and rebound", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-legacy-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-legacy-"));
 	database = await Store.open(join(home, "gateway.db"));
 	database!.transaction((tx) => database!.bindings.bindAtEpoch(tx, "legacy", "private-session", 0));
 	const authority = { canonicalAgentDir: join(home, "global"), identity: `gjc:${join(home, "global")}` };
@@ -1590,7 +1590,7 @@ test("legacy private bindings cannot initialize a global port or be resumed and 
 });
 
 test("bind rejects an unowned persisted ID before inspect and without epoch rotation", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-unowned-binding-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-unowned-binding-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const authority = initializeTestBrokerAuthority(database, join(home, "agent"));
 	const repo = join(home, "workspace");
@@ -1620,7 +1620,7 @@ test("bind rejects an unowned persisted ID before inspect and without epoch rota
 });
 
 test("historical owned bindings remain readable after epoch retirement but fail after authority cutover", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-history-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-history-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const authority = initializeTestBrokerAuthority(database, join(home, "agent"));
 	const repo = join(home, "workspace");
@@ -1679,7 +1679,7 @@ test("historical owned bindings remain readable after epoch retirement but fail 
 });
 
 test("authority failures propagate through recovery catches without rebind or replay", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-authority-error-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-authority-error-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const authority = initializeTestBrokerAuthority(database, join(home, "agent"));
 	const repo = join(home, "workspace");
@@ -1713,7 +1713,7 @@ test("authority failures propagate through recovery catches without rebind or re
 });
 
 test("owned SDK reads and controls ignore unrelated corrupt lane history without hiding census failures", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-isolated-history-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-isolated-history-"));
 	const path = join(home, "gateway.db");
 	database = await Store.open(path);
 	const authority = initializeTestBrokerAuthority(database, join(home, "agent"));
@@ -1811,7 +1811,7 @@ for (const fixture of [
 	{ reply: { ok: true, result: {} }, refused: false },
 ] as const)
 	test(`steer preserves authoritative rejection versus ambiguity: ${JSON.stringify(fixture)}`, async () => {
-		home = await mkdtemp(join(tmpdir(), "gajaeway-session-port-"));
+		home = await mkdtemp(join(tmpdir(), "seoyu-session-port-"));
 		database = await Store.open(join(home, "gateway.db"));
 		const authority = initializeTestBrokerAuthority(database, join(home, "agent"));
 		await createOwnedSessionFixture(database, authority, {
@@ -1850,7 +1850,7 @@ for (const fixture of [
 	});
 
 test("a relay that dies before the steer reply is ambiguity, never a definitive rejection", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-port-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-port-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const authority = initializeTestBrokerAuthority(database, join(home, "agent"));
 	await createOwnedSessionFixture(database, authority, {
@@ -1878,7 +1878,7 @@ test("a relay that dies before the steer reply is ambiguity, never a definitive 
 });
 
 test("send distinguishes an explicit model refusal from a transport error with the same code", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-port-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-port-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const authority = initializeTestBrokerAuthority(database, join(home, "agent"));
 	const repo = join(home, "workspace");
@@ -1927,7 +1927,7 @@ for (const fixture of [
 	{ label: "success data", reply: { ok: true, result: { code: "model_not_selected" } } },
 ] as const) {
 	test(`send does not authenticate a model refusal from ${fixture.label}`, async () => {
-		home = await mkdtemp(join(tmpdir(), "gajaeway-session-port-"));
+		home = await mkdtemp(join(tmpdir(), "seoyu-session-port-"));
 		database = await Store.open(join(home, "gateway.db"));
 		const authority = initializeTestBrokerAuthority(database, join(home, "agent"));
 		const repo = join(home, "workspace");
@@ -1955,7 +1955,7 @@ for (const fixture of [
 }
 
 test("send waits out a `busy` refusal and resends under the same op-ref once the turn is free", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-port-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-port-"));
 	database = await Store.open(join(home, "gateway.db"));
 
 	const authority = initializeTestBrokerAuthority(database, join(home, "agent"));
@@ -1997,7 +1997,7 @@ test("send waits out a `busy` refusal and resends under the same op-ref once the
 });
 
 test("send surfaces `busy` once the bounded wait is exhausted, never having sent", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-port-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-port-"));
 	database = await Store.open(join(home, "gateway.db"));
 
 	const authority = initializeTestBrokerAuthority(database, join(home, "agent"));
@@ -2035,7 +2035,7 @@ test("send surfaces `busy` once the bounded wait is exhausted, never having sent
 });
 
 async function busyHostFixture(originKey: string) {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-port-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-port-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const agentDir = join(home, "agent");
 	const authority = initializeTestBrokerAuthority(database, agentDir);
@@ -2181,7 +2181,7 @@ test("a stall bound longer than the default busy wait is still reached, not requ
 
 for (const when of ["before", "flush", "after"] as const) {
 	test(`a busy retry whose relay dies ${when === "flush" ? "flushing" : `${when} writing`} the prompt ${when === "before" ? "keeps the busy refusal" : "stays ambiguous"} (#689)`, async () => {
-		home = await mkdtemp(join(tmpdir(), "gajaeway-session-port-"));
+		home = await mkdtemp(join(tmpdir(), "seoyu-session-port-"));
 		database = await Store.open(join(home, "gateway.db"));
 		const authority = initializeTestBrokerAuthority(database, join(home, "agent"));
 		const repo = join(home, "workspace");
@@ -2243,7 +2243,7 @@ for (const when of ["before", "flush", "after"] as const) {
 }
 
 test("request keeps observing an accepted op on the CLI when its relay tears mid-turn, never abandoning it", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-port-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-port-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const authority = initializeTestBrokerAuthority(database, join(home, "agent"));
 	const repo = join(home, "workspace");
@@ -2314,7 +2314,7 @@ test("request keeps observing an accepted op on the CLI when its relay tears mid
 for (const traffic of ["correlated", "silent", "uncorrelated"] as const) {
 	const progressing = traffic === "correlated";
 	test(`request wait is an activity lease: a turn with ${traffic} traffic ${progressing ? "survives past" : "is not spared past"} waitTimeoutMs`, async () => {
-		home = await mkdtemp(join(tmpdir(), "gajaeway-session-port-"));
+		home = await mkdtemp(join(tmpdir(), "seoyu-session-port-"));
 		database = await Store.open(join(home, "gateway.db"));
 		const authority = initializeTestBrokerAuthority(database, join(home, "agent"));
 		const repo = join(home, "workspace");
@@ -2396,7 +2396,7 @@ test("splitThinkingSuffix separates a trailing thinking level and leaves other c
 });
 
 test("contextUsage reads context.get usage from the relay's query page", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-port-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-port-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const authority = initializeTestBrokerAuthority(database!, join(home, "agent"));
 	const repo = join(home, "workspace");
@@ -2447,7 +2447,7 @@ test("contextUsage reads context.get usage from the relay's query page", async (
 });
 
 test("turnRunning requires a complete live idle snapshot with empty queues, over CLI and relay", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-port-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-port-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const authority = initializeTestBrokerAuthority(database!, join(home, "agent"));
 	const repo = join(home, "workspace");
@@ -2519,7 +2519,7 @@ test("turnRunning requires a complete live idle snapshot with empty queues, over
 });
 
 test("runCompaction waits minutes for gjc to finish compacting and maps its receipt", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-port-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-port-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const authority = initializeTestBrokerAuthority(database!, join(home, "agent"));
 	const repo = join(home, "workspace");
@@ -2550,7 +2550,7 @@ test("runCompaction waits minutes for gjc to finish compacting and maps its rece
 });
 
 test("runCompaction gives gjc's own request the compaction budget and reports a run that may still be compacting", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-port-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-port-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const authority = initializeTestBrokerAuthority(database!, join(home, "agent"));
 	const repo = join(home, "workspace");
@@ -2627,7 +2627,7 @@ test("runCompaction gives gjc's own request the compaction budget and reports a 
 });
 
 test("runCompaction on the relay reports whether the host's ordered dispatcher answered", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-port-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-port-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const authority = initializeTestBrokerAuthority(database!, join(home, "agent"));
 	const repo = join(home, "workspace");
@@ -2685,7 +2685,7 @@ test("runCompaction on the relay reports whether the host's ordered dispatcher a
 });
 
 test("a permanent model refusal from the real CLI envelope is classified as a refusal; a refused thinking level after model.set is not", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-model-refusal-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-model-refusal-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const authority = initializeTestBrokerAuthority(database!, join(home, "agent"));
 	const repo = join(home, "workspace");

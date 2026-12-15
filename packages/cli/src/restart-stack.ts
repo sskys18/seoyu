@@ -13,9 +13,9 @@ import {
 	readLeaseOwner,
 } from "@gajae-gateway/home";
 import { ProtocolError } from "@gajae-gateway/protocol";
-import { GajaewayClient } from "@gajae-gateway/sdk";
+import { SeoyuClient } from "@gajae-gateway/sdk";
 
-import { flipGjcPin } from "./gjc-install";
+import { flipGjcPin, readPinnedGjcVersion } from "./gjc-install";
 import {
 	adapterConfigPath,
 	BROKER_UNIT,
@@ -30,17 +30,16 @@ import {
 	systemdUnitName,
 	systemdUnitPath,
 } from "./services";
-import { readPinnedGjcVersion } from "./update";
 
 /**
- * `gajaeway ops restart-stack` (issue #54).
+ * `seoyu ops restart-stack` (issue #54).
  *
  * The sequence runs in a detached supervisor (its own session, so the caller's
  * process group and the service manager's job kill do not reach it). Before
  * restarting any service, the supervisor asks the live gateway to hold new
  * persona dispatches and waits for accepted turns to finish delivery. It then
  * verifies every service against its deployed binary and records a receipt
- * under `$GAJAEWAY_HOME` that the next turn reads with `--status`.
+ * under `$SEOYU_HOME` that the next turn reads with `--status`.
  */
 
 export type RestartStepResult = "pending" | "ok" | "stale" | "failed" | "skipped";
@@ -154,6 +153,7 @@ const SERVICE_COMMAND_KILL_GRACE_MS = 2_000;
 const SYSTEMD_JOB_PROBE_TIMEOUT_MS = 5_000;
 const SYSTEMD_JOB_SETTLE_TIMEOUT_MS = 60_000;
 const SYSTEMD_JOB_POLL_MS = 250;
+const GJC_VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 
 class RestartOperationIndeterminateError extends Error {
 	constructor(message: string) {
@@ -334,7 +334,7 @@ async function systemdJobs(): Promise<SystemdJob[] | undefined> {
 
 async function waitForSystemdServiceJobs(command: readonly string[]): Promise<boolean> {
 	const targets = new Set(command.filter((part) => part.endsWith(".service")));
-	const relevant = (job: SystemdJob) => targets.has(job.unit) || job.unit.startsWith("gajaeway-");
+	const relevant = (job: SystemdJob) => targets.has(job.unit) || job.unit.startsWith("seoyu-");
 	const deadline = Date.now() + SYSTEMD_JOB_SETTLE_TIMEOUT_MS;
 	let cancelRequested = false;
 	for (;;) {
@@ -380,10 +380,10 @@ async function prepareGatewayRestartDrain(
 	_trigger: RestartTrigger,
 	options?: { readonly mode?: "prepare" | "reattach"; onIndeterminate?: () => Promise<void> },
 ): Promise<RestartDrainLease | undefined> {
-	let client: GajaewayClient;
+	let client: SeoyuClient;
 	try {
-		client = await GajaewayClient.connectSocket(socketPath, {
-			clientName: "gajaeway-restart-stack",
+		client = await SeoyuClient.connectSocket(socketPath, {
+			clientName: "seoyu-restart-stack",
 			requestTimeoutMs: RESTART_DRAIN_REQUEST_TIMEOUT_MS,
 		});
 	} catch (error) {
@@ -508,7 +508,7 @@ const SERVICE_LEASES: Partial<Record<string, LeaseName>> = {
 function serviceStopCommand(platform: ServicePlatform, uid: number | undefined): readonly string[] {
 	if (platform === "linux") return ["systemctl", "--user", "stop", BROKER_UNIT];
 	const target = uid ?? process.getuid?.() ?? 0;
-	return ["launchctl", "bootout", `gui/${target}/dev.gajaeway.broker`];
+	return ["launchctl", "bootout", `gui/${target}/dev.seoyu.broker`];
 }
 
 function serviceBootstrapCommand(
@@ -582,7 +582,7 @@ export async function recoverRestartStack(options: RecoverRestartStackOptions): 
 			const jobs = await systemdJobs();
 			if (jobs === undefined) throw new Error("could not verify systemd jobs; restart drain remains held");
 			const active = jobs.filter(
-				(job) => job.unit.startsWith("gajaeway-") || receipt.steps.some((step) => step.command?.includes(job.unit)),
+				(job) => job.unit.startsWith("seoyu-") || receipt.steps.some((step) => step.command?.includes(job.unit)),
 			);
 			if (active.length > 0)
 				throw new Error(
@@ -591,9 +591,9 @@ export async function recoverRestartStack(options: RecoverRestartStackOptions): 
 		}
 
 		const socketPath = options.gatewaySocketPath ?? join(options.home, "gateway.sock");
-		let client: GajaewayClient | undefined;
+		let client: SeoyuClient | undefined;
 		try {
-			client = await GajaewayClient.connectSocket(socketPath, { clientName: "gajaeway-restart-recovery" });
+			client = await SeoyuClient.connectSocket(socketPath, { clientName: "seoyu-restart-recovery" });
 		} catch (error) {
 			const code = error instanceof Error ? (error as NodeJS.ErrnoException).code : undefined;
 			if (code !== "ENOENT" && code !== "ECONNREFUSED" && code !== "ENOTSOCK") throw error;
@@ -652,8 +652,8 @@ async function runRestartStackWithLease(
 	const deployedExecutable = await realpath(process.execPath).catch(() => undefined);
 	const installedBinDir =
 		options.binDir ??
-		env.GAJAEWAY_BIN_DIR ??
-		(deployedExecutable !== undefined && basename(deployedExecutable).startsWith("gajaeway")
+		env.SEOYU_BIN_DIR ??
+		(deployedExecutable !== undefined && basename(deployedExecutable).startsWith("seoyu")
 			? dirname(deployedExecutable)
 			: undefined);
 	const binDir = installedBinDir ?? dirname(process.execPath);
@@ -678,7 +678,7 @@ async function runRestartStackWithLease(
 	let restartDrain: RestartDrainLease | undefined;
 	try {
 		restartDrain = await (options.prepareRestartDrain ?? prepareGatewayRestartDrain)(
-			options.gatewaySocketPath ?? env.GAJAEWAY_SOCKET_PATH ?? join(options.home, "gateway.sock"),
+			options.gatewaySocketPath ?? env.SEOYU_SOCKET_PATH ?? join(options.home, "gateway.sock"),
 			options.id,
 			receipt.trigger,
 		);
@@ -776,65 +776,85 @@ async function runRestartStackWithLease(
 	let gatewayRestartAttempted = false;
 	let pinFlippedVersion: string | undefined;
 	let previousPinVersion: string | undefined;
-	/** True once the broker step's start command for the new broker has succeeded. */
-	let brokerStepStartedNewBroker = false;
 
 	// Flip the gjc pin before broker restart if deferred (issue #876).
 	// After an update whose drain failed, binaries and release manifest are new but gjc/current is old.
 	// Any later restart-stack, including manual, must apply the pending pin if it differs from current.
 	// This must happen before broker-host verification so it accepts the new version.
 	let pinnedGjcVersion = options.gjcVersionToPinAfterBrokerRestart;
+	const pinRequired = receipt.trigger === "update" || pinnedGjcVersion !== undefined;
+	const failPin = async (detail: string): Promise<RestartReceipt> => {
+		receipt.state = "failed";
+		receipt.finishedAt = new Date(now()).toISOString();
+		receipt.detail = detail;
+		for (const step of receipt.steps) step.result = "skipped";
+		await writeReceipt(options.home, receipt);
+		return receipt;
+	};
 	if (pinnedGjcVersion === undefined && binDir !== undefined) {
+		const manifestPath = join(binDir, "package.json");
+		let manifestExists = false;
 		try {
-			pinnedGjcVersion = await readPinnedGjcVersion(join(binDir, "package.json"));
-		} catch {
-			// Without a readable release manifest, restart without a pin flip.
+			await access(manifestPath, constants.F_OK);
+			manifestExists = true;
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === "ENOENT" && !pinRequired) {
+				// A normal restart need not have a release manifest or change the pin.
+			} else {
+				return await failPin(
+					`gjc pin manifest unavailable at ${manifestPath}: ${error instanceof Error ? error.message : String(error)}`,
+				);
+			}
+		}
+		if (manifestExists) {
+			try {
+				pinnedGjcVersion = await readPinnedGjcVersion(manifestPath);
+			} catch (error) {
+				return await failPin(
+					`invalid gjc pin manifest at ${manifestPath}: ${error instanceof Error ? error.message : String(error)}`,
+				);
+			}
 		}
 	}
 
+	if (pinRequired && pinnedGjcVersion === undefined)
+		return await failPin("GJC upgrade requires a valid target version from the release manifest or pin request");
+	if (pinnedGjcVersion !== undefined && !GJC_VERSION_PATTERN.test(pinnedGjcVersion))
+		return await failPin(`invalid pinned gjc version: ${pinnedGjcVersion}`);
+
 	if (pinnedGjcVersion !== undefined) {
 		const layout = homeLayout(options.home);
-		let currentVersion: string | undefined;
+		let currentVersion: string;
 		try {
-			const currentLink = await readlink(layout.gjcCurrent);
-			if (typeof currentLink === "string" && currentLink.includes("/") === false) {
-				currentVersion = currentLink;
-				previousPinVersion = currentLink;
-			}
+			currentVersion = await readlink(layout.gjcCurrent);
+		} catch (error) {
+			return await failPin(
+				`GJC upgrade requires a valid previous pin at ${layout.gjcCurrent}: ${error instanceof Error ? error.message : String(error)}`,
+			);
+		}
+		if (!GJC_VERSION_PATTERN.test(currentVersion))
+			return await failPin(`GJC upgrade requires a valid previous pin at ${layout.gjcCurrent}`);
+		try {
+			await access(layout.gjcExecutable(currentVersion), constants.F_OK);
 		} catch {
-			// If we can't read the current link, we can't restore it
+			return await failPin(`previous gjc version ${currentVersion} is not installed`);
+		}
+		try {
+			await access(layout.gjcExecutable(pinnedGjcVersion), constants.F_OK);
+		} catch {
+			return await failPin(`pinned gjc version ${pinnedGjcVersion} is not installed (current: ${currentVersion})`);
 		}
 
 		// Only flip if the pinned version differs from current
 		if (pinnedGjcVersion !== currentVersion) {
-			const versionDir = join(layout.gjcPrefix, pinnedGjcVersion);
-			let versionExists = false;
-			try {
-				await access(versionDir, constants.F_OK);
-				versionExists = true;
-			} catch {
-				// Version not installed
-			}
-
-			if (!versionExists) {
-				receipt.state = "failed";
-				receipt.finishedAt = new Date(now()).toISOString();
-				receipt.detail = `pinned gjc version ${pinnedGjcVersion} is not installed (current: ${currentVersion ?? "unknown"})`;
-				for (const step of receipt.steps) step.result = "skipped";
-				await writeReceipt(options.home, receipt);
-				return receipt;
-			}
-
 			try {
 				await flipGjcPin({ home: options.home, version: pinnedGjcVersion });
 				pinFlippedVersion = pinnedGjcVersion;
+				previousPinVersion = currentVersion;
 			} catch (error) {
-				receipt.state = "failed";
-				receipt.finishedAt = new Date(now()).toISOString();
-				receipt.detail = `gjc pin flip failed before broker restart: ${error instanceof Error ? error.message : String(error)}`;
-				for (const step of receipt.steps) step.result = "skipped";
-				await writeReceipt(options.home, receipt);
-				return receipt;
+				return await failPin(
+					`gjc pin flip failed before broker restart: ${error instanceof Error ? error.message : String(error)}`,
+				);
 			}
 		}
 	}
@@ -846,7 +866,7 @@ async function runRestartStackWithLease(
 		}
 		try {
 			if (
-				step.label === "dev.gajaeway.broker" &&
+				step.label === "dev.seoyu.broker" &&
 				!(await Bun.file(homeLayout(options.home).brokerProvisionManifest).exists())
 			) {
 				step.result = "skipped";
@@ -863,10 +883,7 @@ async function runRestartStackWithLease(
 			}
 			// An installed unit can still be unable to start: an adapter whose
 			// `adapter-<platform>.json` is absent exits on the credential read, and
-			// launchd KeepAlive turns that into a crash loop. Skip it the same way an
-			// uninstalled service is skipped — the rule `gajaeway update` already
-			// applies when it renders adapter units — so one unconfigured adapter
-			// cannot abort the rest of the sequence.
+			// launchd KeepAlive turns that into a crash loop. Skip unconfigured adapters so the other services can restart.
 			const adapterSpec = serviceSpecs().find((candidate) => candidate.label === step.label);
 			const adapterConfig = adapterSpec === undefined ? undefined : adapterConfigPath(options.home, adapterSpec.id);
 			if (adapterConfig !== undefined && !(await Bun.file(adapterConfig).exists())) {
@@ -876,14 +893,14 @@ async function runRestartStackWithLease(
 				continue;
 			}
 
-			if (step.label === "dev.gajaeway.broker" && receipt.trigger === "update") {
+			if (step.label === "dev.seoyu.broker" && receipt.trigger === "update") {
 				const stopCommand = serviceStopCommand(platform, options.uid);
 				const stopStatus = await runServiceCommand(stopCommand);
 				if (stopStatus !== 0 && !(platform === "darwin" && (await probe(step.label)) === undefined))
 					throw new Error(`${stopCommand.join(" ")} exited with status ${stopStatus}`);
 
 				const provisionCommand = [
-					join(binDir, "gajaeway-gateway"),
+					join(binDir, "seoyu-gateway"),
 					"broker-agent",
 					"provision",
 					"--mode",
@@ -905,7 +922,7 @@ async function runRestartStackWithLease(
 					delete step.command;
 					step.exitStatus = 4;
 					step.result = "failed";
-					step.detail = "broker left stopped: broker_agent_unrecoverable; run gajaeway setup --broker-agent";
+					step.detail = "broker left stopped: broker_agent_unrecoverable; run seoyu setup --broker-agent";
 				} else if (provisionStatus === 0 || provisionStatus === 1 || provisionStatus === 3) {
 					const startCommand = serviceBootstrapCommand(options, platform, step.label);
 					step.command = startCommand;
@@ -916,9 +933,7 @@ async function runRestartStackWithLease(
 						step.result = "failed";
 						step.detail = `${startCommand.join(" ")} exited with status ${startStatus}`;
 					} else {
-						// The new broker start command succeeded; every later step runs on
-						// the flipped pin, so the pin must not roll back (#876).
-						brokerStepStartedNewBroker = true;
+						// A successful manager command is not proof that the new broker started.
 						await verifyStep(step, issuedAt);
 					}
 				} else {
@@ -929,7 +944,7 @@ async function runRestartStackWithLease(
 				}
 			} else {
 				if (step.command !== undefined) {
-					if (step.label === "dev.gajaeway.gateway") gatewayRestartAttempted = true;
+					if (step.label === "dev.seoyu.gateway") gatewayRestartAttempted = true;
 					issuedAt = now();
 					let command = step.command;
 					let status = await runServiceCommand(command);
@@ -943,10 +958,6 @@ async function runRestartStackWithLease(
 					if (status !== 0) {
 						step.result = "failed";
 						step.detail = `${command.join(" ")} exited with status ${status}`;
-					} else if (step.label === "dev.gajaeway.broker") {
-						// The broker start command succeeded; every later step runs on
-						// the flipped pin, so the pin must not roll back (#876, #883).
-						brokerStepStartedNewBroker = true;
 					}
 				}
 				if (step.result === "pending") await verifyStep(step, issuedAt);
@@ -959,10 +970,10 @@ async function runRestartStackWithLease(
 				receipt.detail = step.detail;
 			}
 		}
-		if (step.label === "dev.gajaeway.gateway" && step.result === "ok") gatewayRestarted = true;
+		if (step.label === "dev.seoyu.gateway" && step.result === "ok") gatewayRestarted = true;
 		if (
 			gatewayRestartAttempted &&
-			step.label === "dev.gajaeway.gateway" &&
+			step.label === "dev.seoyu.gateway" &&
 			step.result !== "ok" &&
 			receipt.state !== "indeterminate"
 		) {
@@ -971,27 +982,38 @@ async function runRestartStackWithLease(
 		}
 		if (receipt.state !== "indeterminate" && step.result !== "ok" && step.result !== "skipped") {
 			receipt.state = step.result === "stale" ? "stale" : "failed";
-			// Restore the pin only when the broker step failed before it started the
-			// new broker (stop, provision, or start command failure); once the
-			// start command succeeded the new broker runs on the flipped pin, so a
-			// later failure must not roll the pin back (#876).
+			// Restore only after a definite broker failure, while the current link
+			// still points at this restart's target. A manager acknowledgement alone
+			// does not prove the broker verified successfully.
 			if (
 				pinFlippedVersion !== undefined &&
 				previousPinVersion !== undefined &&
 				receipt.state === "failed" &&
-				step.label === "dev.gajaeway.broker" &&
-				!brokerStepStartedNewBroker
+				step.label === "dev.seoyu.broker"
 			) {
+				const notePinResult = (detail: string) => {
+					step.detail = step.detail === undefined ? detail : `${step.detail}; ${detail}`;
+				};
 				try {
-					await flipGjcPin({ home: options.home, version: previousPinVersion });
-					if (step.detail !== undefined) {
-						step.detail = `${step.detail}; gjc pin restored to ${previousPinVersion}`;
+					const broker = await probe(step.label);
+					if (broker !== undefined) {
+						notePinResult(`gjc pin rollback skipped because broker may still be running (pid ${broker.pid})`);
+					} else {
+						const currentVersion = await readlink(homeLayout(options.home).gjcCurrent).catch(() => undefined);
+						if (currentVersion !== pinFlippedVersion) {
+							notePinResult(
+								`gjc pin rollback skipped because current changed (expected ${pinFlippedVersion}, found ${currentVersion ?? "unavailable"})`,
+							);
+						} else {
+							await flipGjcPin({ home: options.home, version: previousPinVersion });
+							notePinResult(`gjc pin restored to ${previousPinVersion}`);
+							pinFlippedVersion = undefined;
+						}
 					}
-					pinFlippedVersion = undefined;
 				} catch (restoreError) {
-					if (step.detail !== undefined) {
-						step.detail = `${step.detail}; gjc pin restoration failed: ${restoreError instanceof Error ? restoreError.message : String(restoreError)}`;
-					}
+					notePinResult(
+						`gjc pin restoration failed: ${restoreError instanceof Error ? restoreError.message : String(restoreError)}`,
+					);
 				}
 			}
 		}
@@ -1072,10 +1094,10 @@ async function releaseRestartDrain(
 		await closeRestartDrain(restartDrain, restartId);
 		return;
 	}
-	const gatewayRestarted = receipt.steps.some((step) => step.label === "dev.gajaeway.gateway" && step.result === "ok");
+	const gatewayRestarted = receipt.steps.some((step) => step.label === "dev.seoyu.gateway" && step.result === "ok");
 	if (gatewayRestarted && receipt.drainPrepared) {
 		const socketPath =
-			options.gatewaySocketPath ?? options.env?.GAJAEWAY_SOCKET_PATH ?? join(options.home, "gateway.sock");
+			options.gatewaySocketPath ?? options.env?.SEOYU_SOCKET_PATH ?? join(options.home, "gateway.sock");
 		const prepare = options.prepareRestartDrain ?? prepareGatewayRestartDrain;
 		const now = options.now ?? Date.now;
 		const sleep = options.sleep ?? ((ms: number) => Bun.sleep(ms));
@@ -1177,7 +1199,7 @@ export async function launchRestartStack(
 	await writeReceipt(options.home, receipt);
 	const worker = [...(options.worker ?? [...cliCommand(), "ops", "restart-stack"]), "--run", receipt.id];
 	const workerEnv = options.env ?? process.env;
-	const gatewaySocketPath = options.gatewaySocketPath ?? workerEnv.GAJAEWAY_SOCKET_PATH;
+	const gatewaySocketPath = options.gatewaySocketPath ?? workerEnv.SEOYU_SOCKET_PATH;
 	const argv = supervisorArgv(
 		platform,
 		worker,
@@ -1194,13 +1216,13 @@ export async function launchRestartStack(
 		stderr: "ignore" as const,
 		env: {
 			...workerEnv,
-			GAJAEWAY_HOME: options.home,
-			...(options.gatewaySocketPath === undefined ? {} : { GAJAEWAY_SOCKET_PATH: options.gatewaySocketPath }),
-			...(options.binDir === undefined ? {} : { GAJAEWAY_BIN_DIR: options.binDir }),
-			...(options.launchAgentsDir === undefined ? {} : { GAJAEWAY_LAUNCH_AGENTS_DIR: options.launchAgentsDir }),
+			SEOYU_HOME: options.home,
+			...(options.gatewaySocketPath === undefined ? {} : { SEOYU_SOCKET_PATH: options.gatewaySocketPath }),
+			...(options.binDir === undefined ? {} : { SEOYU_BIN_DIR: options.binDir }),
+			...(options.launchAgentsDir === undefined ? {} : { SEOYU_LAUNCH_AGENTS_DIR: options.launchAgentsDir }),
 			...(options.gjcVersionToPinAfterBrokerRestart === undefined
 				? {}
-				: { GAJAEWAY_GJC_VERSION_TO_PIN: options.gjcVersionToPinAfterBrokerRestart }),
+				: { SEOYU_GJC_VERSION_TO_PIN: options.gjcVersionToPinAfterBrokerRestart }),
 		},
 	};
 	let child: Bun.Subprocess;
@@ -1283,13 +1305,13 @@ export function supervisorArgv(
 		"--collect",
 		"--quiet",
 		"--service-type=exec",
-		`--unit=gajaeway-restart-stack-${id}`,
-		`--setenv=GAJAEWAY_HOME=${home}`,
-		...(binDir === undefined ? [] : [`--setenv=GAJAEWAY_BIN_DIR=${binDir}`]),
-		...(gatewaySocketPath === undefined ? [] : [`--setenv=GAJAEWAY_SOCKET_PATH=${gatewaySocketPath}`]),
+		`--unit=seoyu-restart-stack-${id}`,
+		`--setenv=SEOYU_HOME=${home}`,
+		...(binDir === undefined ? [] : [`--setenv=SEOYU_BIN_DIR=${binDir}`]),
+		...(gatewaySocketPath === undefined ? [] : [`--setenv=SEOYU_SOCKET_PATH=${gatewaySocketPath}`]),
 		...(gjcVersionToPinAfterBrokerRestart === undefined
 			? []
-			: [`--setenv=GAJAEWAY_GJC_VERSION_TO_PIN=${gjcVersionToPinAfterBrokerRestart}`]),
+			: [`--setenv=SEOYU_GJC_VERSION_TO_PIN=${gjcVersionToPinAfterBrokerRestart}`]),
 		"--",
 		...worker,
 	];

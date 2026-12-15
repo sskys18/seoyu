@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type HelloPayload, negotiate, PROFILE_VERSION } from "@gajae-gateway/protocol";
-import { GajaewayClient } from "../src/client";
+import { SeoyuClient } from "../src/client";
 
 type Peer = { end(): void; write(data: string): unknown };
 
@@ -11,7 +11,7 @@ async function withSocket(
 	configure: (socket: Peer, frame: { type: string; id?: string; verb?: string; params?: unknown }) => void,
 	body: (path: string, peers: Set<Peer>) => Promise<void>,
 ): Promise<void> {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-sdk-lifecycle-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-sdk-lifecycle-"));
 	const path = join(directory, "gateway.sock");
 	const peers = new Set<Peer>();
 	const listener = Bun.listen<{ buffer: string }>({
@@ -73,7 +73,7 @@ test("required image capability refuses a text-only gateway before any request",
 		},
 		async (path) => {
 			await expect(
-				GajaewayClient.connectSocket(path, { requiredCapabilities: ["chat.images"], requestTimeoutMs: 500 }),
+				SeoyuClient.connectSocket(path, { requiredCapabilities: ["chat.images"], requestTimeoutMs: 500 }),
 			).rejects.toThrow("chat.images");
 			expect(requirements).toEqual(["chat.images"]);
 			expect(requests).toBe(0);
@@ -94,7 +94,7 @@ test("invalid request params do not leak pending work or disconnect the client",
 			else socket.write(`${JSON.stringify({ v: PROFILE_VERSION, type: "response", id: frame.id, result: "ok" })}\n`);
 		},
 		async (path) => {
-			const client = await GajaewayClient.connectSocket(path, { requestTimeoutMs: 500 });
+			const client = await SeoyuClient.connectSocket(path, { requestTimeoutMs: 500 });
 			let disconnects = 0;
 			client.onDisconnect(() => disconnects++);
 			const pending = client.request("held");
@@ -130,7 +130,7 @@ test("opsCycle without paging params stays parameterless for older-gateway safet
 			socket.write(`${JSON.stringify({ v: PROFILE_VERSION, type: "response", id: frame.id, result: {} })}\n`);
 		},
 		async (path) => {
-			const client = await GajaewayClient.connectSocket(path);
+			const client = await SeoyuClient.connectSocket(path);
 			try {
 				await client.opsCycle();
 				expect(request?.verb).toBe("ops.cycle");
@@ -144,7 +144,7 @@ test("opsCycle without paging params stays parameterless for older-gateway safet
 
 test("stdio serialization errors reject only the invalid request", async () => {
 	let controller!: ReadableStreamDefaultController<Uint8Array>;
-	const client = await GajaewayClient.connectStdio({
+	const client = await SeoyuClient.connectStdio({
 		readable: new ReadableStream<Uint8Array>({
 			start(value) {
 				controller = value;
@@ -185,7 +185,7 @@ test("throwing disconnect subscribers cannot prevent later notifications or expl
 			if (frame.type === "hello") socket.write(negotiated());
 		},
 		async (path, peers) => {
-			const client = await GajaewayClient.connectSocket(path);
+			const client = await SeoyuClient.connectSocket(path);
 			const failure = new Error("subscriber failed");
 			const diagnostic = spyOn(console, "error").mockImplementation(() => {});
 			let notifications = 0;
@@ -210,7 +210,7 @@ test("throwing disconnect subscribers cannot prevent later notifications or expl
 test("a transport write failure is terminal and rejects later work", async () => {
 	let controller!: ReadableStreamDefaultController<Uint8Array>;
 	let writes = 0;
-	const client = await GajaewayClient.connectStdio({
+	const client = await SeoyuClient.connectStdio({
 		readable: new ReadableStream<Uint8Array>({
 			start(value) {
 				controller = value;
@@ -237,7 +237,7 @@ test("stdio EOF rejects the caller even while its request write is unresolved", 
 	let controller!: ReadableStreamDefaultController<Uint8Array>;
 	let releaseWrite!: () => void;
 	let writes = 0;
-	const client = await GajaewayClient.connectStdio({
+	const client = await SeoyuClient.connectStdio({
 		readable: new ReadableStream<Uint8Array>({
 			start(value) {
 				controller = value;
@@ -271,7 +271,7 @@ test("stdio EOF rejects the caller even while its request write is unresolved", 
 test("stdio EOF rejects pending work once and leaves the client terminal", async () => {
 	let controller!: ReadableStreamDefaultController<Uint8Array>;
 	let writes = 0;
-	const client = await GajaewayClient.connectStdio({
+	const client = await SeoyuClient.connectStdio({
 		readable: new ReadableStream<Uint8Array>({
 			start(value) {
 				controller = value;
@@ -306,7 +306,7 @@ test("stdio EOF rejects pending work once and leaves the client terminal", async
 test("a stdio read error rejects pending work with the original error", async () => {
 	let controller!: ReadableStreamDefaultController<Uint8Array>;
 	let writes = 0;
-	const client = await GajaewayClient.connectStdio({
+	const client = await SeoyuClient.connectStdio({
 		readable: new ReadableStream<Uint8Array>({
 			start(value) {
 				controller = value;
@@ -353,7 +353,7 @@ test("a socket disconnect rejects pending work, invalidates transport, and notif
 			if (frame.type === "request") requests++;
 		},
 		async (path, peers) => {
-			const client = await GajaewayClient.connectSocket(path, { requestTimeoutMs: 500 });
+			const client = await SeoyuClient.connectSocket(path, { requestTimeoutMs: 500 });
 			let disconnects = 0;
 			const disconnected = new Promise<Error>((resolve) => {
 				client.onDisconnect((error) => {
@@ -382,7 +382,7 @@ test("socket close during negotiation rejects and releases the connection", asyn
 			if (frame.type === "hello") socket.end();
 		},
 		async (path, peers) => {
-			await expect(GajaewayClient.connectSocket(path)).rejects.toThrow("gateway connection closed");
+			await expect(SeoyuClient.connectSocket(path)).rejects.toThrow("gateway connection closed");
 			await until(() => peers.size === 0);
 		},
 	);
@@ -392,7 +392,7 @@ test("a silent peer cannot wedge negotiation indefinitely", async () => {
 	await withSocket(
 		() => {},
 		async (path, peers) => {
-			await expect(GajaewayClient.connectSocket(path, { requestTimeoutMs: 30 })).rejects.toThrow(
+			await expect(SeoyuClient.connectSocket(path, { requestTimeoutMs: 30 })).rejects.toThrow(
 				"gateway negotiation timed out after 30ms",
 			);
 			await until(() => peers.size === 0);
@@ -411,7 +411,7 @@ test("an abort during negotiation rejects promptly and releases the connection",
 		},
 		async (path, peers) => {
 			const controller = new AbortController();
-			const connecting = GajaewayClient.connectSocket(path, { signal: controller.signal });
+			const connecting = SeoyuClient.connectSocket(path, { signal: controller.signal });
 			await hello;
 			controller.abort();
 			await expect(connecting).rejects.toThrow("client connection aborted");

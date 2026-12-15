@@ -100,12 +100,12 @@ test("HTTP 402 assistant errors classify quota exhaustion without returning prov
 		await save([
 			prompt(),
 			failure("user", {
-				errorMessage: '402 "Grok Build usage balance exhausted"',
+				errorMessage: '402 "Test Provider usage balance exhausted"',
 				...fields,
 			}),
 		]);
 		expect(await evidence()).toEqual({ reason: "provider_quota_exhausted" });
-		expect(JSON.stringify(await evidence())).not.toContain("Grok Build");
+		expect(JSON.stringify(await evidence())).not.toContain("Test Provider");
 	}
 	await save([
 		prompt(),

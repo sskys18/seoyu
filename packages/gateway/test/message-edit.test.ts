@@ -66,7 +66,7 @@ async function start(
 	respond: (text: string) => Promise<string>,
 	onSteer?: NonNullable<ScriptedSessionPort["onSteer"]>,
 ) {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-message-edit-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-message-edit-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -301,7 +301,7 @@ class TornUntilTerminalPort extends ScriptedSessionPort {
 }
 
 async function startWith(port: ScriptedSessionPort, dir?: string) {
-	directory = dir ?? (await mkdtemp(join(tmpdir(), "gajaeway-message-edit-")));
+	directory = dir ?? (await mkdtemp(join(tmpdir(), "seoyu-message-edit-")));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -392,7 +392,7 @@ test("a crash between steer acceptance and the lifecycle hook cannot leave the m
 	// the durable acceptance (steer done + context consumed) has already
 	// committed, nothing after it runs, and a fresh manager on the same
 	// database must see the context row consumed.
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-message-edit-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-message-edit-"));
 	database = await Store.open(join(directory, "gateway.db"));
 	const port = new ScriptedSessionPort({ onBind: (input) => `${input.originKey}#${input.epoch}` });
 	attachTestBrokerOwnership(database, port, join(directory, "agent"));

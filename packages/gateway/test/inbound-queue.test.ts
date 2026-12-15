@@ -18,7 +18,7 @@ afterEach(async () => {
 });
 
 async function open(): Promise<Store> {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-inbound-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-inbound-"));
 	database = await Store.open(join(home, "gateway.db"));
 	return database;
 }

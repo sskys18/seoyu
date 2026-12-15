@@ -25,7 +25,7 @@ afterEach(async () => {
 });
 
 async function config(): Promise<GatewayConfig> {
-	directory = await realpath(await mkdtemp(join(tmpdir(), "gajaeway-context-turn-")));
+	directory = await realpath(await mkdtemp(join(tmpdir(), "seoyu-context-turn-")));
 	return {
 		schemaVersion: 1,
 		home: directory,

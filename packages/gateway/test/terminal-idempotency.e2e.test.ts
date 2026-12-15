@@ -48,7 +48,7 @@ async function connect(path: string) {
 }
 
 async function startGateway(port: ScriptedSessionPort, personaNow?: () => number) {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-terminal-idem-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-terminal-idem-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -106,7 +106,7 @@ test("a batch whose tail was fenced and then reconciled from status invokes onTe
 	// Drives PersonaSessionManager directly: the server wires onTerminal to the
 	// ledger, and the ledger id is the trigger, so one onTerminal == one post.
 	const port = new ScriptedSessionPort({ onBind: (input) => `session-${input.originKey}-${input.epoch}` });
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-terminal-fence-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-terminal-fence-"));
 	database = await Store.open(join(directory, "gateway.db"));
 	attachTestBrokerOwnership(database, port, join(directory, "agent"));
 	const terminals: Array<{ trigger: string; text: string }> = [];
@@ -244,7 +244,7 @@ test("red-team G2-B3: a message that arrived mid-turn and dispatched later never
 		if (last === undefined) throw new Error("no assistant row");
 		return { text: last, pages: 1, complete: true };
 	};
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-terminal-backlog-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-terminal-backlog-"));
 	database = await Store.open(join(directory, "gateway.db"));
 	attachTestBrokerOwnership(database, port, join(directory, "agent"));
 	const terminals: Array<{ trigger: string; text: string }> = [];
@@ -304,7 +304,7 @@ test("red-team G2-B3: a message that arrived mid-turn and dispatched later never
 
 test("red-team I4: two different id-less interim texts get distinct ids; the same interim text replayed collides", async () => {
 	const port = new ScriptedSessionPort({ onBind: (input) => `session-${input.originKey}-${input.epoch}` });
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-terminal-interim-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-terminal-interim-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -355,7 +355,7 @@ test("a tail-less reconcile never reposts a previous turn's answer as the curren
 		if (last === undefined) throw new Error("no assistant row");
 		return { text: last, pages: 1, complete: true };
 	};
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-terminal-repost-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-terminal-repost-"));
 	database = await Store.open(join(directory, "gateway.db"));
 	attachTestBrokerOwnership(database, port, join(directory, "agent"));
 	const terminals: Array<{ trigger: string; text: string }> = [];
@@ -419,7 +419,7 @@ test("red-team G3-B1: new input after a recovered failure cannot inherit the fai
 		if (last === undefined) throw new Error("no assistant row");
 		return { text: last, pages: 1, complete: true };
 	};
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-terminal-requeue-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-terminal-requeue-"));
 	database = await Store.open(join(directory, "gateway.db"));
 	attachTestBrokerOwnership(database, port, join(directory, "agent"));
 	const terminals: Array<{ trigger: string; text: string }> = [];
@@ -513,7 +513,7 @@ test("red-team G3-B1: new input after a recovered failure cannot inherit the fai
 test("red-team G3-B2: a batch bound before the upgrade, on a runtime without startedAt, is held - never completed empty, never given a prior answer", async () => {
 	const port = new ScriptedSessionPort({ onBind: (input) => `session-${input.originKey}-${input.epoch}` });
 	port.omitStartedAt = true;
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-terminal-legacy-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-terminal-legacy-"));
 	database = await Store.open(join(directory, "gateway.db"));
 	attachTestBrokerOwnership(database, port, join(directory, "agent"));
 	const terminals: string[] = [];
@@ -593,7 +593,7 @@ test("red-team G3-B2: a batch bound before the upgrade, on a runtime without sta
 
 test("a foreign turn's answer cannot replace the current turn's result-only terminal reply", async () => {
 	const port = new ScriptedSessionPort({ onBind: (input) => `session-${input.originKey}-${input.epoch}` });
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-terminal-offbyone-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-terminal-offbyone-"));
 	database = await Store.open(join(directory, "gateway.db"));
 	attachTestBrokerOwnership(database, port, join(directory, "agent"));
 	const terminals: Array<{ trigger: string; text: string }> = [];

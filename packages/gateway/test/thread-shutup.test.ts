@@ -118,7 +118,7 @@ async function fixture(
 	firstReply: string | Error = "[SHUTUP]\nthis control response must not be delivered",
 	firstTurnGate?: Promise<void>,
 ) {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-thread-shutup-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-thread-shutup-"));
 	const gatewayConfig = config(directory, engagement);
 	let database = await Store.open(gatewayConfig.dbPath);
 	const turns: string[] = [];

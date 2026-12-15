@@ -60,7 +60,7 @@ async function broker(
 	run: CliRunner,
 	relay?: (request: ScriptedRelayRequest) => ScriptedRelayReply | Promise<ScriptedRelayReply>,
 ): Promise<BrokerSessionPort> {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-work-output-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-work-output-"));
 	const database = await Store.open(join(home, "gateway.db"));
 	cleanup.push(async () => {
 		database.close();

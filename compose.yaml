@@ -1,106 +1,94 @@
-# Docker Compose configuration for gajae-way runtime
+# Docker Compose configuration for seoyu runtime
 # Usage: docker compose up (gjc is built-in; optionally mount host credentials)
 
 services:
-  gajaeway-gateway:
+  seoyu-broker:
     build: .
-    container_name: gajaeway-gateway
-    environment:
-      GAJAEWAY_HOME: /home/gajaeway/.gajaeway
-      HOME: /home/gajaeway
-      GJC_EXECUTABLE: /usr/local/bin/gjc
-      GJC_CODING_AGENT_DIR: /home/gajaeway/.gjc
+    command: ["seoyu-gateway", "broker"]
     volumes:
-      # Persistent home directory with all state, config, memory, and database
-      - gajaeway_home:/home/gajaeway/.gajaeway
-      # (Optional) Mount host's gjc credentials/models for model access
-      # This allows reusing your host's configured providers (Claude, etc.)
-      # Uncomment one of these:
-      # - ${GJC_AGENT_DIR:-~/.gjc}:/home/gajaeway/.gjc:ro
-      # or just credentials:
-      # - ${GJC_CREDENTIALS_PATH:-~/.gjc/credentials}:/home/gajaeway/.gjc/credentials:ro
-    ports:
-      # Gateway socket is local-only (Unix domain socket), not exposed to Docker bridge
-      # Use 'docker compose exec' or volume mount for client connections
-      - "127.0.0.1::9000"  # placeholder; actual socket is at ~/.gajaeway/gateway.sock
+      - seoyu_home:/home/seoyu/.seoyu
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "gajaeway", "status"]
+      disable: true
+
+  seoyu-gateway:
+    build: .
+    container_name: seoyu-gateway
+    environment:
+      SEOYU_HOME: /home/seoyu/.seoyu
+      HOME: /home/seoyu
+    volumes:
+      # Persistent home directory with all state, config, memory, and database
+      - seoyu_home:/home/seoyu/.seoyu
+    depends_on:
+      seoyu-broker:
+        condition: service_started
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "seoyu", "status"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 10s
 
   # Adapter services (only enabled ones start; see .env.example or setup output)
-  gajaeway-discord:
+  seoyu-discord:
     build: .
-    container_name: gajaeway-discord
+    container_name: seoyu-discord
     environment:
-      GAJAEWAY_HOME: /home/gajaeway/.gajaeway
-      HOME: /home/gajaeway
-      GJC_EXECUTABLE: /usr/local/bin/gjc
-      GJC_CODING_AGENT_DIR: /home/gajaeway/.gjc
+      SEOYU_HOME: /home/seoyu/.seoyu
+      HOME: /home/seoyu
     volumes:
-      - gajaeway_home:/home/gajaeway/.gajaeway
-      # (Optional) Mount host's gjc credentials/models
-      # - ${GJC_AGENT_DIR:-~/.gjc}:/home/gajaeway/.gjc:ro
+      - seoyu_home:/home/seoyu/.seoyu
     restart: unless-stopped
     depends_on:
-      gajaeway-gateway:
+      seoyu-gateway:
         condition: service_healthy
-    command: ["gajaeway-discord"]
+    command: ["seoyu-discord"]
     profiles:
       - discord
 
-  gajaeway-slack:
+  seoyu-slack:
     build: .
-    container_name: gajaeway-slack
+    container_name: seoyu-slack
     environment:
-      GAJAEWAY_HOME: /home/gajaeway/.gajaeway
-      HOME: /home/gajaeway
-      GJC_EXECUTABLE: /usr/local/bin/gjc
-      GJC_CODING_AGENT_DIR: /home/gajaeway/.gjc
+      SEOYU_HOME: /home/seoyu/.seoyu
+      HOME: /home/seoyu
     volumes:
-      - gajaeway_home:/home/gajaeway/.gajaeway
-      # (Optional) Mount host's gjc credentials/models
-      # - ${GJC_AGENT_DIR:-~/.gjc}:/home/gajaeway/.gjc:ro
+      - seoyu_home:/home/seoyu/.seoyu
     restart: unless-stopped
     depends_on:
-      gajaeway-gateway:
+      seoyu-gateway:
         condition: service_healthy
-    command: ["gajaeway-slack"]
+    command: ["seoyu-slack"]
     profiles:
       - slack
 
-  gajaeway-telegram:
+  seoyu-telegram:
     build: .
-    container_name: gajaeway-telegram
+    container_name: seoyu-telegram
     environment:
-      GAJAEWAY_HOME: /home/gajaeway/.gajaeway
-      HOME: /home/gajaeway
-      GJC_EXECUTABLE: /usr/local/bin/gjc
-      GJC_CODING_AGENT_DIR: /home/gajaeway/.gjc
+      SEOYU_HOME: /home/seoyu/.seoyu
+      HOME: /home/seoyu
     volumes:
-      - gajaeway_home:/home/gajaeway/.gajaeway
-      # (Optional) Mount host's gjc credentials/models
-      # - ${GJC_AGENT_DIR:-~/.gjc}:/home/gajaeway/.gjc:ro
+      - seoyu_home:/home/seoyu/.seoyu
     restart: unless-stopped
     depends_on:
-      gajaeway-gateway:
+      seoyu-gateway:
         condition: service_healthy
-    command: ["gajaeway-telegram"]
+    command: ["seoyu-telegram"]
     profiles:
       - telegram
 
   # Setup helper: runs one-time setup if config doesn't exist
   setup:
     build: .
-    container_name: gajaeway-setup
+    container_name: seoyu-setup
     environment:
-      GAJAEWAY_HOME: /home/gajaeway/.gajaeway
-      HOME: /home/gajaeway
+      SEOYU_HOME: /home/seoyu/.seoyu
+      HOME: /home/seoyu
     volumes:
-      - gajaeway_home:/home/gajaeway/.gajaeway
+      - seoyu_home:/home/seoyu/.seoyu
     stdin_open: true
     tty: true
     # This runs setup if no config exists; otherwise just exits
@@ -108,10 +96,10 @@ services:
       - sh
       - -c
       - |
-        if [ ! -f $$GAJAEWAY_HOME/config.json ]; then
-          echo "Welcome to gajae-way!"
+        if [ ! -f $$SEOYU_HOME/config.json ]; then
+          echo "Welcome to seoyu!"
           echo "Running first-time setup..."
-          gajaeway setup
+          seoyu setup
         else
           echo "Configuration found. Skipping setup."
         fi
@@ -119,20 +107,20 @@ services:
       - setup
 
 volumes:
-  gajaeway_home:
-    name: gajaeway_home
+  seoyu_home:
+    name: seoyu_home
     driver: local
 
 # Usage:
 #
 # First run (interactive setup):
-#   docker compose run --rm -it setup gajaeway setup
+#   docker compose run --rm -it setup seoyu setup
 #
 # Or with environment file:
-#   docker compose run --rm -it --env-file .env.gajaeway setup gajaeway setup
+#   docker compose run --rm -it --env-file .env.seoyu setup seoyu setup
 #
 # Or interactively (no env vars needed):
-#   docker compose run --rm -it setup gajaeway setup
+#   docker compose run --rm -it setup seoyu setup
 #
 # Start gateway and enabled adapters:
 #   docker compose up
@@ -141,19 +129,19 @@ volumes:
 #   GJC_AGENT_DIR=~/.gjc docker compose up
 #
 # List configured adapters:
-#   docker compose exec gajaeway-gateway gajaeway setup --status
+#   docker compose exec seoyu-gateway seoyu setup --status
 #
 # Test gjc is available:
-#   docker compose exec gajaeway-gateway gjc --version
+#   docker compose exec seoyu-gateway gjc --version
 #
 # Access the shell inside gateway container:
-#   docker compose exec gajaeway-gateway sh
+#   docker compose exec seoyu-gateway sh
 #
 # View logs:
-#   docker compose logs -f gajaeway-gateway
+#   docker compose logs -f seoyu-gateway
 #
 # Restart just the Discord adapter:
-#   docker compose restart gajaeway-discord
+#   docker compose restart seoyu-discord
 #
 # Start with specific adapter(s) only:
 #   docker compose --profile discord up    # just Discord

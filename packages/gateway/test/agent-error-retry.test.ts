@@ -46,7 +46,7 @@ async function eventually(predicate: () => boolean, message: string, timeoutMs =
 }
 
 async function setupHarness(port: ScriptedSessionPort, options: Partial<PersonaSessionManagerOptions> = {}) {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-agent-error-retry-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-agent-error-retry-"));
 	database = await Store.open(join(home, "gateway.db"));
 	attachTestBrokerOwnership(database, port, join(home, "agent"));
 	manager = new PersonaSessionManager({

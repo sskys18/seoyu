@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { subscribeTelegramDeliveries, TelegramAdapter, type TelegramUpdate } from "../../adapter-telegram/src/main";
 import { TelegramAdapterState } from "../../adapter-telegram/src/state";
-import { GajaewayClient } from "../../sdk/src/index";
+import { SeoyuClient } from "../../sdk/src/index";
 import type { GatewayConfig } from "../src/config";
 import { type GatewayServer, startUnixServer } from "../src/server/server";
 import { Store } from "../src/store";
@@ -16,7 +16,7 @@ import { attachTestBrokerOwnership, sessionPortFromScript } from "./session-port
 
 let home = "";
 let server: GatewayServer | undefined;
-let client: GajaewayClient | undefined;
+let client: SeoyuClient | undefined;
 afterEach(async () => {
 	await client?.close();
 	client = undefined;
@@ -58,7 +58,7 @@ async function fixture(reply: string, hold?: Promise<void>) {
 		join(home, "agent"),
 	);
 	server = await startUnixServer({ config, database, sessionPort, onStop: () => database.close() });
-	client = await GajaewayClient.connectSocket(config.socketPath);
+	client = await SeoyuClient.connectSocket(config.socketPath);
 	const state = await TelegramAdapterState.load(home);
 	const reactions: Array<[string, string, string | undefined]> = [];
 	const sent: Array<[string, string]> = [];
@@ -137,7 +137,7 @@ test("chat.react pairs add and remove on the one chat-scoped id and never reache
 	const dm = { platform: "telegram", kind: "dm", conversationId: "22", peerId: "44" } as const;
 	await f.receive({ message_id: 555, chat: { id: 22, type: "private" }, from: { id: 44 }, text: "hello" });
 	await until(() => f.sent.length > 0);
-	const gateway = client as GajaewayClient;
+	const gateway = client as SeoyuClient;
 	await gateway.request("chat.react", { origin: dm, targetMessageId: "22:555", emoji: "👍" });
 	await until(() => f.reactions.length > 0);
 	expect(f.reactions).toEqual([["22", "555", "👍"]]);

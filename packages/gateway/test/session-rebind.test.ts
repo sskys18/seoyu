@@ -20,7 +20,7 @@ let home = "";
 let database: Store | undefined;
 
 async function openDatabase(): Promise<Store> {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-session-bind-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-session-bind-"));
 	database = await Store.open(join(home, "gateway.db"));
 	return database;
 }

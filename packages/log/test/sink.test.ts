@@ -20,7 +20,7 @@ function target() {
 }
 
 async function temporarySink(): Promise<{ directory: string; path: string }> {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-log-sink-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-log-sink-"));
 	return { directory, path: join(directory, "gateway.log") };
 }
 

@@ -4,7 +4,7 @@ import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { encodeFrame, PROFILE_VERSION } from "@gajae-gateway/protocol";
-import { GajaewayClient } from "../src/client";
+import { SeoyuClient } from "../src/client";
 
 const servers: Server[] = [];
 const homes: string[] = [];
@@ -15,7 +15,7 @@ afterEach(async () => {
 });
 
 async function temporarySocket(): Promise<{ home: string; path: string }> {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-sdk-backoff-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-sdk-backoff-"));
 	homes.push(home);
 	return { home, path: join(home, "gateway.sock") };
 }
@@ -48,7 +48,7 @@ test("connectSocketWithBackoff retries until a late Unix socket appears", async 
 	const retries: Array<{ attempt: number; delayMs: number }> = [];
 	let serverStarting = false;
 	let server: Server | undefined;
-	const clientPromise = GajaewayClient.connectSocketWithBackoff(path, {
+	const clientPromise = SeoyuClient.connectSocketWithBackoff(path, {
 		initialMs: 5,
 		maxMs: 10,
 		clientName: "backoff-test",
@@ -81,7 +81,7 @@ test("connectSocketWithBackoff doubles delays and respects the maximum cap", asy
 	const { path } = await temporarySocket();
 	const retries: number[] = [];
 	await expect(
-		GajaewayClient.connectSocketWithBackoff(path, {
+		SeoyuClient.connectSocketWithBackoff(path, {
 			initialMs: 5,
 			maxMs: 12,
 			deadlineMs: 55,
@@ -98,13 +98,13 @@ test("connectSocketWithBackoff doubles delays and respects the maximum cap", asy
 test("connectSocketWithBackoff rejects with the last error when its deadline expires", async () => {
 	const failures = [new Error("first socket failure"), new Error("last socket failure")];
 	let calls = 0;
-	const connectSocket = spyOn(GajaewayClient, "connectSocket").mockImplementation(async () => {
+	const connectSocket = spyOn(SeoyuClient, "connectSocket").mockImplementation(async () => {
 		throw failures[Math.min(calls++, failures.length - 1)];
 	});
 	const retries: Array<{ attempt: number; delayMs: number; error: unknown }> = [];
 	try {
 		await expect(
-			GajaewayClient.connectSocketWithBackoff("unused", {
+			SeoyuClient.connectSocketWithBackoff("unused", {
 				initialMs: 5,
 				maxMs: 5,
 				deadlineMs: 25,
@@ -127,7 +127,7 @@ test("connectSocketWithBackoff aborts promptly while waiting between attempts", 
 		retry = resolve;
 	});
 	let attempts = 0;
-	const connecting = GajaewayClient.connectSocketWithBackoff(path, {
+	const connecting = SeoyuClient.connectSocketWithBackoff(path, {
 		initialMs: 10_000,
 		signal: controller.signal,
 		onRetry: () => {

@@ -113,7 +113,7 @@ function wiredDeliver(
 
 let home: string;
 beforeAll(async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-discord-recovery-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-discord-recovery-"));
 });
 afterAll(async () => {
 	await rm(home, { recursive: true, force: true });

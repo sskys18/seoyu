@@ -149,7 +149,7 @@ async function harness(
 		now?: () => number;
 	} = {},
 ) {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-persona-session-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-persona-session-"));
 	database = await Store.open(join(home, "gateway.db"));
 	registerFixtureBindings(port);
 	manager = new PersonaSessionManager({
@@ -1168,7 +1168,7 @@ test("a turn that fails with a tool still running names the tool and hands over 
 	const failures: { notice: string; recovered?: string }[] = [];
 	const logs: string[] = [];
 	const frames: string[] = [];
-	home = await mkdtemp(join(tmpdir(), "gajaeway-persona-session-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-persona-session-"));
 	database = await Store.open(join(home, "gateway.db"));
 	registerFixtureBindings(port);
 	manager = new PersonaSessionManager({
@@ -1219,7 +1219,7 @@ test("a turn that fails with a tool still running names the tool and hands over 
 test("a failed turn whose answer already reached the tail neither re-reads the transcript nor blames a finished tool", async () => {
 	const port = new ScriptedSessionPort();
 	const failures: { notice: string; recovered?: string }[] = [];
-	home = await mkdtemp(join(tmpdir(), "gajaeway-persona-session-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-persona-session-"));
 	database = await Store.open(join(home, "gateway.db"));
 	registerFixtureBindings(port);
 	manager = new PersonaSessionManager({
@@ -1404,13 +1404,13 @@ test("provider quota exhaustion gives a safe notice and does not reset or rebind
 	const first = port.sends[0];
 	if (!first) throw new Error("quota turn was not dispatched");
 	port.setFailedTurnEvidence(first.sessionId, "provider_quota_exhausted");
-	port.fail(first.opRef, '402 "Grok Build usage balance exhausted"');
+	port.fail(first.opRef, '402 "Test Provider usage balance exhausted"');
 	await eventually(() => activeManager.state(KEY) === "idle", "quota failure did not settle");
 
 	expect(notices).toEqual([
 		"[turn failed] provider_quota_exhausted: model provider quota/billing is exhausted (HTTP 402); switch the model preset",
 	]);
-	expect(notices.join("\n")).not.toContain("Grok Build");
+	expect(notices.join("\n")).not.toContain("Test Provider");
 	expect(logs).toContain(`failed_turn_classified origin=${KEY} opRef=${first.opRef} reason=provider_quota_exhausted`);
 	expect(logs.some((line) => line.startsWith("session_reset_after_failed_turn "))).toBe(false);
 	expect(port.sends).toHaveLength(1);
@@ -5731,7 +5731,7 @@ async function preambleHarness(
 	log?: (line: string) => void,
 	timers?: Pick<ConstructorParameters<typeof PersonaSessionManager>[0], "setTimeout" | "clearTimeout" | "onBindHold">,
 ): Promise<void> {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-persona-preamble-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-persona-preamble-"));
 	database = await Store.open(join(home, "gateway.db"));
 	registerFixtureBindings(port);
 	manager = new PersonaSessionManager({

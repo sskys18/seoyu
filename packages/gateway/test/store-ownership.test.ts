@@ -8,7 +8,7 @@ import { type OwnerGroup, Store, StoreOwnershipError, TABLE_OWNER } from "../src
 const groups: readonly OwnerGroup[] = ["core", "bindings", "outbox", "inbox", "work", "monitors", "memory"];
 
 async function withStore(operation: (store: Store) => void | Promise<void>): Promise<void> {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-store-ownership-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-store-ownership-"));
 	const store = await Store.open(join(directory, "gateway.db"));
 	try {
 		await operation(store);

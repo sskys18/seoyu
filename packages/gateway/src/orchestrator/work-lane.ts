@@ -231,10 +231,10 @@ export interface WorkLaneManagerOptions {
 	readonly database: Store;
 	readonly port: SessionPort;
 	readonly lanes: LaneGovernor;
-	readonly gajaewayHome: string;
+	readonly seoyuHome: string;
 	/** Service directory (checkout root) where the gateway runs from. Lanes must not run inside this directory. */
 	readonly serviceDirectory: string;
-	/** Lane root directory where worktrees are created for repo bindings. If not provided, defaults to gajaewayHome. */
+	/** Lane root directory where worktrees are created for repo bindings. If not provided, defaults to seoyuHome. */
 	readonly laneRoot?: string;
 	readonly ownerTarget?: () => OriginRef | undefined;
 	readonly allowNested?: () => boolean;
@@ -1130,7 +1130,7 @@ export class WorkLaneManager {
 				name: input.name,
 			});
 
-		const laneRoot = this.#options.laneRoot ?? this.#options.gajaewayHome;
+		const laneRoot = this.#options.laneRoot ?? this.#options.seoyuHome;
 		const candidateWorktreePath =
 			job?.lane.worktreePath ?? (input.repo !== undefined ? managedLaneWorktreePath(laneRoot, input.name) : input.cwd);
 		if (candidateWorktreePath === undefined) throw new Error("work lane path was not resolved");
@@ -3479,7 +3479,7 @@ export function laneSystemNotice(input: {
 		`You are work lane ${input.name}.`,
 		`Parent: ${parent}.`,
 		"Your final answer goes to your parent as an internal report, never to a human.",
-		"Never post to chat or use gajaeway chat.",
+		"Never post to chat or use seoyu chat.",
 		`Nested work.start and work.run are ${nested} (work.allowNested=${input.allowNested}).`,
 	].join("\n");
 }

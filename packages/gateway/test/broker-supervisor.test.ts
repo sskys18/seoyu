@@ -278,7 +278,7 @@ test("normal owned relay exit is observed and allows clean idempotent stop", asy
 	expect(signals).toBe(1);
 });
 async function directory(): Promise<string> {
-	const path = await realpath(await mkdtemp(join(tmpdir(), "gajaeway-global-client-")));
+	const path = await realpath(await mkdtemp(join(tmpdir(), "seoyu-global-client-")));
 	directories.push(path);
 	return path;
 }

@@ -17,7 +17,7 @@ import { TailRunner } from "../src/orchestrator/tail-runner";
 import { WorkLaneManager } from "../src/orchestrator/work-lane";
 import { Store } from "../src/store";
 
-const liveTest = process.env.GAJAEWAY_E2E_WORK === "1" ? test : test.skip;
+const liveTest = process.env.SEOYU_E2E_WORK === "1" ? test : test.skip;
 const diagnosticCode = /^[a-z][a-z_]{1,63}$/;
 
 export async function observeStatus<T>(input: {
@@ -161,19 +161,19 @@ liveTest(
 	"real WorkLaneManager starts, submits, settles and proves invocation-owned output",
 	async () => {
 		// Select an existing user model; never copy or modify global configuration.
-		const model = process.env.GAJAEWAY_E2E_MODEL;
+		const model = process.env.SEOYU_E2E_MODEL;
 		const executable = process.env.GJC_EXECUTABLE;
 		const agentDir = process.env.GJC_CODING_AGENT_DIR;
 		if (!model || !executable || !agentDir || !isAbsolute(executable) || !isAbsolute(agentDir))
 			throw new Error(
-				"live work test requires explicit absolute GJC_EXECUTABLE/GJC_CODING_AGENT_DIR and GAJAEWAY_E2E_MODEL from existing user configuration",
+				"live work test requires explicit absolute GJC_EXECUTABLE/GJC_CODING_AGENT_DIR and SEOYU_E2E_MODEL from existing user configuration",
 			);
-		if (process.env.GAJAEWAY_E2E_SHARED_STEER !== "1")
+		if (process.env.SEOYU_E2E_SHARED_STEER !== "1")
 			throw new Error(
-				"full shared work contract requires GAJAEWAY_E2E_SHARED_STEER=1 for independent SDK steering of this test's own active session",
+				"full shared work contract requires SEOYU_E2E_SHARED_STEER=1 for independent SDK steering of this test's own active session",
 			);
-		const home = await mkdtemp(join(tmpdir(), "gajaeway-work-live-"));
-		const selectedRepo = process.env.GAJAEWAY_E2E_REPO;
+		const home = await mkdtemp(join(tmpdir(), "seoyu-work-live-"));
+		const selectedRepo = process.env.SEOYU_E2E_REPO;
 		const repo = selectedRepo ? await realpath(selectedRepo) : join(home, "workspace");
 		if (!selectedRepo) {
 			await mkdir(repo, { mode: 0o700 });
@@ -321,7 +321,7 @@ liveTest(
 				database,
 				port,
 				lanes: new LaneGovernor({ database, sessionPort: port, laneRoot: home, maxLanes: 1 }),
-				gajaewayHome: home,
+				seoyuHome: home,
 				serviceDirectory: home,
 				brokerGeneration: () => broker.generation,
 				pollMs: 500,

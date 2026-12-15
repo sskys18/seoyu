@@ -7,14 +7,14 @@ import { main } from "../src/main";
 import { migrate } from "../src/migrate";
 
 async function sourceHome(): Promise<string> {
-	const source = await mkdtemp(join(tmpdir(), "gajaeway-migrate-source-"));
+	const source = await mkdtemp(join(tmpdir(), "seoyu-migrate-source-"));
 	await writeFile(join(source, "config.json"), JSON.stringify({ persona: { name: "lease-test" } }));
 	return source;
 }
 
 test("migration refuses a held memory lease without changing target bytes", async () => {
 	const source = await sourceHome();
-	const target = await mkdtemp(join(tmpdir(), "gajaeway-migrate-held-"));
+	const target = await mkdtemp(join(tmpdir(), "seoyu-migrate-held-"));
 	await writeFile(join(target, "sentinel.json"), "keep these bytes");
 	const holder = await acquireLease(target, "memory");
 	try {
@@ -30,7 +30,7 @@ test("migration refuses a held memory lease without changing target bytes", asyn
 });
 test("the migrate command exits nonzero when the memory lease is held", async () => {
 	const source = await sourceHome();
-	const target = await mkdtemp(join(tmpdir(), "gajaeway-migrate-cli-held-"));
+	const target = await mkdtemp(join(tmpdir(), "seoyu-migrate-cli-held-"));
 	await writeFile(join(target, "sentinel.json"), "unchanged");
 	const holder = await acquireLease(target, "memory");
 	const previousExitCode = process.exitCode;
@@ -53,7 +53,7 @@ test("the migrate command exits nonzero when the memory lease is held", async ()
 
 test("a free memory lease permits import and is released after success", async () => {
 	const source = await sourceHome();
-	const target = await mkdtemp(join(tmpdir(), "gajaeway-migrate-free-"));
+	const target = await mkdtemp(join(tmpdir(), "seoyu-migrate-free-"));
 	try {
 		await migrate({ source, target });
 		expect(JSON.parse(await readFile(join(target, "persona.json"), "utf8"))).toEqual({ name: "lease-test" });
@@ -67,7 +67,7 @@ test("a free memory lease permits import and is released after success", async (
 
 test("migration releases the memory lease after an error partway through writing", async () => {
 	const source = await sourceHome();
-	const target = await mkdtemp(join(tmpdir(), "gajaeway-migrate-write-error-"));
+	const target = await mkdtemp(join(tmpdir(), "seoyu-migrate-write-error-"));
 	await writeFile(join(target, "memory"), "block the later axes merge");
 	try {
 		await expect(migrate({ source, target })).rejects.toThrow();
@@ -81,7 +81,7 @@ test("migration releases the memory lease after an error partway through writing
 
 test("dry-run takes no memory lease and writes nothing while another holder owns it", async () => {
 	const source = await sourceHome();
-	const target = await mkdtemp(join(tmpdir(), "gajaeway-migrate-dry-run-"));
+	const target = await mkdtemp(join(tmpdir(), "seoyu-migrate-dry-run-"));
 	await writeFile(join(target, "sentinel.json"), "unchanged");
 	const holder = await acquireLease(target, "memory");
 	try {

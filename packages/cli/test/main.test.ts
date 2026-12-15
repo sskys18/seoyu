@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { OpsCycleResult, OpsSloResult } from "@gajae-gateway/protocol";
 import { ProtocolError } from "@gajae-gateway/protocol";
-import { GajaewayClient } from "@gajae-gateway/sdk";
+import { SeoyuClient } from "@gajae-gateway/sdk";
 import pkg from "../package.json";
 
 import {
@@ -26,7 +26,7 @@ import {
 import { installServices, resolvePath, serviceSpecs } from "../src/services";
 
 async function runOpsSloCli(result: OpsSloResult, args: readonly string[]) {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-cli-slo-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-cli-slo-"));
 	const path = join(home, "gateway.sock");
 	const requests: Array<{ verb: string; params: unknown }> = [];
 	const listener = Bun.listen<{ buffer: string }>({
@@ -62,7 +62,7 @@ async function runOpsSloCli(result: OpsSloResult, args: readonly string[]) {
 				stdin: "ignore",
 				stdout: "pipe",
 				stderr: "pipe",
-				env: { ...process.env, GAJAEWAY_HOME: home },
+				env: { ...process.env, SEOYU_HOME: home },
 			},
 		);
 		const [stdout, stderr, exitCode] = await Promise.all([
@@ -81,13 +81,13 @@ async function runOpsCycleCli(result: OpsCycleResult, args: readonly string[]) {
 	const requests: Array<{ verb: string; params: unknown }> = [];
 	const lines: string[] = [];
 	const errors: string[] = [];
-	const client: GajaewayClient = Object.create(GajaewayClient.prototype);
+	const client: SeoyuClient = Object.create(SeoyuClient.prototype);
 	client.request = async <T>(verb: string, params?: unknown): Promise<T> => {
 		requests.push({ verb, params });
 		return result as T;
 	};
 	client.close = async () => {};
-	const connect = spyOn(GajaewayClient, "connectSocketWithBackoff").mockResolvedValue(client);
+	const connect = spyOn(SeoyuClient, "connectSocketWithBackoff").mockResolvedValue(client);
 	const log = spyOn(console, "log").mockImplementation((line) => lines.push(String(line)));
 	const error = spyOn(console, "error").mockImplementation((line) => errors.push(String(line)));
 	const previousExit = process.exitCode;
@@ -223,7 +223,7 @@ describe("ops cycle paging CLI", () => {
 			const output = await runOpsCycleCli(cycleResult(), args);
 			expect(output.connections).toBe(0);
 			expect(output.requests).toEqual([]);
-			expect(output.errors[0]).toContain("usage: gajaeway ops cycle");
+			expect(output.errors[0]).toContain("usage: seoyu ops cycle");
 		}
 	});
 });
@@ -256,8 +256,8 @@ describe("cli arguments", () => {
 		console.error = (message: unknown) => errors.push(String(message));
 		const previousExit = process.exitCode;
 		try {
-			await main(["--socket", join(tmpdir(), "gajaeway-absent.sock"), "memory", "audit", "--fix"]);
-			await main(["--socket", join(tmpdir(), "gajaeway-absent.sock"), "memory", "autolink", "--dry-run"]);
+			await main(["--socket", join(tmpdir(), "seoyu-absent.sock"), "memory", "audit", "--fix"]);
+			await main(["--socket", join(tmpdir(), "seoyu-absent.sock"), "memory", "autolink", "--dry-run"]);
 			expect(errors.join("\n")).toContain("unknown argument: --fix");
 			expect(errors.join("\n")).toContain("unknown argument: --dry-run");
 			expect(process.exitCode).toBe(1);
@@ -268,7 +268,7 @@ describe("cli arguments", () => {
 	});
 
 	test("ops redeliver sends either the delivery id or an ISO since value", async () => {
-		const home = await mkdtemp(join(tmpdir(), "gajaeway-cli-redeliver-"));
+		const home = await mkdtemp(join(tmpdir(), "seoyu-cli-redeliver-"));
 		const path = join(home, "fake.sock");
 		const received: Array<{ verb: string; params: unknown }> = [];
 		const output: string[] = [];
@@ -322,7 +322,7 @@ describe("cli arguments", () => {
 		}
 	});
 	test("ops restore is unknown and ops deliveries filters and renders the SDK projection", async () => {
-		const home = await mkdtemp(join(tmpdir(), "gajaeway-cli-deliveries-"));
+		const home = await mkdtemp(join(tmpdir(), "seoyu-cli-deliveries-"));
 		const path = join(home, "fake.sock");
 		const received: Array<{ verb: string; params: unknown }> = [];
 		const errors: string[] = [];
@@ -422,7 +422,7 @@ describe("cli arguments", () => {
 	});
 
 	test("monitors test --wait returns streamed terminal and timeout stages without polling", async () => {
-		const home = await mkdtemp(join(tmpdir(), "gajaeway-cli-monitor-wait-"));
+		const home = await mkdtemp(join(tmpdir(), "seoyu-cli-monitor-wait-"));
 		const path = join(home, "fake.sock");
 		const received: string[] = [];
 		const output: string[] = [];
@@ -524,14 +524,7 @@ describe("cli arguments", () => {
 				["--wait=1", "--wait=2"],
 			];
 			for (const options of cases) {
-				await main([
-					"--socket",
-					"/nonexistent/gajaeway-monitor-wait.sock",
-					"monitors",
-					"test",
-					"monitor-1",
-					...options,
-				]);
+				await main(["--socket", "/nonexistent/seoyu-monitor-wait.sock", "monitors", "test", "monitor-1", ...options]);
 			}
 			expect(errors).toHaveLength(6);
 			expect(errors.slice(0, 5).every((error) => error.includes("--wait expects a finite non-negative integer"))).toBe(
@@ -554,10 +547,10 @@ describe("cli arguments", () => {
 				["monitors", "settle"],
 				["monitors", "retry", "event-1", "extra"],
 			]) {
-				await main(["--socket", "/nonexistent/gajaeway-monitor-operator.sock", ...args]);
+				await main(["--socket", "/nonexistent/seoyu-monitor-operator.sock", ...args]);
 			}
 			expect(errors).toHaveLength(2);
-			expect(errors.every((error) => error.startsWith("usage: gajaeway monitors settle"))).toBe(true);
+			expect(errors.every((error) => error.startsWith("usage: seoyu monitors settle"))).toBe(true);
 			expect(errors.every((error) => !error.includes("could not connect"))).toBe(true);
 		} finally {
 			console.error = originalError;
@@ -568,24 +561,24 @@ describe("cli arguments", () => {
 
 describe("service installation", () => {
 	test("install and repair select the same idempotent writer contract", () => {
-		expect(parseServicesArgs(["install", "--bin-dir", "/opt/gajaeway/bin"]).action).toBe("install");
-		expect(parseServicesArgs(["repair", "--bin-dir", "/opt/gajaeway/bin"]).action).toBe("repair");
+		expect(parseServicesArgs(["install", "--bin-dir", "/opt/seoyu/bin"]).action).toBe("install");
+		expect(parseServicesArgs(["repair", "--bin-dir", "/opt/seoyu/bin"]).action).toBe("repair");
 	});
 	test("managed, login, and fallback PATH entries are ordered and deduplicated", async () => {
 		const commands: string[][] = [];
 		const path = await resolvePath({
-			binDir: "/opt/gajaeway/bin",
+			binDir: "/opt/seoyu/bin",
 			home: "/Users/operator",
 			env: { SHELL: "/bin/fish" },
 			runtime: {},
 			loginPathRunner: async (command) => {
 				commands.push([...command]);
-				return "~/bin:/opt/gajaeway/bin::/usr/bin:/usr/local/bin";
+				return "~/bin:/opt/seoyu/bin::/usr/bin:/usr/local/bin";
 			},
 		});
 		expect(commands).toEqual([["/bin/fish", "-lc", 'printf %s "$PATH"']]);
 		expect(path.split(":")).toEqual([
-			"/opt/gajaeway/bin",
+			"/opt/seoyu/bin",
 			"/Users/operator/bin",
 			"/Users/operator/.local/bin",
 			"/Users/operator/.bun/bin",
@@ -642,7 +635,7 @@ describe("service installation", () => {
 	});
 
 	test("install and repair each rewrite exactly five safe LaunchAgent plists", async () => {
-		const home = await mkdtemp(join(tmpdir(), "gajaeway-services-"));
+		const home = await mkdtemp(join(tmpdir(), "seoyu-services-"));
 		try {
 			await writeFile(
 				join(home, "config.json"),
@@ -652,7 +645,7 @@ describe("service installation", () => {
 					runtime: { path: ["~/custom", "/usr/bin"] },
 				}),
 			);
-			const env = { HOME: home, GAJAEWAY_HOME: home };
+			const env = { HOME: home, SEOYU_HOME: home };
 			const binDir = join(home, "gaja&<bin>");
 			await mkdir(binDir);
 			for (const spec of serviceSpecs()) await writeFile(join(binDir, spec.binary), "stub");
@@ -680,20 +673,20 @@ describe("service installation", () => {
 				expect(contents).toContain("&amp;");
 				expect(contents).toContain("&lt;");
 				expect(contents).toContain("&gt;");
-				expect(contents).toContain("<key>GAJAEWAY_HOME</key>");
+				expect(contents).toContain("<key>SEOYU_HOME</key>");
 				expect(contents).toContain("<key>PATH</key>");
 				expect(contents).toContain("StandardOutPath");
 				expect(contents).toContain("StandardErrorPath");
 			}
-			const gateway = writes.find(({ path }) => path.endsWith("dev.gajaeway.gateway.plist"))?.contents ?? "";
+			const gateway = writes.find(({ path }) => path.endsWith("dev.seoyu.gateway.plist"))?.contents ?? "";
 			expect(gateway).toContain("<string>daemon</string>");
 			expect(gateway).toContain("gateway.stdout.log");
 			expect(gateway).toContain("gateway.stderr.log");
-			const slack = writes.find(({ path }) => path.endsWith("dev.gajaeway.adapter-slack.plist"))?.contents ?? "";
-			expect(slack).toContain("gajaeway-slack</string>");
+			const slack = writes.find(({ path }) => path.endsWith("dev.seoyu.adapter-slack.plist"))?.contents ?? "";
+			expect(slack).toContain("seoyu-slack</string>");
 			expect(slack).toContain("adapter-slack.stdout.log");
-			const telegram = writes.find(({ path }) => path.endsWith("dev.gajaeway.adapter-telegram.plist"))?.contents ?? "";
-			expect(telegram).toContain("gajaeway-telegram</string>");
+			const telegram = writes.find(({ path }) => path.endsWith("dev.seoyu.adapter-telegram.plist"))?.contents ?? "";
+			expect(telegram).toContain("seoyu-telegram</string>");
 			expect(telegram).toContain("adapter-telegram.stdout.log");
 			writes.length = 0;
 			await installServices(options);
@@ -704,14 +697,14 @@ describe("service installation", () => {
 	});
 
 	test("services repair installs the target release manifest's GJC pin before writing definitions, and fails when it cannot", async () => {
-		const home = await mkdtemp(join(tmpdir(), "gajaeway-services-pin-"));
-		const saved = { HOME: process.env.HOME, GAJAEWAY_HOME: process.env.GAJAEWAY_HOME };
+		const home = await mkdtemp(join(tmpdir(), "seoyu-services-pin-"));
+		const saved = { HOME: process.env.HOME, SEOYU_HOME: process.env.SEOYU_HOME };
 		const originalLog = console.log;
 		const originalError = console.error;
 		const previousExitCode = process.exitCode ?? 0;
 		try {
 			process.env.HOME = home;
-			process.env.GAJAEWAY_HOME = home;
+			process.env.SEOYU_HOME = home;
 			console.log = () => {};
 			console.error = () => {};
 			await writeFile(join(home, "config.json"), JSON.stringify({ schemaVersion: 1 }));
@@ -719,7 +712,7 @@ describe("service installation", () => {
 			await mkdir(binDir);
 			for (const spec of serviceSpecs()) await writeFile(join(binDir, spec.binary), "stub");
 			const releaseManifest = join(binDir, "package.json");
-			await writeFile(releaseManifest, JSON.stringify({ name: "gajaeway", gjc: { version: "0.19.3" } }));
+			await writeFile(releaseManifest, JSON.stringify({ name: "seoyu", gjc: { version: "0.22.0" } }));
 			const args = [
 				"services",
 				"repair",
@@ -752,8 +745,8 @@ describe("service installation", () => {
 			await main(args, {
 				services: { loginPathRunner: async () => "/usr/bin", writeFile: writeServiceFile, gjcInstallRunner },
 			});
-			expect(installs).toEqual(["0.19.3"]);
-			expect(await readlink(join(home, "gjc", "current"))).toBe("0.19.3");
+			expect(installs).toEqual(["0.22.0"]);
+			expect(await readlink(join(home, "gjc", "current"))).toBe("0.22.0");
 			expect(writes).toHaveLength(serviceSpecs().length);
 
 			// A bin dir that cannot supply its own pin is refused before any definition is
@@ -771,7 +764,7 @@ describe("service installation", () => {
 
 			writes.length = 0;
 			process.exitCode = previousExitCode;
-			await writeFile(releaseManifest, JSON.stringify({ name: "gajaeway", gjc: { version: "0.19.3" } }));
+			await writeFile(releaseManifest, JSON.stringify({ name: "seoyu", gjc: { version: "0.22.0" } }));
 			await main(args, {
 				services: {
 					loginPathRunner: async () => "/usr/bin",
@@ -811,7 +804,7 @@ describe("service installation", () => {
 			process.exitCode = previousExitCode;
 		}
 		expect(writes).toHaveLength(0);
-		expect(errors[0]).toContain("usage: gajaeway services install|repair");
+		expect(errors[0]).toContain("usage: seoyu services install|repair");
 	});
 });
 
@@ -829,7 +822,7 @@ describe("list flag validation", () => {
 			console.error = (line: string) => errors.push(line);
 			const previousExit = process.exitCode ?? 0;
 			try {
-				await main(["--socket", "/nonexistent/gajaeway-list-test.sock", ...args]);
+				await main(["--socket", "/nonexistent/seoyu-list-test.sock", ...args]);
 			} finally {
 				console.error = original;
 				process.exitCode = previousExit;
@@ -844,13 +837,13 @@ describe("monitor update", () => {
 		const requests: Array<{ verb: string; params: unknown }> = [];
 		const lines: string[] = [];
 		const errors: string[] = [];
-		const client: GajaewayClient = Object.create(GajaewayClient.prototype);
+		const client: SeoyuClient = Object.create(SeoyuClient.prototype);
 		client.request = async <T>(verb: string, params?: unknown): Promise<T> => {
 			requests.push({ verb, params });
 			return { monitorId: "monitor-42" } as T;
 		};
 		client.close = async () => {};
-		const connect = spyOn(GajaewayClient, "connectSocketWithBackoff").mockResolvedValue(client);
+		const connect = spyOn(SeoyuClient, "connectSocketWithBackoff").mockResolvedValue(client);
 
 		const log = spyOn(console, "log").mockImplementation((line) => {
 			lines.push(String(line));
@@ -920,7 +913,7 @@ describe("monitor update", () => {
 			const result = await run([args]);
 			expect(result.requests).toEqual([]);
 			expect(result.errors).toHaveLength(1);
-			expect(result.errors[0]).toContain("usage: gajaeway monitors update <id>");
+			expect(result.errors[0]).toContain("usage: seoyu monitors update <id>");
 			expect(result.connections).toBe(0);
 		});
 });
@@ -1183,7 +1176,8 @@ describe("usage guard", () => {
 	});
 
 	test("an unknown subcommand is a usage error", () => {
-		for (const command of ["bogus", "--help", "-h", "status-ish", ""]) expect(usageFor(command)).toBe(CLI_USAGE);
+		for (const command of ["bogus", "--help", "-h", "status-ish", "update", ""])
+			expect(usageFor(command)).toBe(CLI_USAGE);
 	});
 
 	test("every dispatchable command passes the guard", () => {
@@ -1200,7 +1194,7 @@ describe("usage exits the process instead of blocking", () => {
 		const child = Bun.spawn(["bun", join(import.meta.dir, "../src/main.ts"), ...args], {
 			stdout: "pipe",
 			stderr: "pipe",
-			env: { ...process.env, GAJAEWAY_HOME: join(tmpdir(), "gajaeway-cli-usage-nonexistent") },
+			env: { ...process.env, SEOYU_HOME: join(tmpdir(), "seoyu-cli-usage-nonexistent") },
 		});
 		const [stdout, stderr, code] = await Promise.all([
 			new Response(child.stdout).text(),
@@ -1222,6 +1216,14 @@ describe("usage exits the process instead of blocking", () => {
 		expect(result.code).toBe(USAGE_EXIT_CODE);
 		expect(result.stderr).toContain(CLI_USAGE);
 	}, 30_000);
+
+	test("the removed update command prints usage and exits before updating", async () => {
+		const result = await run(["update", "--check"]);
+		expect(result.code).toBe(USAGE_EXIT_CODE);
+		expect(result.stderr).toContain(CLI_USAGE);
+		expect(result.stdout).toBe("");
+		expect(CLI_USAGE).not.toContain("|update [--check]");
+	}, 30_000);
 });
 
 describe("work operator commands", () => {
@@ -1233,7 +1235,7 @@ describe("work operator commands", () => {
 		const lines: string[] = [];
 		const errors: string[] = [];
 		let closed = false;
-		const client: GajaewayClient = Object.create(GajaewayClient.prototype);
+		const client: SeoyuClient = Object.create(SeoyuClient.prototype);
 		client.request = async <T>(verb: string, params?: unknown): Promise<T> => {
 			requests.push({ verb, params });
 			if (result instanceof Error) throw result;
@@ -1242,7 +1244,7 @@ describe("work operator commands", () => {
 		client.close = async () => {
 			closed = true;
 		};
-		const connect = spyOn(GajaewayClient, "connectSocketWithBackoff").mockResolvedValue(client);
+		const connect = spyOn(SeoyuClient, "connectSocketWithBackoff").mockResolvedValue(client);
 		const log = spyOn(console, "log").mockImplementation((line) => {
 			lines.push(String(line));
 		});
@@ -1927,7 +1929,7 @@ describe("work operator commands", () => {
 			const output = await run([command, "fix", "--notify", "discord/channel/c", "task"], {});
 			expect(output.connections).toBe(0);
 			expect(output.requests).toEqual([]);
-			expect(output.errors[0]).toContain("usage: gajaeway work");
+			expect(output.errors[0]).toContain("usage: seoyu work");
 		}
 	});
 
@@ -1957,14 +1959,14 @@ describe("work operator commands", () => {
 			const output = await run(args, {});
 			expect(output.connections).toBe(0);
 			expect(output.requests).toEqual([]);
-			expect(output.errors[0]).toContain("usage: gajaeway work");
+			expect(output.errors[0]).toContain("usage: seoyu work");
 		});
 	}
 });
 
 describe("memory async operations (#473)", () => {
 	test("memory.autolink returns opRef and CLI polls for pending→completed result", async () => {
-		const home = await mkdtemp(join(tmpdir(), "gajaeway-cli-memory-autolink-"));
+		const home = await mkdtemp(join(tmpdir(), "seoyu-cli-memory-autolink-"));
 		const path = join(home, "test.sock");
 		const output: string[] = [];
 		const originalLog = console.log;
@@ -2044,7 +2046,7 @@ describe("memory async operations (#473)", () => {
 	});
 
 	test("memory.audit with failed status exits 1 with diagnostic", async () => {
-		const home = await mkdtemp(join(tmpdir(), "gajaeway-cli-memory-audit-fail-"));
+		const home = await mkdtemp(join(tmpdir(), "seoyu-cli-memory-audit-fail-"));
 		const path = join(home, "test.sock");
 		const output: string[] = [];
 		const errors: string[] = [];
@@ -2115,7 +2117,7 @@ describe("memory async operations (#473)", () => {
 		let clockMs = 50_000;
 		const sleeps: number[] = [];
 		let polls = 0;
-		const client: Pick<GajaewayClient, "request"> = {
+		const client: Pick<SeoyuClient, "request"> = {
 			request: async <T>() => {
 				polls++;
 				return { status: "pending", elapsedMs: polls * 1_500 } as T;
@@ -2134,7 +2136,7 @@ describe("memory async operations (#473)", () => {
 			expect(sleeps).toEqual([1_000, 1_000, 1_000]);
 			const stderr = errors.join("\n");
 			expect(stderr).toContain("5s operation elapsed; CLI wait ended after 3s");
-			expect(stderr).toContain("gajaeway memory status gw-ml-still-running");
+			expect(stderr).toContain("seoyu memory status gw-ml-still-running");
 		} finally {
 			console.error = originalErr;
 		}
@@ -2148,7 +2150,7 @@ describe("memory async operations (#473)", () => {
 			// One tick before the deadline still polls, so a result that lands there is returned.
 			let beforeMs = 0;
 			let beforePolls = 0;
-			const completesLate: Pick<GajaewayClient, "request"> = {
+			const completesLate: Pick<SeoyuClient, "request"> = {
 				request: async <T>() => {
 					beforePolls++;
 					return (
@@ -2172,7 +2174,7 @@ describe("memory async operations (#473)", () => {
 			let atMs = 0;
 			let atPolls = 0;
 			const atSleeps: number[] = [];
-			const completesAtDeadline: Pick<GajaewayClient, "request"> = {
+			const completesAtDeadline: Pick<SeoyuClient, "request"> = {
 				request: async <T>() => {
 					atPolls++;
 					return (
@@ -2193,14 +2195,14 @@ describe("memory async operations (#473)", () => {
 			expect(stillRunning).toEqual({ status: "still_running", elapsedMs: 15 });
 			expect(atPolls).toBe(1);
 			expect(atSleeps).toEqual([10]);
-			expect(errors.join("\n")).toContain("gajaeway memory status gw-ml-at-deadline");
+			expect(errors.join("\n")).toContain("seoyu memory status gw-ml-at-deadline");
 		} finally {
 			console.error = originalErr;
 		}
 	});
 
 	test("memory status subcommand checks operation status", async () => {
-		const home = await mkdtemp(join(tmpdir(), "gajaeway-cli-memory-status-"));
+		const home = await mkdtemp(join(tmpdir(), "seoyu-cli-memory-status-"));
 		const path = join(home, "test.sock");
 		const output: string[] = [];
 		const originalLog = console.log;

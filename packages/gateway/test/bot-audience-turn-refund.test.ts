@@ -80,7 +80,7 @@ function resultOf(frame: TestFrame): NonNullable<TestFrame["result"]> {
 }
 
 async function startBotTurn(claimTerminal: boolean) {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-bot-audience-refund-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-bot-audience-refund-"));
 	database = await Store.open(join(directory, "gateway.db"));
 	const port = attachTestBrokerOwnership(
 		database,
@@ -211,7 +211,7 @@ test("replaying settlement refunds at most once and never below zero", async () 
 });
 
 test("guard state survives restart; a human message clears the budget and keeps the rate window", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-bot-audience-state-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-bot-audience-state-"));
 	const dbPath = join(directory, "gateway.db");
 	database = await Store.open(dbPath);
 	const first = new BotAudienceTurnGuard(database.core);
@@ -234,7 +234,7 @@ test("guard state survives restart; a human message clears the budget and keeps 
 });
 
 test("only addressed bot declines increment the durable operator counter", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-bot-audience-declines-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-bot-audience-declines-"));
 	database = await Store.open(join(directory, "gateway.db"));
 	const guard = new BotAudienceTurnGuard(database.core);
 	guard.recordBotAudienceDecline(true);
@@ -244,7 +244,7 @@ test("only addressed bot declines increment the durable operator counter", async
 });
 
 test("the gateway counts addressed declines, ignores unaddressed bot chatter, and projects the counter", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-bot-audience-status-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-bot-audience-status-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -311,7 +311,7 @@ test("the gateway counts addressed declines, ignores unaddressed bot chatter, an
 });
 
 test("an open bot audience runs consecutive bot turns by default and stops only at the rate limit", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-bot-audience-unlimited-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-bot-audience-unlimited-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,

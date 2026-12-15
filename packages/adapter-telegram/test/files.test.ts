@@ -90,7 +90,7 @@ async function fileDelivery(
 	bytes: Uint8Array | string,
 	extra: Partial<ChatMessagePayload> = {},
 ): Promise<ChatMessagePayload> {
-	directory ||= await mkdtemp(join(tmpdir(), "gajaeway-telegram-files-"));
+	directory ||= await mkdtemp(join(tmpdir(), "seoyu-telegram-files-"));
 	const path = join(directory, name);
 	await writeFile(path, bytes);
 	return {
@@ -106,7 +106,7 @@ async function fileDelivery(
 }
 
 async function stateWith(origin: OriginRef, messageThreadId?: number): Promise<TelegramAdapterState> {
-	directory ||= await mkdtemp(join(tmpdir(), "gajaeway-telegram-files-"));
+	directory ||= await mkdtemp(join(tmpdir(), "seoyu-telegram-files-"));
 	const state = await TelegramAdapterState.load(join(directory, "home"));
 	await state.rememberOrigin(origin, messageThreadId);
 	// Routing must survive a restart: deliveries settle from the persisted route.
@@ -387,7 +387,7 @@ test("a recovered file upload carries the duplicate warning as its caption", asy
 test("an origin without a persisted route fails definitively without uploading", async () => {
 	const { bot, uploads } = botFixture();
 	const gateway = mockGateway();
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-telegram-files-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-telegram-files-"));
 	const state = await TelegramAdapterState.load(join(directory, "home"));
 	await settleTelegramFile(gateway, bot, state, await fileDelivery(DM, "report.csv", "a,b\n"));
 	expect(uploads).toHaveLength(0);

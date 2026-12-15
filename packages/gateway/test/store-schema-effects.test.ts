@@ -58,7 +58,7 @@ function splitTriggerBody(sql: string): string[] {
 
 for (const schema of schemaStates) {
 	test(`${schema.name}: triggers and foreign keys preserve owner boundaries`, async () => {
-		const directory = await mkdtemp(join(tmpdir(), "gajaeway-store-schema-effects-"));
+		const directory = await mkdtemp(join(tmpdir(), "seoyu-store-schema-effects-"));
 		const path = join(directory, "gateway.db");
 		const store = await schema.open(path);
 		const raw = new Database(path, { readonly: true });

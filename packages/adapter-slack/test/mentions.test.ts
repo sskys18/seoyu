@@ -4,7 +4,7 @@ import { buildReverseIndex, repairMentions } from "../src/mentions";
 
 const users: SlackUserLike[] = [
 	{ id: "U0C2GSKTA6M", name: "bellman", real_name: "Yeachan Heo", profile: { display_name: "신규허예찬 (Bellman)" } },
-	{ id: "U0C29R46FC3", name: "gajaeway", real_name: "sionic-gajae", profile: { display_name: "sionic-gajae" } },
+	{ id: "U0C29R46FC3", name: "seoyu", real_name: "sionic-gajae", profile: { display_name: "sionic-gajae" } },
 	{ id: "U0BT1S5UGS1", name: "jane.doe", real_name: "Jane Doe", profile: { display_name: "" } },
 	// Two users sharing a display name: neither may be repaired by that name.
 	{ id: "U0AAAAAAAA1", name: "minsu.a", real_name: "Minsu", profile: { display_name: "Minsu" } },

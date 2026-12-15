@@ -3,7 +3,7 @@
  * (issues #13 / #14).
  *
  * Measured problem: the gateway derives ONE idempotency key per origin+epoch
- * (`gajaeway-<instanceId>-<originKey>-e<epoch>`). When the runtime condemns that
+ * (`seoyu-<instanceId>-<originKey>-e<epoch>`). When the runtime condemns that
  * key, the session.create op fails identically forever and the host goes mute;
  * recovery used to require hand-editing the gateway database to bump `epoch`. A poisoned
  * key is not a broken conversation, so the codes below are classified as

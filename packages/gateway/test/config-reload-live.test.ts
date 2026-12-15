@@ -83,7 +83,7 @@ async function writeConfig(home: string, value: unknown): Promise<void> {
 
 /** Starts a daemon whose config.json is `initial`, with a negotiated client. */
 async function daemon(initial: Record<string, unknown>): Promise<{ client: Client; home: string; socketPath: string }> {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-reload-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-reload-"));
 	await writeConfig(directory, { schemaVersion: 1, ...initial });
 	const config = await loadConfig({ home: directory });
 	const database = await Store.open(config.dbPath);
@@ -118,7 +118,7 @@ test("the partition is honest and exhaustive: live, restart-only, or unconsumed"
 });
 
 test("an edit to an unconsumed field is reported as ignored, never as applied", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-reload-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-reload-"));
 	await writeConfig(directory, { schemaVersion: 1, logVerbosity: "info", mentionAllowlist: ["owner"] });
 	const current = await loadConfig({ home: directory });
 	await writeConfig(directory, { schemaVersion: 1, logVerbosity: "debug", mentionAllowlist: ["owner"] });
@@ -133,7 +133,7 @@ test("an edit to an unconsumed field is reported as ignored, never as applied", 
 test("a missing config file is fail-safe: the previous policy is retained", async () => {
 	// Regression: reloading a deleted config used to publish defaults, dropping
 	// mentionAllowlist and channels and opening a mention-gated room to anyone.
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-reload-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-reload-"));
 	await writeConfig(directory, {
 		schemaVersion: 1,
 		mentionAllowlist: ["owner"],
@@ -160,7 +160,7 @@ test("an unreadable but PRESENT config never boots on defaults", async () => {
 	// Regression: distinguishing "absent" from "unreadable" is the whole point.
 	// Absent means a first boot and defaults are right; a config that exists and
 	// cannot be read must never silently become an open mention policy.
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-reload-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-reload-"));
 	const configPath = join(directory, "config.json");
 	await writeConfig(directory, { schemaVersion: 1, mentionAllowlist: ["owner"] });
 	await chmod(configPath, 0o000);
@@ -168,12 +168,12 @@ test("an unreadable but PRESENT config never boots on defaults", async () => {
 	await chmod(configPath, 0o644);
 	expect((await loadConfig({ home: directory })).mentionAllowlist).toEqual(["owner"]);
 	// A directory in its place is refused at boot too.
-	const directoryHome = await mkdtemp(join(tmpdir(), "gajaeway-reload-"));
+	const directoryHome = await mkdtemp(join(tmpdir(), "seoyu-reload-"));
 	await mkdir(join(directoryHome, "config.json"));
 	await expect(loadConfig({ home: directoryHome })).rejects.toMatchObject({ code: "config_invalid" });
 	await rm(directoryHome, { recursive: true, force: true });
 	// A genuinely absent config still means defaults.
-	const freshHome = await mkdtemp(join(tmpdir(), "gajaeway-reload-"));
+	const freshHome = await mkdtemp(join(tmpdir(), "seoyu-reload-"));
 	const defaults = await loadConfig({ home: freshHome });
 	expect(defaults.mentionAllowlist).toBeUndefined();
 	expect(defaults.logVerbosity).toBe("info");
@@ -184,7 +184,7 @@ test("a config.json symlinked to a deleted target is unreadable, not absent", as
 	// An operator layout: config.json symlinked into a dotfiles repo whose target
 	// moved. The read reports ENOENT while the directory entry plainly exists, so
 	// treating it as "absent" booted the daemon on defaults and opened the room.
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-reload-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-reload-"));
 	await symlink(join(directory, "moved-away.json"), join(directory, "config.json"));
 	await expect(loadConfig({ home: directory })).rejects.toMatchObject({ code: "config_invalid" });
 	await rm(join(directory, "config.json"));
@@ -222,7 +222,7 @@ test("over the socket, a vanished config cannot widen a mention-gated room", asy
 });
 
 test("a reloadable policy edit is applied while obsolete turnTimeoutMs is rejected", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-reload-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-reload-"));
 	await writeConfig(directory, { schemaVersion: 1, mentionAllowlist: ["owner"] });
 	const current = await loadConfig({ home: directory });
 	await writeConfig(directory, {
@@ -238,7 +238,7 @@ test("a reloadable policy edit is applied while obsolete turnTimeoutMs is reject
 });
 
 test("an invalid config leaves the old one intact and reports the error", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-reload-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-reload-"));
 	await writeConfig(directory, { schemaVersion: 1, mentionAllowlist: ["owner"] });
 	const current = await loadConfig({ home: directory });
 	await Bun.write(join(directory, "config.json"), "{ invalid json");
@@ -257,7 +257,7 @@ test("an invalid config leaves the old one intact and reports the error", async 
 });
 
 test("CLI overrides survive a reload instead of being dropped back to the file value", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-reload-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-reload-"));
 	await writeConfig(directory, { schemaVersion: 1, logVerbosity: "warn" });
 	const current = await loadConfig({ home: directory, overrides: { logVerbosity: "debug" } });
 	expect(current.logVerbosity).toBe("debug");
@@ -315,7 +315,7 @@ test("the reload verb reports a restart-only field instead of pretending to appl
 });
 
 test("removing a configured model is reported as restart-required and keeps the live selection", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-reload-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-reload-"));
 	await writeConfig(directory, { schemaVersion: 1, model: "provider/previous", mentionAllowlist: ["owner"] });
 	const current = await loadConfig({ home: directory });
 	await writeConfig(directory, { schemaVersion: 1, mentionAllowlist: ["owner", "newcomer"] });

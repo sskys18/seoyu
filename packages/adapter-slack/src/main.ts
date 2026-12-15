@@ -21,7 +21,7 @@ import {
 	type PromptImage,
 	ProtocolError,
 } from "@gajae-gateway/protocol";
-import { GajaewayClient } from "@gajae-gateway/sdk";
+import { SeoyuClient } from "@gajae-gateway/sdk";
 import pkg from "../package.json";
 import { deliveryFailureIsAmbiguous, OutboundLimiter, SlackApiError, SlackWebApi } from "./api";
 import { describeInboundBody, isSlackNativeImage, prepareSlackImages, type SlackFileCarrier } from "./attachments";
@@ -778,8 +778,8 @@ export class ReconnectingGateway implements GatewayClientLike {
 					),
 			};
 			const client = initial
-				? await GajaewayClient.connectSocketWithBackoff(this.socketPath, options)
-				: await GajaewayClient.connectSocket(this.socketPath, options);
+				? await SeoyuClient.connectSocketWithBackoff(this.socketPath, options)
+				: await SeoyuClient.connectSocket(this.socketPath, options);
 			if (generation !== this.#connectionGeneration || this.#stopped) {
 				await client.close();
 				return;
@@ -1746,10 +1746,10 @@ export async function runSlackAdapterWithLease<T>(home: string, start: (lease: L
 }
 
 export const SLACK_USAGE = [
-	"usage: gajaeway-slack [--help] [--version]",
+	"usage: seoyu-slack [--help] [--version]",
 	"",
 	"Runs the Slack adapter in the foreground. Configuration is read from",
-	"$GAJAEWAY_HOME/adapter-slack.json; one instance at a time per home.",
+	"$SEOYU_HOME/adapter-slack.json; one instance at a time per home.",
 ].join("\n");
 export const USAGE_EXIT_CODE = 2;
 /** Every command the gateway implements as a chat command; anything else is refused here. */
@@ -1821,7 +1821,7 @@ export function parseSlackArgs(args: readonly string[]): SlackArgv {
 	if (args.length === 0) return { kind: "run" };
 	if (args.length === 1 && (args[0] === "--help" || args[0] === "-h")) return { kind: "help" };
 	if (args.length === 1 && (args[0] === "--version" || args[0] === "-v")) return { kind: "version" };
-	return { kind: "usage", message: `gajaeway-slack: unexpected argument ${args[0]}\n${SLACK_USAGE}` };
+	return { kind: "usage", message: `seoyu-slack: unexpected argument ${args[0]}\n${SLACK_USAGE}` };
 }
 
 if (import.meta.main) {

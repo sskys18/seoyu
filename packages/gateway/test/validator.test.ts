@@ -11,7 +11,7 @@ afterEach(async () => {
 	home = "";
 });
 async function root() {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-validator-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-validator-"));
 	return initializeMemory(home);
 }
 // The corpus is audited exactly as it sits on disk. Re-entering initializeMemory
@@ -82,7 +82,7 @@ test("validator accepts clean generated tree", async () => {
 // code generated failed its own audit; the link form measures the 188-character
 // path once and the notice text alone stays short.
 async function longIndexCorpus(leaf: string): Promise<{ readonly memory: string; readonly index: string }> {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-validator-long-index-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-validator-long-index-"));
 	const memory = memoryRoot(home);
 	const directory = [leaf.repeat(57), leaf.repeat(57), leaf.repeat(57)].join("/");
 	const index = `notes/${directory}/index.md`;

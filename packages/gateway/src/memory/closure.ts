@@ -196,7 +196,7 @@ export class MemoryClosureQueue {
 		if (!existing) {
 			if (state !== "written") throw new Error(`memory intent ${intent.id} lacks recoverable written evidence`);
 			const writer = this.getWriter(root);
-			const trailer = `Gajaeway-Mutation-Id: ${intent.id}`;
+			const trailer = `Seoyu-Mutation-Id: ${intent.id}`;
 			await memoryGit(root, ["add", "--all", "."]);
 			const intentCommit = await writer.commit("Memory mutation", trailer);
 
@@ -229,7 +229,7 @@ export class MemoryClosureQueue {
 
 	async #commitFor(root: string, id: string): Promise<string | undefined> {
 		try {
-			const output = await memoryGit(root, ["log", "--format=%H", "--grep", `Gajaeway-Mutation-Id: ${id}`]);
+			const output = await memoryGit(root, ["log", "--format=%H", "--grep", `Seoyu-Mutation-Id: ${id}`]);
 			return output.split("\n").find(Boolean);
 		} catch (error) {
 			if (error instanceof Error && error.message.includes("does not have any commits")) return undefined;
@@ -252,6 +252,6 @@ export class MemoryClosureQueue {
 	}
 
 	#kill(point: string): void {
-		if (process.env.GAJAEWAY_MEMORY_KILL_POINT === point) process.kill(process.pid, "SIGKILL");
+		if (process.env.SEOYU_MEMORY_KILL_POINT === point) process.kill(process.pid, "SIGKILL");
 	}
 }

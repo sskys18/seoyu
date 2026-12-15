@@ -181,7 +181,7 @@ async function startDeliveryServer(
 		setServiceTier?: ReturnType<typeof sessionPortFromResponder>["setServiceTier"];
 	} = {},
 ) {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-delivery-server-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-delivery-server-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -219,7 +219,7 @@ async function startDeliveryServer(
 }
 
 test("requires negotiation then serves status, shutdown, and validates chat params", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -638,7 +638,7 @@ test("status readiness degrades on sustained delivery failure and recovers after
 test("session-create readiness details redact absolute paths", async () => {
 	const { client } = await startDeliveryServer({
 		bind: () => {
-			throw new Error("broker bind failed at /private/gajaeway/workspace");
+			throw new Error("broker bind failed at /private/seoyu/workspace");
 		},
 	});
 	for (let index = 0; index < 3; index++) {
@@ -660,7 +660,7 @@ test("session-create readiness details redact absolute paths", async () => {
 		failure: { category: "session_create", code: "persona_bind_failed", consecutiveFailures: 3 },
 	});
 	expect(readiness.failure.detail).toContain("[path]");
-	expect(readiness.failure.detail).not.toContain("/private/gajaeway/workspace");
+	expect(readiness.failure.detail).not.toContain("/private/seoyu/workspace");
 	client.close();
 });
 
@@ -1161,7 +1161,7 @@ test("expiry logs and notifies the owner once, while status exposes metadata wit
 			(frame) => frame.event === "chat.message" && frame.payload?.deliveryId?.startsWith("gw-x-"),
 		);
 		expect(notice?.payload).toMatchObject({ origin: ownerTarget.origin });
-		expect(notice.payload.text).toContain(`gajaeway ops redeliver ${deliveryId}`);
+		expect(notice.payload.text).toContain(`seoyu ops redeliver ${deliveryId}`);
 		const logLine = logs.find((line) => line.startsWith(`delivery_expired deliveryId=${deliveryId}`));
 		expect(logLine).toContain("origin=discord/dm/delivery-test/peer=owner attempts=5 reason=adapter_failure");
 		expect(logLine).not.toContain("the single reply body");
@@ -1267,7 +1267,7 @@ test("the sweep expires a stale unsettled row and alerts once even with no adapt
 	const originalError = console.error;
 	console.error = (...values: unknown[]) => logs.push(values.map(String).join(" "));
 	try {
-		directory = await mkdtemp(join(tmpdir(), "gajaeway-delivery-ttl-"));
+		directory = await mkdtemp(join(tmpdir(), "seoyu-delivery-ttl-"));
 		const config: GatewayConfig = {
 			schemaVersion: 1,
 			home: directory,
@@ -1399,7 +1399,7 @@ test("ops.redeliver requeues expired rows by id or since and immediately publish
 });
 
 test("unauthorized direct messages cannot invoke /new or /model", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-command-auth-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-command-auth-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -1444,7 +1444,7 @@ test("unauthorized direct messages cannot invoke /new or /model", async () => {
 });
 
 test("a mention-less /new inside an engaged thread is authorised", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-command-thread-follow-up-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-command-thread-follow-up-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -1509,7 +1509,7 @@ test("a mention-less /new inside an engaged thread is authorised", async () => {
 });
 
 test("a mention-less /new at the channel root remains refused", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-command-channel-root-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-command-channel-root-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -1572,7 +1572,7 @@ test("a mention-less /new at the channel root remains refused", async () => {
 });
 
 test("a failed platform turn still delivers a visible ledgered failure notice", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -1616,7 +1616,7 @@ test("a failed platform turn still delivers a visible ledgered failure notice", 
 });
 
 test("model refusals notify once without consuming the pending message's eventual answer", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-model-refusal-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-model-refusal-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -1719,7 +1719,7 @@ test("model refusals notify once without consuming the pending message's eventua
 });
 
 test("long turns broadcast throttled chat.progress liveness events", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -1784,7 +1784,7 @@ test("long turns broadcast throttled chat.progress liveness events", async () =>
 });
 
 test("large memory.audit and concurrent progress remain independently parseable frames", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-frame-writer-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-frame-writer-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -1879,7 +1879,7 @@ test("large memory.audit and concurrent progress remain independently parseable 
 });
 
 test("memory.autolink returns an operation ID and reports its committed result", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-memory-autolink-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-memory-autolink-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -1943,7 +1943,7 @@ test("memory.autolink returns an operation ID and reports its committed result",
 });
 
 test("shutdown quiesces an in-flight turn before final stopping frame", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-shutdown-writer-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-shutdown-writer-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -2006,7 +2006,7 @@ test("shutdown quiesces an in-flight turn before final stopping frame", async ()
 });
 
 test("graceful server restart recovers an accepted turn on its original live session", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-restart-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-restart-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -2091,7 +2091,7 @@ test("graceful server restart recovers an accepted turn on its original live ses
 }, 30_000);
 
 test("restart prepare waits for delivered turns and holds new persona dispatches until cancellation", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-restart-drain-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-restart-drain-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -2221,7 +2221,7 @@ test("restart prepare waits for delivered turns and holds new persona dispatches
 });
 
 test("restart prepare fails closed until an unconfirmed terminal reply is delivered", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-restart-delivery-timeout-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-restart-delivery-timeout-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -2325,7 +2325,7 @@ test("restart prepare fails closed until an unconfirmed terminal reply is delive
 });
 
 test("restart prepare treats an expired terminal delivery as settled", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-restart-expired-delivery-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-restart-expired-delivery-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -2428,7 +2428,7 @@ test("restart prepare treats an expired terminal delivery as settled", async () 
 });
 
 test("expired terminal delivery IDs do not poison later restarts after outbox retention", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-restart-expired-retention-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-restart-expired-retention-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -2574,7 +2574,7 @@ test("expired terminal delivery IDs do not poison later restarts after outbox re
 });
 
 test("restart prepare waits for a terminal delivery whose actor settled before the drain", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-restart-predrain-delivery-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-restart-predrain-delivery-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -2676,7 +2676,7 @@ test("restart prepare waits for a terminal delivery whose actor settled before t
 });
 
 test("restart prepare includes unconfirmed terminal deliveries persisted by the prior gateway", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-restart-durable-delivery-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-restart-durable-delivery-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -2805,7 +2805,7 @@ test("restart prepare includes unconfirmed terminal deliveries persisted by the 
 });
 
 test("gateway restores an indeterminate restart drain from its persisted receipt", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-restart-receipt-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-restart-receipt-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -2872,7 +2872,7 @@ test("gateway restores an indeterminate restart drain from its persisted receipt
 });
 
 test("restart prepare settles a silent turn without waiting for a nonexistent delivery", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-restart-silent-turn-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-restart-silent-turn-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -2949,7 +2949,7 @@ test("restart prepare settles a silent turn without waiting for a nonexistent de
 });
 
 test("owner /restart resumes after a stack drain is cancelled and waits for active replies", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-owner-restart-drain-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-owner-restart-drain-"));
 	const ownerOrigin = { platform: "discord", kind: "dm", conversationId: "owner", peerId: "owner" } as const;
 	const config: GatewayConfig = {
 		schemaVersion: 1,
@@ -3092,7 +3092,7 @@ test("owner /restart resumes after a stack drain is cancelled and waits for acti
 });
 
 test("owner /restart cancels instead of restarting before an active reply is confirmed", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-owner-restart-delivery-timeout-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-owner-restart-delivery-timeout-"));
 	const ownerOrigin = { platform: "discord", kind: "dm", conversationId: "owner", peerId: "owner" } as const;
 	const config: GatewayConfig = {
 		schemaVersion: 1,
@@ -3192,7 +3192,7 @@ test("owner /restart cancels instead of restarting before an active reply is con
 });
 
 test("owner /restart takes over a stack supervisor that exceeds its wait deadline", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-owner-restart-timeout-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-owner-restart-timeout-"));
 	const ownerOrigin = { platform: "discord", kind: "dm", conversationId: "owner", peerId: "owner" } as const;
 	const config: GatewayConfig = {
 		schemaVersion: 1,
@@ -3307,7 +3307,7 @@ test("owner /restart takes over a stack supervisor that exceeds its wait deadlin
 });
 
 test("owner /restart fails closed when a superseded stack supervisor does not settle", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-owner-restart-command-stuck-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-owner-restart-command-stuck-"));
 	const ownerOrigin = { platform: "discord", kind: "dm", conversationId: "owner", peerId: "owner" } as const;
 	const config: GatewayConfig = {
 		schemaVersion: 1,
@@ -3401,7 +3401,7 @@ test("owner /restart fails closed when a superseded stack supervisor does not se
 });
 
 test("unengaged messages before a mention arrive as the unread diff with speaker attribution; the mention is the trigger", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -3463,7 +3463,7 @@ test("unengaged messages before a mention arrive as the unread diff with speaker
 });
 
 test("a DM burst is never coalesced: the first fragment is the turn and the rest are steered into it, none lost", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -3527,7 +3527,7 @@ test("a DM burst is never coalesced: the first fragment is the turn and the rest
 });
 
 test("an open-channel burst from several authors: the first is the turn, later ones are steered with their speaker labels, and the next turn does not replay them as unread", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -3599,7 +3599,7 @@ test("an open-channel burst from several authors: the first is the turn, later o
 });
 
 test("an inbound ledger write failure fails the mention closed and logs a drop naming the message (#176)", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -3660,7 +3660,7 @@ test("an inbound ledger write failure fails the mention closed and logs a drop n
 });
 
 test("a backlog left pending across an outage is answered on boot, never expired", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -3738,7 +3738,7 @@ test("a backlog left pending across an outage is answered on boot, never expired
 });
 
 test("/restart is owner-only and triggers an ordered gateway stop after acknowledging", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -3802,7 +3802,7 @@ test("/restart is owner-only and triggers an ordered gateway stop after acknowle
 });
 
 test("group turns name the [SILENT] mechanism but never rule on whether the persona was addressed", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -3855,7 +3855,7 @@ test("group turns name the [SILENT] mechanism but never rule on whether the pers
 });
 
 test("[REPLY:id] parts thread to the referenced message and strip the directive", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -3902,7 +3902,7 @@ test("[REPLY:id] parts thread to the referenced message and strip the directive"
 });
 
 test("a non-snowflake Discord [REPLY:] target is dropped and the text still delivers (#763)", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -3949,7 +3949,7 @@ test("a non-snowflake Discord [REPLY:] target is dropped and the text still deli
 });
 
 test("work.run runs a named worker session in the requested cwd and returns the text", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -4001,7 +4001,7 @@ test("work.run runs a named worker session in the requested cwd and returns the 
 });
 
 test("work.run records a durable lane job and work.jobs projects it (issue #10)", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -4101,7 +4101,7 @@ test("work.run records a durable lane job and work.jobs projects it (issue #10)"
 });
 
 test("work.jobs pages newest-first so a home with many jobs stays under the frame cap", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -4172,7 +4172,7 @@ test("work.jobs pages newest-first so a home with many jobs stays under the fram
 });
 
 test("work.jobs projects each lane's last commit, accept time and current attempt (issue #67)", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-"));
 	const repo = join(directory, "lane-repo");
 	await mkdir(repo);
 	const git = (...args: string[]) => {
@@ -4281,7 +4281,7 @@ test("work.jobs projects each lane's last commit, accept time and current attemp
 }, 20_000);
 
 test("a stalled durable job holds the next work.run until resume (production path)", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -4363,7 +4363,7 @@ test("a stalled durable job holds the next work.run until resume (production pat
 	client.close();
 });
 test("resuming a stalled job clears the hold durably: the next ordinary call is not held", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -4468,7 +4468,7 @@ test("resuming a stalled job clears the hold durably: the next ordinary call is 
 });
 
 test("work.run forwards a model preset to bind and send and rejects invalid models", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -4523,7 +4523,7 @@ test("work.run forwards a model preset to bind and send and rejects invalid mode
 });
 
 test("work capacity rejects new lanes, permits reuse, and work.retire frees the slot with jobs activity visible", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -4617,7 +4617,7 @@ test("work capacity rejects new lanes, permits reuse, and work.retire frees the 
 });
 
 test("responses larger than one socket buffer arrive intact (backpressure outbox)", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -4657,7 +4657,7 @@ test("responses larger than one socket buffer arrive intact (backpressure outbox
 });
 
 test("every turn preamble carries the attachment-scope rule", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -4701,7 +4701,7 @@ test("every turn preamble carries the attachment-scope rule", async () => {
 });
 
 test("a fresh session's first turn carries recent conversation history, a later turn does not", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -4778,7 +4778,7 @@ test("a fresh session's first turn carries recent conversation history, a later 
 });
 
 test("control tokens never leak: a silence token inside a preamble silences, and [REPLY:id] mid-text is stripped", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-server-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-server-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -4829,7 +4829,7 @@ test("control tokens never leak: a silence token inside a preamble silences, and
 	expect(messages[0].replyToMessageId).toBe("1544704223634260038");
 });
 async function workSocketFixture() {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-async-socket-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-async-socket-"));
 	const target = { platform: "discord" as const, kind: "channel" as const, conversationId: "results" };
 	const config: GatewayConfig = {
 		schemaVersion: 1,
@@ -4978,7 +4978,7 @@ test("Unix stop detaches a long run before request drain and leaves the attempt 
 });
 
 test("stdio stop detaches work.run before runtime request drain in an actual child process", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-work-stdio-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-work-stdio-"));
 	const code = `
 		import { join } from "node:path";
 		import { startStdioServer } from "./packages/gateway/src/server/server.ts";
@@ -5105,7 +5105,7 @@ for (const verb of ["work.start", "work.run"] as const) {
 }
 
 test("status reports each connected client's generation and flags an adapter older than the gateway", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-generation-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-generation-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -5181,7 +5181,7 @@ test("status reports each connected client's generation and flags an adapter old
 
 for (const state of ["running", "indeterminate"] as const) {
 	test(`#713: an inherited ${state} restart drain stays held and is reported until it is recovered`, async () => {
-		directory = await mkdtemp(join(tmpdir(), "gajaeway-server-inherited-drain-"));
+		directory = await mkdtemp(join(tmpdir(), "seoyu-server-inherited-drain-"));
 		const config: GatewayConfig = {
 			schemaVersion: 1,
 			home: directory,
@@ -5250,7 +5250,7 @@ for (const state of ["running", "indeterminate"] as const) {
 }
 
 test("routine retention sweep result is logged at info level, not error", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-retention-log-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-retention-log-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,

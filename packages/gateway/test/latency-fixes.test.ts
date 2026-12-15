@@ -37,7 +37,7 @@ test("SessionPort.runExclusive serializes same-origin work and releases after re
 });
 
 test("turn_count survives increments and resets on epoch bump", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-turncount-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-turncount-"));
 	const database = await Store.open(join(directory, "gateway.db"));
 	const port = attachTestBrokerOwnership(database, new ScriptedSessionPort(), join(directory, "agent"));
 	try {
@@ -73,7 +73,7 @@ async function connect(socketPath: string): Promise<{ send(value: unknown): void
 async function startGateway(options: {
 	readonly sessionPort: SessionPort;
 }): Promise<{ client: Awaited<ReturnType<typeof connect>>; config: GatewayConfig }> {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-latency-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-latency-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -157,7 +157,7 @@ test("a message arriving during an active persistent turn is steered without a s
 			return "ack";
 		},
 	});
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-settle-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-settle-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,

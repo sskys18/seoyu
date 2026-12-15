@@ -17,7 +17,7 @@ afterEach(async () => {
 });
 
 async function temporaryHome(): Promise<string> {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-boot-lease-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-boot-lease-"));
 	homes.push(home);
 	return home;
 }

@@ -4,17 +4,17 @@ A monitor turns an external or scheduled signal into a Gajae-authored event. It 
 
 ## Default memory monitors
 
-By default, boot seeds `memory-canonicalize`, `memory-audit`, and `memory-debloat` once per database. To skip this before the first boot, put the following in `$GAJAEWAY_HOME/config.json`:
+Boot does not create memory monitors unless explicitly requested. Keep the following setting in `$SEOYU_HOME/config.json` during migration:
 
 ```json
 { "schemaVersion": 1, "memory": { "seedDefaultMonitors": false } }
 ```
 
-This restart-required boolean skips only default creation, not the monitor runtime. It does not disable, delete, or otherwise change existing monitors (including previously seeded defaults and custom monitors). With a fresh database, no default monitors or seed markers are created, including on subsequent boots. Set it to `true` or omit it and restart to seed normally later. Existing seed markers still apply: removed defaults are never resurrected and disabled defaults stay disabled.
+Omitting the setting also skips creation. Existing monitors still run according to their own enabled flags. An explicit `true` on restart requests `memory-canonicalize`, `memory-audit`, and `memory-debloat` once per database. Existing seed markers still apply: removed defaults are not resurrected and disabled defaults stay disabled. Check for equivalent custom monitors under other names before opting in.
 
 ## MonitorSpec and triggers
 
-`gajaeway monitors add --json` accepts the `MonitorSpec` shape from `@gajae-gateway/protocol`:
+`seoyu monitors add --json` accepts the `MonitorSpec` shape from `@gajae-gateway/protocol`:
 
 ```json
 {
@@ -36,9 +36,9 @@ This restart-required boolean skips only default creation, not the monitor runti
 
 Destination and pings are typed fields, never part of the event type or the instruction. `channelTarget.origin` is where authored notes are delivered; `channelTarget.mentionUserIds` (Discord snowflakes or Slack `U…`/`W…` ids; other platforms reject it) are prefixed to every delivered note as `<@id>` by the gateway, so the author never has to remember who to ping. Optional `reportTo` identifies a chat or loopback conversation whose persona session should also receive each reportable authored note as a durable internal report. Silent outputs and contract-only echoes suppressed by channel delivery are not injected. This is context injection, not a chat delivery: it lets the conversation session know what the separate monitor session did, without posting another message to the channel. `reportTo` may match `channelTarget.origin`; omitting it preserves the existing behavior. Monitor execution origins are not valid report targets. Keep `eventTypes` short, stable identifiers that are safe to group by.
 
-`procedureFiles` (optional, at most 8) lists the procedure/doctrine files the monitor follows, relative to `$GAJAEWAY_HOME/workspace` (`memory/ops/...` reaches the memory corpus through the workspace link). The event-type session is long-lived and never re-reads files it saw at session start, so these files are re-read from disk at **every** firing and their current content goes into that firing's authoring prompt. A doctrine edit therefore takes effect on the very next firing, without a session roll or restart. Each file is inlined up to 24 KiB; a larger one is versioned and the session is told to read it from disk. Paths must stay inside the workspace (symlinks may resolve into the memory corpus only); a missing or escaping file is reported, not fatal.
+`procedureFiles` (optional, at most 8) lists the procedure/doctrine files the monitor follows, relative to `$SEOYU_HOME/workspace` (`memory/ops/...` reaches the memory corpus through the workspace link). The event-type session is long-lived and never re-reads files it saw at session start, so these files are re-read from disk at **every** firing and their current content goes into that firing's authoring prompt. A doctrine edit therefore takes effect on the very next firing, without a session roll or restart. Each file is inlined up to 24 KiB; a larger one is versioned and the session is told to read it from disk. Paths must stay inside the workspace (symlinks may resolve into the memory corpus only); a missing or escaping file is reported, not fatal.
 
-Every event authored with declared procedure files records the versions it was given (`path`, `status`, `sha256`, `mtime`) in `monitor_events.procedure_json`, surfaced as `procedure` on `gajaeway monitors inspect` events, so you can tell a stale-procedure firing from a disobeyed rule after the fact.
+Every event authored with declared procedure files records the versions it was given (`path`, `status`, `sha256`, `mtime`) in `monitor_events.procedure_json`, surfaced as `procedure` on `seoyu monitors inspect` events, so you can tell a stale-procedure firing from a disobeyed rule after the fact.
 
 `contextRollTokens` (optional integer, 10000 to 2000000) is a per-monitor observed-usage roll threshold, not a hard context limit. Usage is sampled after an answered authoring turn; a count at or above the threshold arms a roll for the next fresh dispatch. Unset by default, it never rolls on size. See the session-context trade-off below.
 
@@ -75,7 +75,7 @@ The scheduler evaluates absolute UTC minute slots against local wall-clock field
 { "kind": "script", "command": ["/absolute/path/to/check"], "intervalMs": 60000 }
 ```
 
-Cron slots use the trigger's configured IANA timezone and are claimed exactly once in `monitor_slots` together with their event; `firedAt` is the exact scheduled slot time. On startup and after a suspended tick, the gateway replays every due slot since that monitor's durable cursor (newest claimed or policy-skipped slot, never earlier than creation), not just the last hour and not as one coalesced event. `monitorCatchUp` limits replay to the newest `maxSlots` within `maxAgeMs`; older or over-limit slots are durably counted and logged as `monitor_slots_skipped`, and `gajaeway monitors inspect <id>` reports them under `catchUp`. See [deployment](deployment.md) for bounds and defaults.
+Cron slots use the trigger's configured IANA timezone and are claimed exactly once in `monitor_slots` together with their event; `firedAt` is the exact scheduled slot time. On startup and after a suspended tick, the gateway replays every due slot since that monitor's durable cursor (newest claimed or policy-skipped slot, never earlier than creation), not just the last hour and not as one coalesced event. `monitorCatchUp` limits replay to the newest `maxSlots` within `maxAgeMs`; older or over-limit slots are durably counted and logged as `monitor_slots_skipped`, and `seoyu monitors inspect <id>` reports them under `catchUp`. See [deployment](deployment.md) for bounds and defaults.
 
 For webhook monitors, the registry replaces the supplied route with a generated route token. The runtime receives it at `/hook/<token>`. Watcher roots must fall under configured `watcherRoots`; script commands must be inside configured `scriptRoot` and are checked by ActionGuard.
 
@@ -238,21 +238,21 @@ Receipts persist in the existing SQLite `meta` table in the event admission tran
 ## CLI
 
 ```sh
-gajaeway monitors add --json '{"name":"weekday-review","trigger":{"kind":"cron","schedule":"30 8 * * 1-5","timezone":"Asia/Seoul"},"eventTypes":["review.due"],"burstPolicy":"dedupe","enabled":true}'
-gajaeway monitors update <monitor-id> --schedule '0 9 * * 1-5'
-gajaeway monitors update <monitor-id> --enabled false
-gajaeway monitors update <monitor-id> --schedule '0 9 * * 1-5' --enabled true
-gajaeway monitors update <monitor-id> --json '{"instruction":"Review the open queue."}'
-gajaeway monitors update <monitor-id> --json '{"contextRollTokens":100000}'
-gajaeway monitors update <id> --json '{"contextRollTokens":null}'
-gajaeway monitors list
-gajaeway monitors list --json
-gajaeway monitors list --fields id,name,schedule --limit 20 --offset 20
-gajaeway monitors inspect <monitor-id>
-gajaeway monitors test <monitor-id> --type review.due --payload '{"source":"manual"}'
-gajaeway monitors test <monitor-id> --wait=60
-gajaeway monitors settle <event-id>
-gajaeway monitors retry <event-id>
+seoyu monitors add --json '{"name":"weekday-review","trigger":{"kind":"cron","schedule":"30 8 * * 1-5","timezone":"Asia/Seoul"},"eventTypes":["review.due"],"burstPolicy":"dedupe","enabled":true}'
+seoyu monitors update <monitor-id> --schedule '0 9 * * 1-5'
+seoyu monitors update <monitor-id> --enabled false
+seoyu monitors update <monitor-id> --schedule '0 9 * * 1-5' --enabled true
+seoyu monitors update <monitor-id> --json '{"instruction":"Review the open queue."}'
+seoyu monitors update <monitor-id> --json '{"contextRollTokens":100000}'
+seoyu monitors update <id> --json '{"contextRollTokens":null}'
+seoyu monitors list
+seoyu monitors list --json
+seoyu monitors list --fields id,name,schedule --limit 20 --offset 20
+seoyu monitors inspect <monitor-id>
+seoyu monitors test <monitor-id> --type review.due --payload '{"source":"manual"}'
+seoyu monitors test <monitor-id> --wait=60
+seoyu monitors settle <event-id>
+seoyu monitors retry <event-id>
 ```
 
 `settle` marks an event that still owes authoring as `failed_no_retry`; it refuses an event with a live authoring lease and preserves any saved authoring-turn pointer. `retry` requeues a `failed` or `failed_no_retry` event for immediate reconciliation, provided it has no authored output or live lease. It resets the dispatch-attempt count and refreshes `updated_at` without changing `firedAt`, and also retains the saved authoring-turn pointer so an already accepted turn can be recovered safely. Both commands print JSON with `{ eventId, done, previousStage?, reason? }`; a result with `done: false` exits with status 1. Neither command reaps or retries authored output that is waiting on memory closure or delivery settlement.

@@ -37,7 +37,7 @@ export class SlackAdapterStartupError extends Error {
 }
 
 export function adapterHome(env: NodeJS.ProcessEnv = process.env): string {
-	return env.GAJAEWAY_HOME || join(homedir(), ".gajaeway");
+	return env.SEOYU_HOME || join(homedir(), ".seoyu");
 }
 
 export async function loadSlackAdapterConfig(env: NodeJS.ProcessEnv = process.env): Promise<LoadedSlackAdapterConfig> {

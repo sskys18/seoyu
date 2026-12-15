@@ -20,7 +20,7 @@ afterEach(async () => {
 });
 
 test("a stale git index lock is reported, retained, and leaves an intent retryable", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-memory-git-lock-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-memory-git-lock-"));
 	database = await Store.open(join(home, "gateway.db"));
 	queue = new MemoryClosureQueue(database, home);
 	await queue.initialize();
@@ -66,7 +66,7 @@ test("a stale git index lock is reported, retained, and leaves an intent retryab
 	queue.enqueueExistingId(id);
 	await queue.drain();
 	expect(database.memory.get(id)).toMatchObject({ state: "receipted", attempts: 2 });
-	const commits = await memoryGit(root, ["log", "--format=%H", "--grep", `Gajaeway-Mutation-Id: ${id}`]);
+	const commits = await memoryGit(root, ["log", "--format=%H", "--grep", `Seoyu-Mutation-Id: ${id}`]);
 	expect(commits.split("\n").filter(Boolean)).toHaveLength(1);
 	const recovered = projector.project();
 	expect(recovered.gates).not.toContain("memory_git_index_locked");

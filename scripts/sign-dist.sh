@@ -9,24 +9,26 @@
 # A certificate signature with a fixed identifier yields a designated requirement
 # that survives rebuilds, so a grant is given once.
 #
-# The identity comes from GAJAEWAY_CODESIGN_IDENTITY or ~/.gajaeway/codesign-identity
+# The identity comes from SEOYU_CODESIGN_IDENTITY or ~/.seoyu/codesign-identity
 # (first line: SHA-1 or common name from `security find-identity -v -p codesigning`).
-# Without either, the ad-hoc signatures are left as they are.
+# Without either, refresh the local ad-hoc signatures after compilation.
 set -eu
 
 [ "$(uname -s)" = "Darwin" ] || exit 0
 
-identity="${GAJAEWAY_CODESIGN_IDENTITY:-}"
-identity_file="${HOME}/.gajaeway/codesign-identity"
+identity="${SEOYU_CODESIGN_IDENTITY:-}"
+identity_file="${HOME}/.seoyu/codesign-identity"
 if [ -z "$identity" ] && [ -r "$identity_file" ]; then
 	identity="$(head -n 1 "$identity_file")"
 fi
-[ -n "$identity" ] || exit 0
+if [ -z "$identity" ]; then
+	identity="-"
+fi
 
 cd "$(dirname "$0")/../dist"
-for pair in gajaeway:cli gajaeway-gateway:gateway gajaeway-slack:slack gajaeway-discord:discord \
-	gajaeway-telegram:telegram gajaeway-admin:admin; do
+for pair in seoyu:cli seoyu-gateway:gateway seoyu-slack:slack seoyu-discord:discord \
+	seoyu-telegram:telegram seoyu-admin:admin; do
 	file="${pair%%:*}"
-	codesign --force --sign "$identity" --identifier "dev.gajaeway.${pair##*:}" "$file"
+	codesign --force --sign "$identity" --identifier "dev.seoyu.${pair##*:}" "$file"
 	codesign --verify --strict "$file"
 done

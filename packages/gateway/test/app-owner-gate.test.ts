@@ -59,7 +59,7 @@ async function withGateway<T>(
 		readonly dmPolicy?: GatewayConfig["dmPolicy"];
 	} = {},
 ): Promise<T> {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-app-owner-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-app-owner-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home,
@@ -208,7 +208,7 @@ describe("adapter-reported application owners (#862)", () => {
 	});
 
 	test("an explicit ownerTarget overrides the app owners: the app owner is refused when it differs", async () => {
-		const home = await mkdtemp(join(tmpdir(), "gajaeway-app-owner-explicit-"));
+		const home = await mkdtemp(join(tmpdir(), "seoyu-app-owner-explicit-"));
 		const config: GatewayConfig = {
 			schemaVersion: 1,
 			home,
@@ -289,7 +289,7 @@ describe("adapter-reported application owners (#862)", () => {
 
 describe("channel ownerTarget with identity fallback (#901)", () => {
 	test("channel ownerTarget: the configured owner is authorized; the adapter app owner and members are not", async () => {
-		const home = await mkdtemp(join(tmpdir(), "gajaeway-channel-owner-target-"));
+		const home = await mkdtemp(join(tmpdir(), "seoyu-channel-owner-target-"));
 		const channelOrigin = { platform: "discord" as const, kind: "channel" as const, conversationId: "reports" };
 		const config: GatewayConfig = {
 			schemaVersion: 1,
@@ -360,7 +360,7 @@ describe("channel ownerTarget with identity fallback (#901)", () => {
 	});
 
 	test("channel ownerTarget: the configured owner's DM is engaged on the real server; the adapter app owner's DM is not", async () => {
-		const home = await mkdtemp(join(tmpdir(), "gajaeway-channel-owner-dm-"));
+		const home = await mkdtemp(join(tmpdir(), "seoyu-channel-owner-dm-"));
 		const config: GatewayConfig = {
 			schemaVersion: 1,
 			home,

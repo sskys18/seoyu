@@ -36,7 +36,7 @@ export const GJC_ATTACH_ONLY_ENV = "GJC_SDK_BROKER_AUTOSTART";
  * Candidate locations for the pinned GJC version, in priority order.
  *
  * The manifest beside the running binary is authoritative: it is the release the operator
- * installed and the one `gajaeway services install` reads, so the runtime must not resolve a
+ * installed and the one `seoyu services install` reads, so the runtime must not resolve a
  * different pin for the same install.
  *
  * The checkout manifest is a source-run candidate only. `bun` is the executable of a source
@@ -100,7 +100,7 @@ export function readPinnedGjcVersion(
 	if (candidates.length > 0 && isCompiledRelease(modulePath)) {
 		const target = dirname(candidates[0]!);
 		throw new Error(
-			`gjc release pin unavailable: ${tried}. This binary is a compiled release: restore its manifest with 'gajaeway update --force --bin-dir ${target}'`,
+			`gjc release pin unavailable: ${tried}. This binary is a compiled release: restore the verified release manifest in ${target}`,
 		);
 	}
 	throw new Error(`Failed to read pinned GJC version: ${tried}`);
@@ -160,7 +160,7 @@ export interface GlobalGjcClientOptions {
 	 */
 	readonly maxPoolSize?: number;
 	/**
-	 * Minimum client runtime version for this build. The independently supervised
+	 * Exact client runtime version for this build. The independently supervised
 	 * production broker host enforces the package pin exactly before spawning.
 	 */
 	readonly pinnedVersion?: string;
@@ -338,7 +338,7 @@ export function probeBrokerEndpoint(
 					socket.send(
 						JSON.stringify({
 							type: "broker_request",
-							id: "gajaeway-health",
+							id: "seoyu-health",
 							operation: "session.get_endpoint",
 							input: { sessionId: HEALTH_PROBE_SESSION_ID },
 						}),
@@ -348,7 +348,7 @@ export function probeBrokerEndpoint(
 				}
 				return;
 			}
-			if (frame.type !== "broker_response" || frame.id !== "gajaeway-health" || typeof frame.ok !== "boolean")
+			if (frame.type !== "broker_response" || frame.id !== "seoyu-health" || typeof frame.ok !== "boolean")
 				return settle(false);
 			if (!frame.ok) {
 				const code = (frame.error as { code?: unknown } | undefined)?.code;
@@ -386,19 +386,14 @@ export async function preflightGjcRuntime(
 
 	const detectedVersion = version.slice(1, 4).join(".");
 
-	// Client admission uses the pin as a floor; the production broker host checks
-	// exact equality against the same package pin. Attach-only clients can observe
-	// newer releases, still flagged past VERIFIED_GJC_THROUGH by ops cycle.
-	if (options?.pinnedVersion) {
-		const pinned = options.pinnedVersion.match(/^(\d+)\.(\d+)\.(\d+)$/);
-		if (!pinned) throw new Error("gjc runtime preflight failed: invalid pinned version spec");
-		for (let i = 1; i <= 3; i++) {
-			if (Number(version[i]) < Number(pinned[i]))
-				throw new Error(
-					`gjc runtime preflight failed: version mismatch (running ${detectedVersion}, gateway requires >= ${options.pinnedVersion}). Run 'gajaeway update' to install the release-pinned GJC runtime.`,
-				);
-			if (Number(version[i]) > Number(pinned[i])) break;
-		}
+	if (options?.pinnedVersion !== undefined) {
+		const pinned = options.pinnedVersion;
+		if (!/^\d+\.\d+\.\d+$/.test(pinned)) throw new Error("gjc runtime preflight failed: invalid pinned version spec");
+		const reported = (result.stdout || result.stderr).trim();
+		if (reported !== pinned && reported !== `gjc/${pinned}`)
+			throw new Error(
+				`gjc runtime preflight failed: version mismatch (running ${detectedVersion}, gateway requires exactly ${pinned}). Install the verified release-pinned GJC runtime.`,
+			);
 	} else {
 		// Otherwise check minimum version
 		const minimum = minimumVersion.match(/^(\d+)\.(\d+)\.(\d+)$/);

@@ -646,7 +646,7 @@ test("RT13 fifty synchronous frames preserve order through a slow asynchronous c
 
 test("RT14 work start survives observer spawn failure, sends once without relay and settles by status", async () => {
 	const { db, home } = await database();
-	const gajaewayHome = join(home, "gajaeway");
+	const seoyuHome = join(home, "seoyu");
 	const port = new ScriptedSessionPort({ sessionIdForBind: () => crypto.randomUUID() });
 	attachTestBrokerOwnership(db, port, join(home, "agent"));
 	port.attachTail = async () => {
@@ -655,8 +655,8 @@ test("RT14 work start survives observer spawn failure, sends once without relay 
 	const manager = new WorkLaneManager({
 		database: db,
 		port,
-		lanes: new LaneGovernor({ database: db, sessionPort: port, laneRoot: gajaewayHome, maxLanes: 1 }),
-		gajaewayHome,
+		lanes: new LaneGovernor({ database: db, sessionPort: port, laneRoot: seoyuHome, maxLanes: 1 }),
+		seoyuHome,
 		serviceDirectory: join(home, "service"),
 		pollMs: 5,
 		waitTimeoutMs: 1000,
@@ -675,7 +675,7 @@ test("RT14 work start survives observer spawn failure, sends once without relay 
 
 test("work session activity survives loss of the submitting relay without claiming turn ownership", async () => {
 	const { db, home } = await database();
-	const gajaewayHome = join(home, "gajaeway");
+	const seoyuHome = join(home, "seoyu");
 	const port = new ScriptedSessionPort({ sessionIdForBind: () => crypto.randomUUID() });
 	attachTestBrokerOwnership(db, port, join(home, "agent"));
 	const hosts: Host[] = [];
@@ -693,8 +693,8 @@ test("work session activity survives loss of the submitting relay without claimi
 	const manager = new WorkLaneManager({
 		database: db,
 		port,
-		lanes: new LaneGovernor({ database: db, sessionPort: port, laneRoot: gajaewayHome, maxLanes: 1 }),
-		gajaewayHome,
+		lanes: new LaneGovernor({ database: db, sessionPort: port, laneRoot: seoyuHome, maxLanes: 1 }),
+		seoyuHome,
 		serviceDirectory: join(home, "service"),
 		pollMs: 5,
 		now: () => now,

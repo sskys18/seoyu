@@ -148,7 +148,7 @@ interface Harness {
  * is, so nothing suppresses a turn except the reaction contract itself.
  */
 async function gateway(reply: string[] | ((text: string) => string | Promise<string>)): Promise<Harness> {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-reactions-redteam-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-reactions-redteam-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,
@@ -1181,7 +1181,7 @@ function telegramDelivery(emoji: string, emojiName: string): ChatMessagePayload 
 }
 
 async function telegramState(withRoute: boolean): Promise<TelegramAdapterState> {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-redteam-telegram-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-redteam-telegram-"));
 	temporaryHomes.push(home);
 	const state = await TelegramAdapterState.load(home);
 	if (withRoute) await state.rememberOrigin(TELEGRAM_ORIGIN);
@@ -1520,7 +1520,7 @@ test("RT-CAPABILITY-04 a mixed reply on telegram lands the deliverable reaction,
  * the real turn path, never rebuilt in the test.
  */
 async function preambleGateway(): Promise<{ client: Client; preambles: string[] }> {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-reactions-redteam-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-reactions-redteam-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,

@@ -50,7 +50,7 @@ function gateway(initialClient?: Client): ReconnectingGateway {
 		{ tokenFile: "token", token: "redacted", configPath: "config", channels: {} } as never,
 		undefined,
 		undefined,
-		join(tmpdir(), `gajaeway-edit-outbox-redteam-${crypto.randomUUID()}.json`),
+		join(tmpdir(), `seoyu-edit-outbox-redteam-${crypto.randomUUID()}.json`),
 		() => SELF,
 		initialClient ? client(initialClient) : undefined,
 		async () => {},

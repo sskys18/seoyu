@@ -82,7 +82,7 @@ test("autolinkText protects aliases inside HTML comments", () => {
 });
 
 test("autolinkCorpus sweeps the corpus, skips raw daily, and reports counts", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-autolink-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-autolink-"));
 	const root = await initializeMemory(home);
 	await mkdir(join(root, "people"), { recursive: true });
 	await mkdir(join(root, "ops/rules"), { recursive: true });

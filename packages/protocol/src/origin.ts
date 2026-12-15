@@ -141,7 +141,7 @@ export function parseOriginKey(key: string): OriginRef {
 	return ref;
 }
 
-/** The single loopback origin used by the P0 `gajaeway chat` REPL. */
+/** The single loopback origin used by the P0 `seoyu chat` REPL. */
 export const LOOPBACK_ORIGIN: OriginRef = {
 	platform: "loopback",
 	kind: "loopback",

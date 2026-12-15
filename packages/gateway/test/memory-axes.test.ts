@@ -21,13 +21,13 @@ afterEach(async () => {
 });
 
 async function fresh(): Promise<string> {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-axes-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-axes-"));
 	return initializeMemory(home);
 }
 
 /** A corpus whose deployment registers extra axes before the gateway ever boots. */
 async function withCustomAxes(...axes: readonly unknown[]): Promise<string> {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-custom-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-custom-"));
 	const root = memoryRoot(home);
 	await mkdir(root, { recursive: true, mode: 0o700 });
 	await writeFile(join(root, REGISTRY_FILE), `${JSON.stringify({ version: 1, axes }, null, "\t")}\n`);
@@ -56,7 +56,7 @@ async function fingerprint(root: string): Promise<Map<string, string>> {
  * new axes. Deliberately not created through initializeMemory.
  */
 async function legacyCorpus(): Promise<string> {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-legacy-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-legacy-"));
 	const root = memoryRoot(home);
 	for (const axis of ["daily", "events", "tasks", "people", "projects", "channels", "decisions"])
 		await mkdir(join(root, axis), { recursive: true, mode: 0o700 });
@@ -171,7 +171,7 @@ test("migrating twice is a no-op on the second run", async () => {
 });
 
 test("index policy upgrade rebuilds a map whose headings are current but whose pointers are the old recent window", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-policy-upgrade-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-policy-upgrade-"));
 	const root = memoryRoot(home);
 	// The corpus as a pre-upgrade gateway left it: every axis directory exists and
 	// the map carries every axis heading, but `projects` was a `recent` axis, so the
@@ -442,7 +442,7 @@ test("a map pointer cannot make recall read outside the memory root", async () =
 test("the audit inspects every file the map serves, even under a symlinked axis root", async () => {
 	// One traversal for indexing, audit and recall: a file served by the map that
 	// the audit skipped is how an unpartitioned rule escapes the layout gate.
-	home = await mkdtemp(join(tmpdir(), "gajaeway-symlink-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-symlink-"));
 	const root = memoryRoot(home);
 	await mkdir(join(home, "elsewhere/rules"), { recursive: true });
 	await writeFile(join(home, "elsewhere/rules/smuggled.md"), "# smuggled\n\nnever audited?\n");
@@ -466,7 +466,7 @@ test("the audit inspects every file the map serves, even under a symlinked axis 
 test("concurrent cold starts all succeed and leave one coherent corpus", async () => {
 	// Adapters, monitors and the closure queue all initialize; unserialized they
 	// raced on `git init` and on the generated map.
-	home = await mkdtemp(join(tmpdir(), "gajaeway-concurrent-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-concurrent-"));
 	const results = await Promise.allSettled([1, 2, 3, 4, 5].map(() => initializeMemory(home)));
 	expect(results.filter((result) => result.status === "rejected")).toEqual([]);
 
@@ -565,7 +565,7 @@ test("a built-in that another built-in promotes into survives being overridden",
 });
 
 test("overriding a built-in clears the layout violations its declared partitions caused", async () => {
-	// The gajaeway host case: an ops/ tree that grew incidents/, runbooks/ and
+	// The seoyu host case: an ops/ tree that grew incidents/, runbooks/ and
 	// infra/ long before the built-in's three partitions were written down.
 	const root = await withCustomAxes({
 		id: "ops",
@@ -640,7 +640,7 @@ test("a circular promotion relation fails closed", async () => {
 });
 
 test("an unreadable registry declaration is fatal, never silently ignored", async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-bad-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-bad-"));
 	const root = memoryRoot(home);
 	await mkdir(root, { recursive: true, mode: 0o700 });
 	await writeFile(join(root, REGISTRY_FILE), "{ not json\n");

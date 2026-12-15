@@ -15,14 +15,15 @@ test("#615: a git command past its deadline is killed with its whole process gro
 	const timer = setInterval(() => ticks++, 10);
 	try {
 		const startedAt = Date.now();
-		const status = runGit(["-C", repo, "status", "--porcelain"], { timeoutMs: 300 });
+		const timeoutMs = 1_500;
+		const status = runGit(["-C", repo, "status", "--porcelain"], { timeoutMs }).catch((caught: unknown) => caught);
 		const pid = await hookPid(pidFile);
 		expect(pidAlive(pid)).toBe(true);
-		const error = await status.catch((caught: unknown) => caught);
+		const error = await status;
 		expect(error).toBeInstanceOf(ProtocolError);
 		expect(error).toMatchObject({
 			code: "verb_failed",
-			detail: { reasonCode: "git_command_timeout", command: "status", timeoutMs: 300 },
+			detail: { reasonCode: "git_command_timeout", command: "status", timeoutMs },
 		});
 		expect(Date.now() - startedAt).toBeLessThan(5_000);
 		// The event loop kept running timers while git was stuck.

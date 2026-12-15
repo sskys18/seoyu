@@ -35,7 +35,7 @@ import { snowflakeFromTimestamp } from "../src/recovery";
 const author = { id: "author-1" };
 
 test("recovery does not send a text fallback when the shared image budget rejects admission", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-discord-image-budget-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-discord-image-budget-"));
 	const budget = new ImagePreparationBudget();
 	let release!: () => void;
 	const held = new Promise<void>((resolve) => {
@@ -111,25 +111,25 @@ test("recovery does not send a text fallback when the shared image budget reject
 });
 
 test("loads and trims the token credential file without exposing its value", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-discord-adapter-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-discord-adapter-"));
 	try {
 		await writeFile(join(home, "token"), " secret-token \n");
 		await writeFile(
 			join(home, "adapter-discord.json"),
 			JSON.stringify({ tokenFile: "token", channels: { c: { engagement: "open" } } }),
 		);
-		const config = await loadDiscordAdapterConfig({ GAJAEWAY_HOME: home });
+		const config = await loadDiscordAdapterConfig({ SEOYU_HOME: home });
 		expect(config.token).toBe("secret-token");
 		expect(config.tokenFile).toBe(join(home, "token"));
 		await writeFile(join(home, "adapter-discord.json"), "{}");
-		await expect(loadDiscordAdapterConfig({ GAJAEWAY_HOME: home })).rejects.toBeInstanceOf(DiscordAdapterStartupError);
+		await expect(loadDiscordAdapterConfig({ SEOYU_HOME: home })).rejects.toBeInstanceOf(DiscordAdapterStartupError);
 	} finally {
 		await rm(home, { recursive: true, force: true });
 	}
 });
 
 test("accepts exact engagement modes and audiences while preserving omitted audience", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-discord-policy-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-discord-policy-"));
 	try {
 		await writeFile(join(home, "token"), "secret-token");
 		await writeFile(
@@ -143,7 +143,7 @@ test("accepts exact engagement modes and audiences while preserving omitted audi
 				},
 			}),
 		);
-		const config = await loadDiscordAdapterConfig({ GAJAEWAY_HOME: home });
+		const config = await loadDiscordAdapterConfig({ SEOYU_HOME: home });
 		expect(config.channels?.legacy).toEqual({ engagement: "open" });
 		expect(config.channels?.collab).toEqual({ engagement: "mention-open", audience: "all" });
 		expect(config.channels?.locked).toEqual({ engagement: "closed", audience: "bot-only" });
@@ -154,9 +154,7 @@ test("accepts exact engagement modes and audiences while preserving omitted audi
 			{ c: { engagement: "open", extra: true } },
 		]) {
 			await writeFile(join(home, "adapter-discord.json"), JSON.stringify({ tokenFile: "token", channels }));
-			await expect(loadDiscordAdapterConfig({ GAJAEWAY_HOME: home })).rejects.toBeInstanceOf(
-				DiscordAdapterStartupError,
-			);
+			await expect(loadDiscordAdapterConfig({ SEOYU_HOME: home })).rejects.toBeInstanceOf(DiscordAdapterStartupError);
 		}
 	} finally {
 		await rm(home, { recursive: true, force: true });
@@ -164,7 +162,7 @@ test("accepts exact engagement modes and audiences while preserving omitted audi
 });
 
 test("accepts and validates statusReactions configuration option", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-discord-status-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-discord-status-"));
 	try {
 		await writeFile(join(home, "token"), "secret-token");
 
@@ -174,7 +172,7 @@ test("accepts and validates statusReactions configuration option", async () => {
 				join(home, "adapter-discord.json"),
 				JSON.stringify({ tokenFile: "token", statusReactions: mode }),
 			);
-			const config = await loadDiscordAdapterConfig({ GAJAEWAY_HOME: home });
+			const config = await loadDiscordAdapterConfig({ SEOYU_HOME: home });
 			expect(config.statusReactions).toBe(mode);
 		}
 
@@ -184,14 +182,12 @@ test("accepts and validates statusReactions configuration option", async () => {
 				join(home, "adapter-discord.json"),
 				JSON.stringify({ tokenFile: "token", statusReactions: invalid }),
 			);
-			await expect(loadDiscordAdapterConfig({ GAJAEWAY_HOME: home })).rejects.toBeInstanceOf(
-				DiscordAdapterStartupError,
-			);
+			await expect(loadDiscordAdapterConfig({ SEOYU_HOME: home })).rejects.toBeInstanceOf(DiscordAdapterStartupError);
 		}
 
 		// Omitted statusReactions should use default (undefined, which means gradient at runtime)
 		await writeFile(join(home, "adapter-discord.json"), JSON.stringify({ tokenFile: "token" }));
-		const defaultConfig = await loadDiscordAdapterConfig({ GAJAEWAY_HOME: home });
+		const defaultConfig = await loadDiscordAdapterConfig({ SEOYU_HOME: home });
 		expect(defaultConfig.statusReactions).toBeUndefined();
 	} finally {
 		await rm(home, { recursive: true, force: true });
@@ -292,7 +288,7 @@ test("chunks Discord messages at the 2000 character limit", () => {
 // Purpose: prove an explicit MEDIA directive becomes a real Discord upload and is not exposed as text.
 // Expected: one captioned native file upload is sent without exposing the path; completion requires delivery confirmation.
 test("uploads an explicit MEDIA path as a Discord attachment", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-discord-media-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-discord-media-"));
 	try {
 		const filePath = join(home, "chatting_client.cpp");
 		const bytes = Buffer.from("int main() {}\n");
@@ -340,7 +336,7 @@ test("delivers a fenced MEDIA example as text with uploads disabled", async () =
 // Purpose: an illustrative MEDIA path must not prevent a real rendered image from reaching Discord.
 // Expected: only the actual PNG is attached, the example remains in the caption, and the delivery confirms.
 test("uploads a PNG after a fenced MEDIA example", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-discord-media-example-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-discord-media-example-"));
 	try {
 		const filePath = join(home, "render.png");
 		const bytes = Buffer.from(
@@ -379,7 +375,7 @@ test("uploads a PNG after a fenced MEDIA example", async () => {
 // Purpose: verify a file-only reply still reaches Discord when removing MEDIA leaves no caption.
 // Expected: one empty-content upload is sent and the delivery confirms; both are required for completion.
 test("sends a MEDIA attachment without an empty text-only message", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-discord-media-only-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-discord-media-only-"));
 	try {
 		const filePath = join(home, "report.pdf");
 		await writeFile(filePath, Buffer.from("pdf"));
@@ -409,7 +405,7 @@ test("sends a MEDIA attachment without an empty text-only message", async () => 
 // Purpose: ensure redelivery metadata never hides a leading MEDIA directive or exposes its local path.
 // Expected: the recovered warning and attachment are delivered together and the ledger confirms the send.
 test("preserves MEDIA uploads on ambiguous redelivery", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-discord-media-retry-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-discord-media-retry-"));
 	try {
 		const filePath = join(home, "retry.cpp");
 		await writeFile(filePath, Buffer.from("source"));
@@ -476,7 +472,7 @@ test("preserves MEDIA uploads on ambiguous redelivery", async () => {
 // Purpose: ensure long captions keep their upload attached to the first Discord chunk.
 // Expected: the first chunk carries both reply metadata and files; remaining chunks contain text only.
 test("keeps files and reply metadata with the first chunk of a long caption", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-discord-media-long-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-discord-media-long-"));
 	try {
 		const filePath = join(home, "long.txt");
 		await writeFile(filePath, Buffer.from("long"));
@@ -519,8 +515,8 @@ test("posts the reply with a note when MEDIA uploads are disabled (#730)", async
 	const discord: DiscordClientLike = {
 		channels: { fetch: async () => ({ send: async (payload: unknown) => void sent.push(payload) }) },
 	};
-	await settleDiscordDelivery(mockGateway(requests), discord, delivery("Caption\nMEDIA:/not/a/real/gajaeway-file.bin"));
-	expect(sent).toEqual(["Caption\n(file not sent: gajaeway-file.bin - uploads disabled: set mediaDirectories)"]);
+	await settleDiscordDelivery(mockGateway(requests), discord, delivery("Caption\nMEDIA:/not/a/real/seoyu-file.bin"));
+	expect(sent).toEqual(["Caption\n(file not sent: seoyu-file.bin - uploads disabled: set mediaDirectories)"]);
 	expect(JSON.stringify(sent)).not.toContain("/not/a/real");
 	expect(requests).toEqual([{ verb: "delivery.confirm", params: { deliveryId: "delivery-1" } }]);
 });
@@ -537,7 +533,7 @@ test("a reply that is only a refused MEDIA line still posts its note (#730)", as
 });
 
 test("a missing MEDIA file is noted while a valid one is still uploaded (#730)", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-discord-media-mixed-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-discord-media-mixed-"));
 	try {
 		await writeFile(join(home, "ok.txt"), "ok");
 		const requests: Array<{ verb: string; params: unknown }> = [];
@@ -1681,17 +1677,17 @@ test("/model autocomplete narrows provider models by typed text and drops choice
 			responded.push(choices);
 		},
 	});
-	const tooLong = `xai/${"g".repeat(97)}`;
+	const tooLong = `zzz/${"g".repeat(97)}`;
 	const bedrock = Array.from({ length: 30 }, (_, index) => `amazon-bedrock/model-${index}`);
-	const choices = ["base", "openai-codex/gpt-6-luna", "xai/grok-4.7", tooLong, ...bedrock];
-	await handleModelAutocomplete(interaction(" XAI/") as never, { modelChoices: async () => choices });
+	const choices = ["base", "openai-codex/gpt-6-luna", "zzz/mock-4.7", tooLong, ...bedrock];
+	await handleModelAutocomplete(interaction(" ZZZ/") as never, { modelChoices: async () => choices });
 	await handleModelAutocomplete(interaction("") as never, { modelChoices: async () => choices });
-	expect(responded[0]).toEqual([{ name: "xai/grok-4.7", value: "xai/grok-4.7" }]);
+	expect(responded[0]).toEqual([{ name: "zzz/mock-4.7", value: "zzz/mock-4.7" }]);
 	expect(responded[1]).toHaveLength(25);
 	expect(responded[1]?.slice(0, 3).map((choice) => choice.value)).toEqual([
 		"base",
 		"openai-codex/gpt-6-luna",
-		"xai/grok-4.7",
+		"zzz/mock-4.7",
 	]);
 	expect(responded[1]?.some((choice) => choice.value === tooLong)).toBe(false);
 });
@@ -2430,7 +2426,7 @@ test("non-channel or non-mentioned message ignores threadOnMention policy", asyn
 });
 
 test("accepts and validates threadOnMention boolean in channel config", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-discord-threadOnMention-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-discord-threadOnMention-"));
 	try {
 		await writeFile(join(home, "token"), "secret-token");
 
@@ -2443,7 +2439,7 @@ test("accepts and validates threadOnMention boolean in channel config", async ()
 					channels: { c: { threadOnMention: value } },
 				}),
 			);
-			const config = await loadDiscordAdapterConfig({ GAJAEWAY_HOME: home });
+			const config = await loadDiscordAdapterConfig({ SEOYU_HOME: home });
 			expect(config.channels?.c?.threadOnMention).toBe(value);
 		}
 
@@ -2452,7 +2448,7 @@ test("accepts and validates threadOnMention boolean in channel config", async ()
 			join(home, "adapter-discord.json"),
 			JSON.stringify({ tokenFile: "token", channels: { c: { engagement: "open" } } }),
 		);
-		const defaultConfig = await loadDiscordAdapterConfig({ GAJAEWAY_HOME: home });
+		const defaultConfig = await loadDiscordAdapterConfig({ SEOYU_HOME: home });
 		expect(defaultConfig.channels?.c?.threadOnMention).toBeUndefined();
 
 		// Invalid: threadOnMention as non-boolean values
@@ -2464,9 +2460,7 @@ test("accepts and validates threadOnMention boolean in channel config", async ()
 					channels: { c: { threadOnMention: invalid } },
 				}),
 			);
-			await expect(loadDiscordAdapterConfig({ GAJAEWAY_HOME: home })).rejects.toBeInstanceOf(
-				DiscordAdapterStartupError,
-			);
+			await expect(loadDiscordAdapterConfig({ SEOYU_HOME: home })).rejects.toBeInstanceOf(DiscordAdapterStartupError);
 		}
 	} finally {
 		await rm(home, { recursive: true, force: true });

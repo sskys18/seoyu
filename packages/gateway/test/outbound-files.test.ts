@@ -82,7 +82,7 @@ async function gateway(
 	reply: (home: string) => string,
 	setupWorkspace?: (home: string) => Promise<void>,
 ): Promise<{ client: Client; database: Store }> {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-files-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-files-"));
 	if (setupWorkspace) {
 		await setupWorkspace(directory);
 	} else {
@@ -194,7 +194,7 @@ test("a MEDIA file in a symlinked persona workspace uploads from the canonical w
 	const { client } = await gateway(
 		(home) => `보고서입니다\nMEDIA:${join(home, "workspace", "report.csv")}`,
 		async (home) => {
-			externalWorkspace = await mkdtemp(join(tmpdir(), "gajaeway-linked-workspace-"));
+			externalWorkspace = await mkdtemp(join(tmpdir(), "seoyu-linked-workspace-"));
 			await writeFile(join(externalWorkspace, "report.csv"), "a,b\n1,2\n");
 			await symlink(externalWorkspace, join(home, "workspace"));
 		},
@@ -266,7 +266,7 @@ test("on a platform without ledger uploads the MEDIA: line is passed through for
 });
 
 test("checkOutboundFile sends only workspace and configured-root files and refuses the rest", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-files-check-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-files-check-"));
 	const home = join(directory, "home");
 	const workspace = join(home, "workspace");
 	const outbox = join(directory, "outbox");
@@ -344,7 +344,7 @@ test("checkOutboundFile sends only workspace and configured-root files and refus
 });
 
 test("a workspace root symlink cannot expose gateway-home secrets", async () => {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-files-workspace-link-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-files-workspace-link-"));
 	const home = join(directory, "home");
 	const workspace = join(home, "workspace");
 	const secrets = join(home, "secrets");

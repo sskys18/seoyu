@@ -15,7 +15,7 @@ import type { Store } from "../store";
 /**
  * Origin liveness, not process liveness (#688). On 2026-10-26 two Discord
  * channels went 2+ hours without a reply while the healthcheck, readiness and
- * `gajaeway status` all stayed green: every check asked whether the gateway was
+ * `seoyu status` all stayed green: every check asked whether the gateway was
  * alive, none whether an origin was being answered. A user message older than
  * this, with nothing delivered on its origin since it arrived, is silence.
  */
@@ -231,12 +231,12 @@ function silentNotice(origin: SilentOriginView): string {
 	// Render user messages when present
 	if (origin.unanswered > 0) {
 		const minutes = Math.floor(origin.oldestPendingAgeMs / 60_000);
-		return `[origin silent] ${displayKey(origin.originKey)} 사용자 메시지 ${origin.unanswered}건이 ${minutes}분째 응답이 없습니다. reason=${origin.holdReason}${op}. 확인: gajaeway ops cycle`;
+		return `[origin silent] ${displayKey(origin.originKey)} 사용자 메시지 ${origin.unanswered}건이 ${minutes}분째 응답이 없습니다. reason=${origin.holdReason}${op}. 확인: seoyu ops cycle`;
 	}
 	// Render lane report backlog when user messages are not present
 	if (origin.pendingLaneReports && origin.pendingLaneReports > 0 && origin.oldestLaneReportAgeMs !== undefined) {
 		const minutes = Math.floor(origin.oldestLaneReportAgeMs / 60_000);
-		return `[origin silent] ${displayKey(origin.originKey)} 내부 lane report ${origin.pendingLaneReports}건이 ${minutes}분째 응답이 없습니다. reason=${origin.holdReason}${op}. 확인: gajaeway ops cycle`;
+		return `[origin silent] ${displayKey(origin.originKey)} 내부 lane report ${origin.pendingLaneReports}건이 ${minutes}분째 응답이 없습니다. reason=${origin.holdReason}${op}. 확인: seoyu ops cycle`;
 	}
 	// Fallback: should not happen, but be explicit
 	return `[origin silent] ${displayKey(origin.originKey)} no pending messages. reason=${origin.holdReason}${op}`;

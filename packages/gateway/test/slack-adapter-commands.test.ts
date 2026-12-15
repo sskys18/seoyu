@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { SlackWebApi } from "../../adapter-slack/src/api";
 import { type SlackInboundMessage, startSlackAdapter } from "../../adapter-slack/src/main";
 import type { WebSocketLike } from "../../adapter-slack/src/socket";
-import { GajaewayClient } from "../../sdk/src/client";
+import { SeoyuClient } from "../../sdk/src/client";
 import type { GatewayConfig } from "../src/config";
 import { startUnixServer } from "../src/server/server";
 import { Store } from "../src/store";
@@ -103,7 +103,7 @@ test("real Slack envelopes reset only the addressed gateway session and retain a
 	const api = new CommandApi();
 	const socket = new CommandSocket();
 	let adapter: Awaited<ReturnType<typeof startSlackAdapter>> | undefined;
-	let client: GajaewayClient | undefined;
+	let client: SeoyuClient | undefined;
 	try {
 		adapter = await startSlackAdapter(
 			{
@@ -125,7 +125,7 @@ test("real Slack envelopes reset only the addressed gateway session and retain a
 			},
 		);
 		adapter.gateway.onConnected = undefined;
-		client = await GajaewayClient.connectSocket(config.socketPath);
+		client = await SeoyuClient.connectSocket(config.socketPath);
 		adapter.gateway.adoptClient(client);
 		const active = adapter;
 		let sequence = 0;

@@ -9,7 +9,7 @@ import { Store } from "../src/store";
 import { sessionPortFromScript } from "./session-port.fake";
 
 test("coalesce preserves every event identity while using one authoring turn", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "gajaeway-monitor-"));
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-monitor-"));
 	let database: Store | undefined;
 	let pipeline: MonitorPropagator | undefined;
 	let resolveIntentsEnqueued!: () => void;

@@ -18,7 +18,7 @@ async function eventually(predicate: () => boolean, message: string): Promise<vo
 }
 
 test("persistent-session control-plane logs use grep-stable fields", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-observability-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-observability-"));
 	const lines: string[] = [];
 	const records: Array<{ level: LogLevel; line: string }> = [];
 	const original = { error: console.error, warn: console.warn, info: console.info, log: console.log };

@@ -35,7 +35,7 @@ export interface HomeLayout {
 	readonly db: string;
 }
 
-/** The single source of truth for paths under $GAJAEWAY_HOME. */
+/** The single source of truth for paths under $SEOYU_HOME. */
 export function homeLayout(home: string): HomeLayout {
 	const leasesDir = join(home, "leases");
 	const brokerDir = join(home, "broker");

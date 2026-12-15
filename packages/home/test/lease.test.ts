@@ -6,7 +6,7 @@ import { acquireLease, homeLayout, LeaseError, LeaseHeldError, leaseHeld, readLe
 
 let home: string;
 beforeEach(async () => {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-home-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-home-"));
 });
 afterEach(async () => {
 	await chmod(home, 0o700).catch(() => {});

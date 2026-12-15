@@ -9,5 +9,10 @@ dist-packed/
 .DS_Store
 
 .gjc/
+/evidence/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.venv/
 /.worktrees
 dist-*/

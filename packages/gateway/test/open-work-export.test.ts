@@ -13,7 +13,7 @@ afterEach(async () => {
 });
 
 async function fixture() {
-	const root = await mkdtemp(join(tmpdir(), "gajaeway-open-work-"));
+	const root = await mkdtemp(join(tmpdir(), "seoyu-open-work-"));
 	roots.push(root);
 	const path = join(root, "gateway.db");
 	const database = await Store.open(path);
@@ -106,7 +106,7 @@ test("open-work export publishes v1 atomically with 0600 mode, backup hash and c
 		expect(receipt.sha256).toMatch(/^[0-9a-f]{64}$/);
 		const document = JSON.parse(await readFile(receipt.path, "utf8"));
 		expect(document).toMatchObject({
-			kind: "gajaeway.open-work-export",
+			kind: "seoyu.open-work-export",
 			version: 1,
 			reason: "cutover",
 			schemaVersion: LATEST_SCHEMA_VERSION,

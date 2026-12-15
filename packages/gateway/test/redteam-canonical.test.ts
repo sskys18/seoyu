@@ -58,7 +58,7 @@ type DirectFixture = LifecycleCapture & {
 };
 
 async function directFixture(options: DirectFixtureOptions = {}): Promise<DirectFixture> {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-redteam-canonical-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-redteam-canonical-"));
 	const database = await Store.open(join(home, "gateway.db"));
 	const port =
 		options.port ?? new ScriptedSessionPort({ onBind: (input) => `${input.originKey}-session-${input.epoch}` });
@@ -707,7 +707,7 @@ async function serverFixture(
 		readonly dmPolicy?: GatewayConfig["dmPolicy"];
 	} = {},
 ): Promise<ServerFixture> {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-redteam-canonical-server-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-redteam-canonical-server-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home,
@@ -1190,7 +1190,7 @@ test("D7: steers carry the same speaker/place/reply header as a trigger; a loopb
 });
 
 test("D8: migration 19 maps every v18 row exactly once even when a corrupt attributed_op_ref collides across batches", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-redteam-migrate-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-redteam-migrate-"));
 	const path = join(home, "gateway.db");
 	try {
 		(await Store.open(path)).close();

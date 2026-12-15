@@ -1,2 +1,2 @@
-export type { GajaewayClientOptions, StdioTransport } from "./client";
-export { GajaewayClient, LOOPBACK_ORIGIN } from "./client";
+export type { SeoyuClientOptions, StdioTransport } from "./client";
+export { LOOPBACK_ORIGIN, SeoyuClient } from "./client";

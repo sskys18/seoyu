@@ -108,7 +108,7 @@ export function writeOpenWorkExport(backupPath: string, report: OpenWorkExportIn
 		monitors: report.monitors.length,
 	};
 	const document = {
-		kind: "gajaeway.open-work-export",
+		kind: "seoyu.open-work-export",
 		version: 1,
 		reason: report.reason,
 		createdAt: report.createdAt ?? new Date().toISOString(),

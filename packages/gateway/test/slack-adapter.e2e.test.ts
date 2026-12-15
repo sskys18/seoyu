@@ -69,7 +69,7 @@ async function gateway(
 	readonly database: Store;
 	readonly turns: string[];
 }> {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-slack-e2e-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-slack-e2e-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,

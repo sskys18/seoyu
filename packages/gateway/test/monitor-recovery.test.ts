@@ -57,7 +57,7 @@ async function harness(
 		now?: () => number;
 	} = {},
 ) {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-monitor-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-monitor-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const registry = new MonitorRegistry(database);
 	const monitor = registry.add({
@@ -417,7 +417,7 @@ describe("monitor crash-boundary state machine", () => {
 	});
 
 	test("legacy origin-invalid event types terminalize without invoking the session port", async () => {
-		home = await mkdtemp(join(tmpdir(), "gajaeway-monitor-invalid-event-"));
+		home = await mkdtemp(join(tmpdir(), "seoyu-monitor-invalid-event-"));
 		database = await Store.open(join(home, "gateway.db"));
 		const db = database;
 		const registry = new MonitorRegistry(db);
@@ -469,7 +469,7 @@ describe("monitor crash-boundary state machine", () => {
 	});
 
 	test("malformed persisted monitors are isolated and their events terminalize once", async () => {
-		home = await mkdtemp(join(tmpdir(), "gajaeway-monitor-invalid-record-"));
+		home = await mkdtemp(join(tmpdir(), "seoyu-monitor-invalid-record-"));
 		database = await Store.open(join(home, "gateway.db"));
 		const db = database;
 		const validRegistry = new MonitorRegistry(db);
@@ -537,7 +537,7 @@ describe("monitor crash-boundary state machine", () => {
 	});
 
 	test("exhausted event with saved authoring turn terminalize as monitor_invalid when monitor is removed and turn is terminal_ok (#508, #187)", async () => {
-		home = await mkdtemp(join(tmpdir(), "gajaeway-monitor-exhausted-invalid-"));
+		home = await mkdtemp(join(tmpdir(), "seoyu-monitor-exhausted-invalid-"));
 		database = await Store.open(join(home, "gateway.db"));
 		const db = database;
 
@@ -612,7 +612,7 @@ describe("monitor crash-boundary state machine", () => {
 	});
 
 	test("exhausted invalidation does not overwrite an event authored during status lookup", async () => {
-		home = await mkdtemp(join(tmpdir(), "gajaeway-monitor-exhausted-invalid-race-"));
+		home = await mkdtemp(join(tmpdir(), "seoyu-monitor-exhausted-invalid-race-"));
 		database = await Store.open(join(home, "gateway.db"));
 		const db = database;
 		const registry = new MonitorRegistry(db);
@@ -1566,7 +1566,7 @@ describe("durable cron slot catch-up (#157)", () => {
 	});
 
 	test("runtime startup respects monitor.createdAt", async () => {
-		const raceHome = await mkdtemp(join(tmpdir(), "gajaeway-runtime-catchup-"));
+		const raceHome = await mkdtemp(join(tmpdir(), "seoyu-runtime-catchup-"));
 		try {
 			const db = await Store.open(join(raceHome, "gateway.db"));
 			const registry = new MonitorRegistry(db);
@@ -1686,7 +1686,7 @@ describe("durable dispatch leases (restart-concurrent authoring)", () => {
 	});
 
 	test("authored monitor intent is processed to receipted in the same live process, exactly once", async () => {
-		const raceHome = await mkdtemp(join(tmpdir(), "gajaeway-same-run-"));
+		const raceHome = await mkdtemp(join(tmpdir(), "seoyu-same-run-"));
 		try {
 			const db = await Store.open(join(raceHome, "gateway.db"));
 			const registry = new MonitorRegistry(db);
@@ -1801,7 +1801,7 @@ describe("durable dispatch leases (restart-concurrent authoring)", () => {
 
 describe("durable dispatch leases — concurrent attempts (true overlap)", () => {
 	test("all fences rejected: leases released, no heartbeat leak, no dispatch", async () => {
-		const raceHome = await mkdtemp(join(tmpdir(), "gajaeway-fences-rej-"));
+		const raceHome = await mkdtemp(join(tmpdir(), "seoyu-fences-rej-"));
 		try {
 			const db = await Store.open(join(raceHome, "gateway.db"));
 			const registry = new MonitorRegistry(db);
@@ -1843,7 +1843,7 @@ describe("durable dispatch leases — concurrent attempts (true overlap)", () =>
 	});
 
 	test("claim race: the production loser performs no writes of any kind", async () => {
-		const raceHome = await mkdtemp(join(tmpdir(), "gajaeway-claim-race-"));
+		const raceHome = await mkdtemp(join(tmpdir(), "seoyu-claim-race-"));
 		try {
 			const db = await Store.open(join(raceHome, "gateway.db"));
 			const registry = new MonitorRegistry(db);
@@ -1939,7 +1939,7 @@ describe("durable dispatch leases — concurrent attempts (true overlap)", () =>
 	});
 
 	test("partial authoring response: omitted dispatched events never become delivered", async () => {
-		const raceHome = await mkdtemp(join(tmpdir(), "gajaeway-partial-"));
+		const raceHome = await mkdtemp(join(tmpdir(), "seoyu-partial-"));
 		try {
 			const db = await Store.open(join(raceHome, "gateway.db"));
 			const registry = new MonitorRegistry(db);
@@ -1986,7 +1986,7 @@ describe("durable dispatch leases — concurrent attempts (true overlap)", () =>
 	});
 
 	test("atomic confirm+settle repairs legacy split state; crash window closed", async () => {
-		const raceHome = await mkdtemp(join(tmpdir(), "gajaeway-atomic-confirm-"));
+		const raceHome = await mkdtemp(join(tmpdir(), "seoyu-atomic-confirm-"));
 		try {
 			const db = await Store.open(join(raceHome, "gateway.db"));
 			const registry = new MonitorRegistry(db);
@@ -2034,7 +2034,7 @@ describe("durable dispatch leases — concurrent attempts (true overlap)", () =>
 	});
 
 	test("submitAwaitable rejects non-serialize policies (honest seam contract)", async () => {
-		const raceHome = await mkdtemp(join(tmpdir(), "gajaeway-await-seam-"));
+		const raceHome = await mkdtemp(join(tmpdir(), "seoyu-await-seam-"));
 		try {
 			const db = await Store.open(join(raceHome, "gateway.db"));
 			const registry = new MonitorRegistry(db);
@@ -2072,7 +2072,7 @@ describe("durable dispatch leases — concurrent attempts (true overlap)", () =>
 	});
 
 	test("stale attempt A cannot overwrite B's outcome, enqueue, or re-deliver after losing its lease", async () => {
-		const raceHome = await mkdtemp(join(tmpdir(), "gajaeway-lease-race-"));
+		const raceHome = await mkdtemp(join(tmpdir(), "seoyu-lease-race-"));
 		try {
 			const db = await Store.open(join(raceHome, "gateway.db"));
 			const registry = new MonitorRegistry(db);
@@ -2198,7 +2198,7 @@ describe("durable dispatch leases — concurrent attempts (true overlap)", () =>
 
 describe("monitor overlap policy (issue #83)", () => {
 	async function overlapHarness(overlap: "queue" | "skip" | undefined) {
-		home = await mkdtemp(join(tmpdir(), "gajaeway-monitor-overlap-"));
+		home = await mkdtemp(join(tmpdir(), "seoyu-monitor-overlap-"));
 		const db = await Store.open(join(home, "gateway.db"));
 		database = db;
 		const registry = new MonitorRegistry(db);
@@ -2285,7 +2285,7 @@ describe("monitor overlap policy (issue #83)", () => {
 	});
 
 	test("an invalid overlap policy is rejected at registration", async () => {
-		home = await mkdtemp(join(tmpdir(), "gajaeway-monitor-overlap-"));
+		home = await mkdtemp(join(tmpdir(), "seoyu-monitor-overlap-"));
 		database = await Store.open(join(home, "gateway.db"));
 		const registry = new MonitorRegistry(database);
 		expect(() =>
@@ -2301,7 +2301,7 @@ describe("monitor overlap policy (issue #83)", () => {
 
 describe("#702: an exhausted event held on an unresolvable authoring turn", () => {
 	async function heldSkipMonitor(status: "unknown" | "throws" | "accepted" | "in_flight", batchSize = 1) {
-		home = await mkdtemp(join(tmpdir(), "gajaeway-monitor-702-"));
+		home = await mkdtemp(join(tmpdir(), "seoyu-monitor-702-"));
 		database = await Store.open(join(home, "gateway.db"));
 		const db = database;
 		const monitor = new MonitorRegistry(db).add({
@@ -2560,7 +2560,7 @@ describe("#742: accepted authoring turns held when status is unknown or throws",
 		batchSize?: number;
 		withoutAuthority?: boolean;
 	}) {
-		home = await mkdtemp(join(tmpdir(), "gajaeway-monitor-742-prior-pointer-"));
+		home = await mkdtemp(join(tmpdir(), "seoyu-monitor-742-prior-pointer-"));
 		database = await Store.open(join(home, "gateway.db"));
 		const db = database;
 		const priorSessionId = options.priorSessionId ?? "s1";
@@ -2691,7 +2691,7 @@ describe("#742: accepted authoring turns held when status is unknown or throws",
 	}
 
 	test("dispatch does not author fresh when existing pointer status is unknown", async () => {
-		home = await mkdtemp(join(tmpdir(), "gajaeway-monitor-742-unknown-dispatch-"));
+		home = await mkdtemp(join(tmpdir(), "seoyu-monitor-742-unknown-dispatch-"));
 		database = await Store.open(join(home, "gateway.db"));
 		const db = database;
 		const sessionPort = fakeSessionPort(async () => "[]");
@@ -2764,7 +2764,7 @@ describe("#742: accepted authoring turns held when status is unknown or throws",
 	});
 
 	test("dispatch does not author fresh when existing pointer status throws", async () => {
-		home = await mkdtemp(join(tmpdir(), "gajaeway-monitor-742-throw-dispatch-"));
+		home = await mkdtemp(join(tmpdir(), "seoyu-monitor-742-throw-dispatch-"));
 		database = await Store.open(join(home, "gateway.db"));
 		const db = database;
 		const sessionPort = fakeSessionPort(async () => "[]");
@@ -3152,7 +3152,7 @@ describe("#742: accepted authoring turns held when status is unknown or throws",
 	}
 
 	test("#742: stale failure from op A does not cause op B to be forgotten on recovery", async () => {
-		const raceHome = await mkdtemp(join(tmpdir(), "gajaeway-monitor-742-stale-failure-"));
+		const raceHome = await mkdtemp(join(tmpdir(), "seoyu-monitor-742-stale-failure-"));
 		try {
 			const db = await Store.open(join(raceHome, "gateway.db"));
 			const eventId = crypto.randomUUID();
@@ -3214,7 +3214,7 @@ describe("#742: accepted authoring turns held when status is unknown or throws",
 
 describe("#704 follow-up: historical recovery is bounded per sweep", () => {
 	test("one saved operation is probed per sweep and the cursor covers every candidate", async () => {
-		home = await mkdtemp(join(tmpdir(), "gajaeway-monitor-history-cursor-"));
+		home = await mkdtemp(join(tmpdir(), "seoyu-monitor-history-cursor-"));
 		database = await Store.open(join(home, "gateway.db"));
 		const db = database;
 		const registry = new MonitorRegistry(db);
@@ -3287,7 +3287,7 @@ describe("#704 follow-up: historical recovery is bounded per sweep", () => {
 
 describe("#704 follow-up: a terminal turn that did not complete is never authored as success", () => {
 	test("a refusal stop keeps its pointer and never persists or delivers the result", async () => {
-		home = await mkdtemp(join(tmpdir(), "gajaeway-monitor-incomplete-turn-"));
+		home = await mkdtemp(join(tmpdir(), "seoyu-monitor-incomplete-turn-"));
 		database = await Store.open(join(home, "gateway.db"));
 		const db = database;
 		const monitor = new MonitorRegistry(db).add({
@@ -3360,7 +3360,7 @@ describe("#827: a raw failed report without a receipt is not a proven failure", 
 		errorCode?: string;
 		receiptState?: "missing" | "unknown";
 	}) {
-		home = await mkdtemp(join(tmpdir(), "gajaeway-monitor-827-"));
+		home = await mkdtemp(join(tmpdir(), "seoyu-monitor-827-"));
 		database = await Store.open(join(home, "gateway.db"));
 		const db = database;
 		let prompts = 0;
@@ -3560,7 +3560,7 @@ describe("#827: a raw failed report without a receipt is not a proven failure", 
 	});
 
 	test("a failed/missing moved-binding hold is not swallowed by a failure-roll catch", async () => {
-		home = await mkdtemp(join(tmpdir(), "gajaeway-monitor-827-roll-"));
+		home = await mkdtemp(join(tmpdir(), "seoyu-monitor-827-roll-"));
 		database = await Store.open(join(home, "gateway.db"));
 		const db = database;
 		const registry = new MonitorRegistry(db);

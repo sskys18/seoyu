@@ -32,7 +32,7 @@ afterEach(async () => {
 });
 
 async function fixture(): Promise<Fixture> {
-	const root = await realpath(await mkdtemp(join(tmpdir(), "gajaeway-agent-provision-")));
+	const root = await realpath(await mkdtemp(join(tmpdir(), "seoyu-agent-provision-")));
 	roots.push(root);
 	const home = join(root, "home");
 	const source = join(root, "operator-agent");
@@ -531,7 +531,7 @@ describe("broker agent allowlist provisioning", () => {
 	});
 
 	test("default and XDG source resolution preserve explicit --from paths", async () => {
-		const root = await mkdtemp(join(tmpdir(), "gajaeway-agent-xdg-"));
+		const root = await mkdtemp(join(tmpdir(), "seoyu-agent-xdg-"));
 		roots.push(root);
 		const home = join(root, "user");
 		const xdg = join(root, "xdg");

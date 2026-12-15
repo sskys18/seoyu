@@ -1,7 +1,7 @@
 import type { OriginPlatform } from "./origin";
 
 /**
- * Emoji reactions (both directions) for the gajaeway profile.
+ * Emoji reactions (both directions) for the seoyu profile.
  *
  * Reactions are a deliberately narrow surface: a bounded allowlist, a per-turn
  * cap and a per-message cap, so a persona cannot turn a room into a reaction

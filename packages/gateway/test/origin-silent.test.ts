@@ -23,7 +23,7 @@ const NOW = Date.parse("2026-10-26T09:00:00.000Z");
 const CHANNEL = "discord/channel/1508659103637966858";
 
 async function open(): Promise<Store> {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-origin-silent-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-origin-silent-"));
 	database = await Store.open(join(home, "gateway.db"));
 	return database;
 }

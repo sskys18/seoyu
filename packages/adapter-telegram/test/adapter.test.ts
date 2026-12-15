@@ -13,6 +13,7 @@ import {
 import { loadTelegramAdapterConfig, TelegramAdapterStartupError } from "../src/config";
 import { telegramHtmlToPlainText } from "../src/format";
 import {
+	commandCallbackRunner,
 	type GatewayClientLike,
 	renderTelegramDelivery,
 	settleTelegramDelivery,
@@ -20,6 +21,7 @@ import {
 	TelegramAdapter,
 	TelegramApiError,
 	TelegramBotApi,
+	type TelegramCallbackPress,
 	TelegramDeliveryProgress,
 	type TelegramUpdate,
 } from "../src/main";
@@ -48,13 +50,43 @@ test("loads a token exclusively from its configured credential file", async () =
 			join(home, "adapter-telegram.json"),
 			JSON.stringify({ tokenFile: "token", chats: { "1": { engagement: "open" } } }),
 		);
-		const config = await loadTelegramAdapterConfig({ GAJAEWAY_HOME: home });
+		const config = await loadTelegramAdapterConfig({ SEOYU_HOME: home });
 		expect(config.token).toBe("test-token");
 		expect(config.tokenFile).toBe(join(home, "token"));
 		await writeFile(join(home, "adapter-telegram.json"), "{}");
-		await expect(loadTelegramAdapterConfig({ GAJAEWAY_HOME: home })).rejects.toBeInstanceOf(
-			TelegramAdapterStartupError,
+		await expect(loadTelegramAdapterConfig({ SEOYU_HOME: home })).rejects.toBeInstanceOf(TelegramAdapterStartupError);
+	} finally {
+		await rm(home, { recursive: true, force: true });
+	}
+});
+
+test("loads callback argv and ignored chat ids only in their validated forms", async () => {
+	const home = await temporaryHome();
+	try {
+		await writeFile(join(home, "token"), "test-token");
+		const configPath = join(home, "adapter-telegram.json");
+		await writeFile(
+			configPath,
+			JSON.stringify({
+				tokenFile: "token",
+				callbackCommand: [process.execPath, "-e", "void 0"],
+				ignoreChats: ["-100123", "456"],
+			}),
 		);
+		await expect(loadTelegramAdapterConfig({ SEOYU_HOME: home })).resolves.toMatchObject({
+			callbackCommand: [process.execPath, "-e", "void 0"],
+			ignoreChats: ["-100123", "456"],
+		});
+		for (const invalid of [
+			{ callbackCommand: ["node", "-e", "void 0"] },
+			{ callbackCommand: [] },
+			{ callbackCommand: process.execPath },
+			{ ignoreChats: [-100123] },
+			{ ignoreChats: ["-100123", "not-a-chat"] },
+		]) {
+			await writeFile(configPath, JSON.stringify({ tokenFile: "token", ...invalid }));
+			await expect(loadTelegramAdapterConfig({ SEOYU_HOME: home })).rejects.toBeInstanceOf(TelegramAdapterStartupError);
+		}
 	} finally {
 		await rm(home, { recursive: true, force: true });
 	}
@@ -102,6 +134,174 @@ test("persists a forum topic route across restart and sends replies to its topic
 	}
 });
 
+test("routes a delivery to a valid forum topic before any inbound topic message", async () => {
+	const home = await temporaryHome();
+	try {
+		const state = await TelegramAdapterState.load(home);
+		const origin = {
+			platform: "telegram",
+			kind: "topic",
+			conversationId: "-100456.37",
+			parentId: "-100456",
+		} as const;
+		const sent: Array<{ chatId: string; text: string; thread?: number }> = [];
+		const requests: Array<{ verb: string; params: unknown }> = [];
+		await settleTelegramDelivery(
+			mockGateway(requests),
+			{ sendMessage: async (chatId, text, thread) => void sent.push({ chatId, text, thread }) },
+			state,
+			delivery(origin, "reply to a new topic"),
+		);
+		expect(sent).toEqual([{ chatId: "-100456", text: "reply to a new topic", thread: 37 }]);
+		expect(requests).toEqual([{ verb: "delivery.confirm", params: { deliveryId: "delivery-1" } }]);
+	} finally {
+		await rm(home, { recursive: true, force: true });
+	}
+});
+
+test("routeFor derives unvisited group and private topic routes and rejects malformed origins", async () => {
+	const home = await temporaryHome();
+	try {
+		const state = await TelegramAdapterState.load(home);
+		const forumTopic: ChatMessagePayload["origin"] = {
+			platform: "telegram",
+			kind: "topic",
+			conversationId: "-100456.37",
+			parentId: "-100456",
+		};
+		const privateTopic: ChatMessagePayload["origin"] = {
+			platform: "telegram",
+			kind: "dm",
+			conversationId: "101.42",
+			peerId: "101",
+		};
+		expect(state.routeFor(forumTopic)).toEqual({ chatId: "-100456", messageThreadId: 37 });
+		expect(state.routeFor(privateTopic)).toEqual({ chatId: "101", messageThreadId: 42 });
+		expect(
+			state.routeFor({
+				platform: "telegram",
+				kind: "topic",
+				conversationId: "-100999.37",
+				parentId: "-100456",
+			}),
+		).toBeUndefined();
+		expect(state.routeFor({ ...privateTopic, peerId: "102" })).toBeUndefined();
+		expect(state.routeFor({ ...privateTopic, conversationId: "101.0" })).toBeUndefined();
+		expect(state.routeFor({ ...privateTopic, platform: "discord" })).toBeUndefined();
+	} finally {
+		await rm(home, { recursive: true, force: true });
+	}
+});
+
+test("private topics stay isolated DM origins and route to their thread without a persisted topic entry", async () => {
+	const home = await temporaryHome();
+	try {
+		const state = await TelegramAdapterState.load(home);
+		const adapter = new TelegramAdapter(state, "agent", "900", { chats: {} }, noAttachments);
+		const requests: Array<{ verb: string; params: unknown }> = [];
+		const update: TelegramUpdate = {
+			update_id: 81,
+			message: {
+				message_id: 4,
+				chat: { id: 101, type: "private" },
+				from: { id: 101 },
+				message_thread_id: 42,
+				is_topic_message: true,
+				text: "private topic message",
+			},
+		};
+		expect(await adapter.handleUpdate(mockGateway(requests), update)).toBe(true);
+		expect(requests[0]?.params).toMatchObject({
+			origin: { platform: "telegram", kind: "dm", conversationId: "101.42", peerId: "101" },
+			messageId: "101:4",
+		});
+		expect(state.routeFor((requests[0]?.params as ChatSendParams).origin)).toEqual({
+			chatId: "101",
+			messageThreadId: 42,
+		});
+
+		const restarted = await TelegramAdapterState.load(home);
+		const topicOrigin = {
+			platform: "telegram",
+			kind: "dm",
+			conversationId: "101.42",
+			peerId: "101",
+		} as const;
+		expect(restarted.routeFor(topicOrigin)).toEqual({ chatId: "101", messageThreadId: 42 });
+		const sent: Array<{ chatId: string; text: string; thread?: number }> = [];
+		await settleTelegramDelivery(
+			mockGateway([]),
+			{ sendMessage: async (chatId, text, thread) => void sent.push({ chatId, text, thread }) },
+			restarted,
+			delivery(topicOrigin, "private reply"),
+		);
+		expect(sent).toEqual([{ chatId: "101", text: "private reply", thread: 42 }]);
+	} finally {
+		await rm(home, { recursive: true, force: true });
+	}
+});
+
+test("malformed unvisited topic origins fail without posting", async () => {
+	const home = await temporaryHome();
+	try {
+		const state = await TelegramAdapterState.load(home);
+		const invalidOrigins: ChatMessagePayload["origin"][] = [
+			{ platform: "telegram", kind: "topic", conversationId: "-100456.37", parentId: "-100999" },
+			{ platform: "telegram", kind: "dm", conversationId: "101.42", peerId: "999" },
+			{ platform: "telegram", kind: "dm", conversationId: "101.0", peerId: "101" },
+		];
+		const sent: string[] = [];
+		const requests: Array<{ verb: string; params: unknown }> = [];
+		for (const origin of invalidOrigins) {
+			await settleTelegramDelivery(
+				mockGateway(requests),
+				{ sendMessage: async () => void sent.push("sent") },
+				state,
+				delivery(origin, "must not post"),
+			);
+		}
+		expect(sent).toEqual([]);
+		expect(requests).toHaveLength(invalidOrigins.length);
+		expect(requests.every(({ verb }) => verb === "delivery.fail")).toBe(true);
+		expect(requests.every(({ params }) => (params as { ambiguous?: boolean }).ambiguous === false)).toBe(true);
+	} finally {
+		await rm(home, { recursive: true, force: true });
+	}
+});
+
+test("replies to bot messages carry the chat-scoped referenced id and mention signal", async () => {
+	const home = await temporaryHome();
+	try {
+		const adapter = new TelegramAdapter(
+			await TelegramAdapterState.load(home),
+			"agent",
+			"900",
+			{ chats: {} },
+			noAttachments,
+		);
+		const requests: Array<{ verb: string; params: unknown }> = [];
+		const message = {
+			...topicMessage,
+			reply_to_message: { message_id: 6, from: { id: 900, first_name: "Seoyu" }, text: "Previous answer" },
+		};
+		expect(await adapter.handleUpdate(mockGateway(requests), { update_id: 82, message })).toBe(true);
+		expect((requests[0]?.params as ChatSendParams).engagement).toEqual({
+			mentioned: true,
+			group: true,
+			authorId: "42",
+			replyTo: {
+				messageId: "-100123:6",
+				authorId: "900",
+				authorName: "Seoyu",
+				fromSelf: true,
+				excerpt: "Previous answer",
+			},
+		});
+	} finally {
+		await rm(home, { recursive: true, force: true });
+	}
+});
+
 test("deduplicates update ids durably after successfully sending an inbound turn", async () => {
 	const home = await temporaryHome();
 	try {
@@ -128,6 +328,241 @@ test("deduplicates update ids durably after successfully sending an inbound turn
 			engagement: { mentioned: true, group: true, authorId: "42" },
 			messageId: "-100123:7",
 		});
+	} finally {
+		await rm(home, { recursive: true, force: true });
+	}
+});
+
+test("authorized bot-message callbacks are acknowledged once before command and deduplicated", async () => {
+	const home = await temporaryHome();
+	try {
+		const order: string[] = [];
+		const presses: TelegramCallbackPress[] = [];
+		const adapter = new TelegramAdapter(
+			await TelegramAdapterState.load(home),
+			"agent",
+			"11",
+			{ chats: {} },
+			noAttachments,
+			async (press) => {
+				order.push("command");
+				presses.push(press);
+			},
+			async (id, text) => {
+				expect(id).toBe("callback-82");
+				expect(text).toBe("");
+				order.push("ack");
+			},
+			async (fromId) => fromId === "12",
+		);
+		const requests: Array<{ verb: string; params: unknown }> = [];
+		const gateway = mockGateway(requests);
+		const update: TelegramUpdate = {
+			update_id: 82,
+			callback_query: {
+				id: "callback-82",
+				from: { id: 12 },
+				data: "opaque:payload",
+				message: {
+					message_id: 7,
+					chat: { id: 10, type: "private" },
+					from: { id: 11 },
+					message_thread_id: 3,
+				},
+			},
+		};
+		expect(await adapter.handleUpdate(gateway, update)).toBe(true);
+		expect(await adapter.handleUpdate(gateway, update)).toBe(false);
+		expect(order).toEqual(["ack", "command"]);
+		expect(presses).toEqual([{ data: "opaque:payload", fromId: "12", chatId: "10", messageId: 7, threadId: 3 }]);
+		expect(requests).toEqual([]);
+		expect((await TelegramAdapterState.load(home)).updateId).toBe(82);
+	} finally {
+		await rm(home, { recursive: true, force: true });
+	}
+});
+
+test("unauthorized users and callbacks from non-bot messages are acknowledged but never run", async () => {
+	const home = await temporaryHome();
+	try {
+		const acknowledged: string[] = [];
+		let commands = 0;
+		const adapter = new TelegramAdapter(
+			await TelegramAdapterState.load(home),
+			"agent",
+			"11",
+			{ chats: {} },
+			noAttachments,
+			async () => {
+				commands += 1;
+			},
+			async (id) => void acknowledged.push(id),
+			async (fromId) => fromId === "12",
+		);
+		const gateway = mockGateway([]);
+		const update = (updateId: number, messageFromId: number, fromId: number): TelegramUpdate => ({
+			update_id: updateId,
+			callback_query: {
+				id: `callback-${updateId}`,
+				from: { id: fromId },
+				data: "opaque",
+				message: {
+					message_id: updateId,
+					chat: { id: 10, type: "private" },
+					from: { id: messageFromId },
+				},
+			},
+		});
+		expect(await adapter.handleUpdate(gateway, update(83, 11, 13))).toBe(true);
+		expect(await adapter.handleUpdate(gateway, update(84, 99, 12))).toBe(true);
+		expect(acknowledged).toEqual(["callback-83", "callback-84"]);
+		expect(commands).toBe(0);
+	} finally {
+		await rm(home, { recursive: true, force: true });
+	}
+});
+
+test("a failed callback acknowledgement prevents command execution and is not retried", async () => {
+	const home = await temporaryHome();
+	try {
+		let acknowledgements = 0;
+		let commands = 0;
+		const adapter = new TelegramAdapter(
+			await TelegramAdapterState.load(home),
+			"agent",
+			"11",
+			{ chats: {} },
+			noAttachments,
+			async () => {
+				commands += 1;
+			},
+			async () => {
+				acknowledgements += 1;
+				throw new Error("ack failed");
+			},
+			async () => true,
+		);
+		const update: TelegramUpdate = {
+			update_id: 85,
+			callback_query: {
+				id: "callback-85",
+				from: { id: 12 },
+				data: "opaque",
+				message: {
+					message_id: 7,
+					chat: { id: 10, type: "private" },
+					from: { id: 11 },
+				},
+			},
+		};
+		const gateway = mockGateway([]);
+		expect(await adapter.handleUpdate(gateway, update)).toBe(true);
+		expect(await adapter.handleUpdate(gateway, update)).toBe(false);
+		expect(acknowledgements).toBe(1);
+		expect(commands).toBe(0);
+	} finally {
+		await rm(home, { recursive: true, force: true });
+	}
+});
+
+test("ignored chats consume messages, reactions, and callbacks without gateway or command work", async () => {
+	const home = await temporaryHome();
+	try {
+		let commands = 0;
+		const acknowledged: string[] = [];
+		const adapter = new TelegramAdapter(
+			await TelegramAdapterState.load(home),
+			"agent",
+			"11",
+			{ chats: {}, ignoreChats: ["-100123"] },
+			noAttachments,
+			async () => {
+				commands += 1;
+			},
+			async (id) => void acknowledged.push(id),
+			async () => true,
+		);
+		const requests: Array<{ verb: string; params: unknown }> = [];
+		const gateway = mockGateway(requests);
+		expect(
+			await adapter.handleUpdate(gateway, {
+				update_id: 90,
+				message: {
+					message_id: 1,
+					chat: { id: -100123, type: "supergroup" },
+					from: { id: 12 },
+					text: "@agent ignored",
+				},
+			}),
+		).toBe(true);
+		expect(
+			await adapter.handleUpdate(gateway, {
+				update_id: 91,
+				message_reaction: {
+					chat: { id: -100123, type: "supergroup" },
+					message_id: 1,
+					user: { id: 12 },
+					date: 1,
+					old_reaction: [],
+					new_reaction: [{ type: "emoji", emoji: "👍" }],
+				},
+			}),
+		).toBe(true);
+		expect(
+			await adapter.handleUpdate(gateway, {
+				update_id: 92,
+				callback_query: {
+					id: "callback-92",
+					from: { id: 12 },
+					data: "opaque",
+					message: {
+						message_id: 2,
+						chat: { id: -100123, type: "supergroup" },
+						from: { id: 11 },
+					},
+				},
+			}),
+		).toBe(true);
+		expect(
+			await adapter.handleUpdate(gateway, {
+				update_id: 93,
+				message: {
+					message_id: 3,
+					chat: { id: 10, type: "private" },
+					from: { id: 12 },
+					text: "accepted elsewhere",
+				},
+			}),
+		).toBe(true);
+		expect(acknowledged).toEqual(["callback-92"]);
+		expect(commands).toBe(0);
+		expect(requests.map(({ verb }) => verb)).toEqual(["chat.send"]);
+		expect((await TelegramAdapterState.load(home)).updateId).toBe(93);
+	} finally {
+		await rm(home, { recursive: true, force: true });
+	}
+});
+
+test("callback commands receive JSON on stdin through direct argv execution", async () => {
+	const home = await temporaryHome();
+	try {
+		const marker = join(home, "callback-input.json");
+		const press: TelegramCallbackPress = {
+			data: "opaque:payload",
+			fromId: "12",
+			chatId: "10",
+			messageId: 7,
+			threadId: null,
+		};
+		const script = [
+			'const fs = require("node:fs");',
+			'let input = "";',
+			'process.stdin.on("data", chunk => input += chunk);',
+			'process.stdin.on("end", () => fs.writeFileSync(process.argv[1], input));',
+		].join("\n");
+		await commandCallbackRunner([process.execPath, "-e", script, marker])(press);
+		expect(await readFile(marker, "utf8")).toBe(JSON.stringify(press));
+		await expect(commandCallbackRunner([process.execPath, "-e", "process.exit(2)"])(press)).rejects.toThrow("status 2");
 	} finally {
 		await rm(home, { recursive: true, force: true });
 	}
@@ -900,7 +1335,7 @@ test("the delivery subscription routes a reaction to setMessageReaction and neve
 });
 
 async function temporaryHome(): Promise<string> {
-	return mkdtemp(join(tmpdir(), "gajaeway-telegram-adapter-"));
+	return mkdtemp(join(tmpdir(), "seoyu-telegram-adapter-"));
 }
 
 const noAttachments: TelegramAttachmentSaver = {

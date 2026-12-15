@@ -69,7 +69,7 @@ function diagnostic(error: unknown): string {
 }
 
 function fault(point: string): void {
-	if (process.env.GAJAEWAY_TEST_RESTORE_FAULT !== point) return;
+	if (process.env.SEOYU_TEST_RESTORE_FAULT !== point) return;
 	process.kill(process.pid, "SIGKILL");
 	Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
 }

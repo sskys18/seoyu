@@ -48,7 +48,7 @@ async function harness(options: {
 	onFailure?: () => void;
 	sessionIdForBind?: (input: SessionBindInput) => string | Promise<string>;
 }) {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-persona-host-cap-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-persona-host-cap-"));
 	database = await Store.open(join(home, "gateway.db"));
 	const port = attachTestBrokerOwnership(
 		database,

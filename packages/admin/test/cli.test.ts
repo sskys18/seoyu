@@ -27,7 +27,7 @@ describe("the binary exits on a usage error instead of blocking", () => {
 			stdout: "pipe",
 			stderr: "pipe",
 			// A home with no socket: reaching the connect at all would be the bug.
-			env: { ...process.env, GAJAEWAY_HOME: join(tmpdir(), "gajaeway-admin-usage-nonexistent") },
+			env: { ...process.env, SEOYU_HOME: join(tmpdir(), "seoyu-admin-usage-nonexistent") },
 		});
 		const [stderr, code] = await Promise.all([new Response(child.stderr).text(), child.exited]);
 		return { code, stderr };
@@ -49,7 +49,7 @@ describe("the binary exits on a usage error instead of blocking", () => {
 });
 
 test("serve waits for a gateway socket that appears after startup", async () => {
-	const home = await mkdtemp(join(tmpdir(), "gajaeway-admin-late-socket-"));
+	const home = await mkdtemp(join(tmpdir(), "seoyu-admin-late-socket-"));
 	const socketPath = join(home, "gateway.sock");
 	let child: ReturnType<typeof Bun.spawn> | undefined;
 	let socketServer: Server | undefined;
@@ -69,7 +69,7 @@ test("serve waits for a gateway socket that appears after startup", async () => 
 		child = Bun.spawn(["bun", join(import.meta.dir, "../src/main.ts"), "serve"], {
 			stdout: "ignore",
 			stderr: "pipe",
-			env: { ...process.env, GAJAEWAY_HOME: home, GAJAEWAY_ADMIN_PORT: String(port) },
+			env: { ...process.env, SEOYU_HOME: home, SEOYU_ADMIN_PORT: String(port) },
 		});
 		const stderrOutput = child.stderr;
 		if (!(stderrOutput instanceof ReadableStream)) throw new Error("Expected the admin stderr pipe.");
@@ -107,7 +107,7 @@ test("serve waits for a gateway socket that appears after startup", async () => 
 			socketServer!.once("error", reject);
 			socketServer!.listen(socketPath, resolve);
 		});
-		await waitFor(() => stderr.includes("gajaeway console on"));
+		await waitFor(() => stderr.includes("seoyu console on"));
 
 		child.kill("SIGTERM");
 		const code = await child.exited;
@@ -115,7 +115,7 @@ test("serve waits for a gateway socket that appears after startup", async () => 
 		expect(code).toBe(0);
 		await stderrDone;
 		expect(stderr).toContain("Gateway socket");
-		expect(stderr).toContain("gajaeway console on");
+		expect(stderr).toContain("seoyu console on");
 	} finally {
 		if (child && !childFinished) {
 			child.kill("SIGKILL");

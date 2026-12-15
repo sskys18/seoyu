@@ -103,7 +103,7 @@ test("a missing draft verdict reads as a response, never as narration", () => {
 });
 
 async function openChannel(reply: string): Promise<{ send(text: string, engagement: object): Promise<any[]> }> {
-	directory = await mkdtemp(join(tmpdir(), "gajaeway-speech-gate-"));
+	directory = await mkdtemp(join(tmpdir(), "seoyu-speech-gate-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home: directory,

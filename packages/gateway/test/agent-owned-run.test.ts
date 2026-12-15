@@ -35,7 +35,7 @@ async function until(predicate: () => boolean) {
 	expect(predicate()).toBe(true);
 }
 async function fixture(jobs = 0, noticeReply = "비교표", maxTailProcesses = 128) {
-	home = await mkdtemp(join(tmpdir(), "gajaeway-agent-run-"));
+	home = await mkdtemp(join(tmpdir(), "seoyu-agent-run-"));
 	const config: GatewayConfig = {
 		schemaVersion: 1,
 		home,
