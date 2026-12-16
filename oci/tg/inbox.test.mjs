@@ -40,6 +40,29 @@ function approval(inbox, properties = {}) {
 	});
 }
 
+test("authenticated update binds the sending bot, private owner and topic exactly once", () => {
+	const { inbox } = fixture();
+	const record = approval(inbox);
+	const botId = 8181;
+	const message = {
+		date: 1700000000, message_id: record.messageId, message_thread_id: record.threadId,
+		chat: { id: Number(OWNER), type: "private" }, from: { is_bot: true, id: botId },
+	};
+	const query = {
+		id: "test", from: { id: Number(OWNER), is_bot: false }, message, data: record.callbackData.approve,
+	};
+	const decide = (patch) => inbox.decideUpdate({ update_id: 123, callback_query: { ...query, ...patch } }, botId);
+	for (const patch of [
+		{ inline_message_id: "other" }, { from: { id: 1, is_bot: false } },
+		{ message: { ...message, date: 0 } },
+		{ message: { ...message, from: { is_bot: true, id: 1 } } },
+		{ message: { ...message, message_thread_id: 8 } },
+		{ message: { ...message, chat: { ...message.chat, type: "group" } } },
+	]) assert.equal(decide(patch).outcome, "rejected");
+	assert.equal(decide({}).outcome, "decided");
+	assert.equal(decide({}).outcome, "rejected");
+});
+
 function pressFor(record, properties = {}) {
 	return {
 		data: record.callbackData.approve,

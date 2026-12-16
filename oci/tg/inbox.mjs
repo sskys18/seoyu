@@ -296,6 +296,30 @@ export class TelegramApprovalInbox {
 		};
 	}
 
+	/** Accept parsed Telegram updates only from the authenticated, single ingress. */
+	decideUpdate(update, botId) {
+		this.#assertOpen();
+		const query = update?.callback_query;
+		const message = query?.message;
+		if (!Number.isSafeInteger(botId) || botId <= 0 ||
+			!Number.isSafeInteger(update?.update_id) || update.update_id < 0 ||
+			!isRecord(query) || typeof query.id !== "string" || !query.id ||
+			"inline_message_id" in query || "game_short_name" in query ||
+			query.from?.is_bot !== false || !Number.isSafeInteger(query.from.id) ||
+			message?.chat?.type !== "private" || message.chat.id !== query.from.id ||
+			message.from?.is_bot !== true || message.from.id !== botId ||
+			!Number.isSafeInteger(message.date) || message.date <= 0) {
+			return { outcome: "rejected" };
+		}
+		return this.decide({
+			fromId: String(query.from.id),
+			chatId: String(message.chat.id),
+			messageId: message.message_id,
+			threadId: message.message_thread_id ?? null,
+			data: query.data,
+		});
+	}
+
 	/**
 	 * Atomically decide one pending approval from an adapter callback press.
 	 * Malformed, mismatched, expired, or replayed presses fail closed.

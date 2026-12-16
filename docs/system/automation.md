@@ -1,5 +1,22 @@
 # Workspace, Mac, OCI and site automation
 
+## Local workflows
+
+Run these commands from the repository root with `P` pointing to an owner-only directory outside the checkout. Use `umask 077`. Examples use placeholders for account references, never credentials.
+
+```sh
+python -m workspace.mail.queue --gmail-db "$P/gmail.sqlite" --triage-db "$P/triage.sqlite" \
+  --account-ref "$ACCOUNT_REF" --owner-private-route "$PRIVATE_ROUTE" --limit 100 --offset 0
+python -m workspace.knowledge.search --database "$P/index.sqlite" \
+  --principal "$PRINCIPAL" --query 'release notes' --limit 5
+node oci/tg/feed.mjs "$P/messages.json" "$P/spread.json"
+python -m workspace.digest.run_digest "$P/feeds.json" --ledger "$P/digest.sqlite"
+```
+
+The mail command accepts one or more existing stores (`--gmail-db`, `--imap-db`, `--slack-db`) for the same account reference. Counts include previously queued references. Advance the offset by the page size for each full page. Search reads an existing index; only a trusted local caller may select a principal. Treat snippets as private.
+
+For the digest, use a JSON array of approved messages with `chatId`, `messageId`, `timestamp` and `text`. Set the feed configuration to `{"feeds":[{"source_id":"telegram","path":"spread.json"}]}`. Export creates a new file without overwriting one; use a fresh filename and matching configuration for later batches. Grouped text may still contain sensitive information. This is a private digest, not a public redaction tool. Preparing the same slot again reuses the ledger entry without sending.
+
 Covers: workspace/**
 Covers: mac/**
 Covers: oci/**

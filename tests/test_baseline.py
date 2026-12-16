@@ -6,18 +6,24 @@ from pathlib import Path
 
 import pytest
 
-from ops import baseline, profile_check
+from ops import baseline, profile_check, upstreams
 from ops.baseline import produce_baseline
 from ops.parity import INVENTORY_COLUMNS, ParityError
 from ops.profile_check import project
 
 RELEASE_SHA = "a" * 40
+UPSTREAM_PINS = json.loads(upstreams.PINS.read_text(encoding="utf-8"))
 AUTHORITY = {
     "owner": "synthetic-owner",
     "verified": True,
     "observedSchema": 45,
     "brokerAuthoritySha256": "b" * 64,
     "ddlSha256": "c" * 64,
+    "gatewayVersion": UPSTREAM_PINS["gajae-way"]["version"],
+    "gatewayCommit": UPSTREAM_PINS["gajae-way"]["commit"],
+    "engineVersion": UPSTREAM_PINS["gajae-code"]["version"],
+    "engineIntegrity": UPSTREAM_PINS["gajae-code"]["integrity"],
+    "engineExecutableSha256": "d" * 64,
 }
 SCHEMA = "seoyu-profile/1"
 
@@ -339,6 +345,41 @@ def test_rejects_pre_upgrade_schema(tmp_path, monkeypatch):
     review["authority"] = AUTHORITY | {"observedSchema": 43}
     rewrite_review(data, review)
     with pytest.raises(ParityError, match="gateway schema mismatch"):
+        produce_baseline(data["private"], data["evidence"], data["review"])
+
+
+def test_rejects_newer_engine_authority(tmp_path, monkeypatch):
+    data = prepare(tmp_path, monkeypatch)
+    review = data["review_data"]
+    major, minor, patch = map(int, AUTHORITY["engineVersion"].split("."))
+    review["authority"] = AUTHORITY | {"engineVersion": f"{major}.{minor}.{patch + 1}"}
+    rewrite_review(data, review)
+
+    with pytest.raises(ParityError, match="upstream authority mismatch"):
+        produce_baseline(data["private"], data["evidence"], data["review"])
+
+
+def test_rejects_wrong_gateway_revision(tmp_path, monkeypatch):
+    data = prepare(tmp_path, monkeypatch)
+    review = data["review_data"]
+    wrong_commit = ("0" if AUTHORITY["gatewayCommit"][0] != "0" else "1") + AUTHORITY[
+        "gatewayCommit"
+    ][1:]
+    review["authority"] = AUTHORITY | {"gatewayCommit": wrong_commit}
+    rewrite_review(data, review)
+
+    with pytest.raises(ParityError, match="upstream authority mismatch"):
+        produce_baseline(data["private"], data["evidence"], data["review"])
+
+
+def test_requires_engine_executable_digest(tmp_path, monkeypatch):
+    data = prepare(tmp_path, monkeypatch)
+    review = data["review_data"]
+    review["authority"] = AUTHORITY.copy()
+    del review["authority"]["engineExecutableSha256"]
+    rewrite_review(data, review)
+
+    with pytest.raises(ParityError, match="invalid verified authority"):
         produce_baseline(data["private"], data["evidence"], data["review"])
 
 

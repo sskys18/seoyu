@@ -52,10 +52,21 @@ class KnowledgeIndex:
     """Index text supplied by the caller, never read documents from disk.
 
     A document is stored only when at least one exact principal is explicitly
-    supplied. Expiration values are Unix timestamps in seconds.
+    supplied. Expiration values are Unix timestamps in seconds. Existing
+    indexes can also be opened read-only for search.
     """
 
-    def __init__(self, database: str | Path = ":memory:") -> None:
+    def __init__(
+        self, database: str | Path = ":memory:", *, read_only: bool = False
+    ) -> None:
+        if not isinstance(read_only, bool):
+            raise TypeError("read_only must be a boolean")
+        if read_only:
+            path = Path(database).expanduser().resolve(strict=True)
+            self._connection = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)
+            self._connection.row_factory = sqlite3.Row
+            return
+
         self._connection = sqlite3.connect(str(database))
         self._connection.row_factory = sqlite3.Row
         self._connection.execute("PRAGMA foreign_keys = ON")

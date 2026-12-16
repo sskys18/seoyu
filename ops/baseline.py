@@ -36,6 +36,7 @@ from datetime import datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from ops import upstreams
 from ops.parity import (
     BASELINE_NAME,
     RELEASE_SHA_RE,
@@ -134,8 +135,29 @@ def _authority(value: Any) -> dict[str, Any]:
             "observedSchema",
             "brokerAuthoritySha256",
             "ddlSha256",
+            "gatewayVersion",
+            "gatewayCommit",
+            "engineVersion",
+            "engineIntegrity",
+            "engineExecutableSha256",
         },
         "invalid verified authority",
+    )
+    pins = json.loads(upstreams.PINS.read_text(encoding="utf-8"))
+    expected = {
+        "gatewayVersion": pins["gajae-way"]["version"],
+        "gatewayCommit": pins["gajae-way"]["commit"],
+        "engineVersion": pins["gajae-code"]["version"],
+        "engineIntegrity": pins["gajae-code"]["integrity"],
+    }
+    _require(
+        all(
+            type(value[key]) is str
+            and type(expected_value) is str
+            and value[key] == expected_value
+            for key, expected_value in expected.items()
+        ),
+        "upstream authority mismatch",
     )
     _string(value["owner"])
     _require(
@@ -148,6 +170,10 @@ def _authority(value: Any) -> dict[str, Any]:
             SHA256_RE.fullmatch(_string(value[key])) is not None,
             "invalid authority fingerprint",
         )
+    _require(
+        SHA256_RE.fullmatch(_string(value["engineExecutableSha256"])) is not None,
+        "invalid engine executable digest",
+    )
     _require(
         type(value["verified"]) is bool and value["verified"],
         "unverified authority",
