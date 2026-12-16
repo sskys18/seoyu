@@ -67,12 +67,7 @@ def inspect_range(base, head):
                 continue
             if mode not in ("100644", "100755") or not OID.fullmatch(blob):
                 raise ValueError("unexpected object mode")
-            # Only the reviewed, empty Compose template is permitted.
-            if (path, blob) != (
-                b".env.example",
-                "fc6c17e530e1c7024cb2ac1637146cb7247e31c1",
-            ):
-                check_path(path)
+            check_path(path)
             if blob in seen:
                 continue
             size = int(git("cat-file", "-s", blob))

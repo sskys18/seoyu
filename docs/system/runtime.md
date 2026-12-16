@@ -1,10 +1,9 @@
-# Runtime and release inputs
+# Runtime and dependency boundary
 
-Covers: packages/**
-Covers: scripts/**
+Covers: config/upstreams.json
 
-The gateway owns the local database and memory queue. The broker alone owns its model profile. Each adapter needs its own lease; never run the prior and replacement consumers for the same account. Do not start a new gateway to discover the installed schema. Compare offline schema evidence before a cutover. A newer schema cannot be undone by moving the executable symlink.
+Seoyu's checked-in application functions are source-level utilities for workspace automation, Mac operations, OCI workflows, and static site output. They run only when explicitly invoked with caller-supplied state, credentials, and permissions; checking out the source does not activate a provider, account, schedule, or service. This repository does not provide prebuilt application executables.
 
-The CLI provisions the engine from the embedded lock. The release package declares the engine version. A failed or indeterminate broker restart requires inspecting both the service and pin before retry. A successful service-manager command alone is not a readiness receipt.
+Optional upstream dependencies are pinned in `config/upstreams.json`: `gajae-way` is identified by version and commit, and `gajae-code` by version and package integrity. They are separate projects, not vendored or installed by this source tree. `python -m ops.upstreams` checks pinned upstream release metadata and can report latest metadata; it needs network access but never installs or executes either project.
 
-Run `bun test --isolate packages` so adapter reconnect timers cannot reach other test files. Run `bun run tsc --noEmit` and `bun run build` separately. Compilation and local ad-hoc signing do not authorize a public release. Never run publishing scripts with credentials during review.
+This is the complete dependency boundary. No gateway or engine behavior, setup procedure, or readiness guarantee is specified here. A valid pin proves only that the metadata matches the configured reference, not that an upstream is installed, authenticated, running, or usable.
