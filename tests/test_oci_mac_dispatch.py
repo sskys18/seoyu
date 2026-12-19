@@ -24,9 +24,11 @@ def queue(tmp_path, monkeypatch):
         'seoyu_root': str(root),
         'repo_roots': [str(root), str(other)],
         'sessions_base_url': 'https://sessions.example',
+        'mac_home': str(tmp_path),
     }))
     monkeypatch.setenv('SEOYU_PROFILE', str(profile))
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / 'oci-gajaeway/ops'))
+    importlib.reload(importlib.import_module('sessions'))
     m = importlib.reload(importlib.import_module('mac_dispatch'))
     monkeypatch.setattr(m, 'DB', tmp_path / 'dispatch.db')
     monkeypatch.setattr(m.sessions, 'call', Mock(return_value={'snapshot': {'panes': [], 'workspaces': []}}))
@@ -138,3 +140,11 @@ def test_refuse_invalid_paths(queue, folder):
     with pytest.raises(ValueError):
         queue.run(queue.DB, (folder, *TASK[1:]))
     queue.sessions.call.assert_not_called()
+
+
+def test_tilde_resolves_against_mac_home(queue):
+    # Runs on OCI: ~ must be the Mac owner's home from the profile, never this host's.
+    m = queue
+    assert m.workspace_path('~/other-repository/app') == m.REPO_ROOTS[-1] / 'app'
+    with pytest.raises(ValueError):
+        m.workspace_path(str(Path.home() / 'other-repository'))

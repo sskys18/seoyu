@@ -56,11 +56,14 @@ def is_graphql(endpoint):
 
 
 class ExtractionTests(unittest.TestCase):
-    def test_profile_supplies_github_users_and_local_authors(self):
+    def test_profile_supplies_github_users_and_local_git(self):
         config = github.load_config()
         self.assertEqual(config["github"]["users"], ["ExampleUser", "ExampleOrg"])
-        self.assertEqual(config["github"]["local_git"]["authors"], "ExampleUser|ExampleOrg")
-        self.assertNotIn("users", json.loads(Path(github.CONFIG_PATH).read_text())["github"])
+        profile = json.loads(Path(os.environ["SEOYU_PROFILE"]).read_text())
+        self.assertEqual(config["github"]["local_git"], {"authors": "|".join(profile["git_authors"]), "roots": profile["repo_roots"]})
+        shipped = json.loads(Path(github.CONFIG_PATH).read_text())["github"]
+        self.assertNotIn("users", shipped)
+        self.assertNotIn("local_git", shipped)
 
     def test_same_sha_across_repositories_and_accounts_is_one_commit(self):
         first = commit(1)

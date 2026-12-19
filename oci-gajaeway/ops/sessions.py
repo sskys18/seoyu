@@ -23,12 +23,26 @@ import http.cookiejar
 import fcntl
 import json
 import os
+from pathlib import PurePosixPath
 import sys
 import time
 import urllib.parse
 import urllib.request
 
-BASE = json.load(open(os.environ["SEOYU_PROFILE"]))["sessions_base_url"]
+_PROFILE = json.load(open(os.environ["SEOYU_PROFILE"]))
+BASE = _PROFILE["sessions_base_url"]
+MAC_HOME = PurePosixPath(_PROFILE["mac_home"])
+
+
+def mac_path(path):
+    """Absolute Mac path for `path`; `~` is the Mac user's home, not this host's."""
+    text = str(path)
+    if text == "~" or text.startswith("~/"):
+        text = str(MAC_HOME) + text[1:]
+    result = PurePosixPath(text)
+    if not result.is_absolute():
+        raise ValueError(f"expected an absolute or ~ Mac path: {text}")
+    return result
 HOME = os.path.expanduser("~/.gajaeway")
 WATCH = f"{HOME}/workspace/data/sessions-watch.json"
 WATCH_LOCK = f"{WATCH}.lock"
@@ -75,7 +89,7 @@ def panes():
             "pane": p["pane_id"],
             "agent": p.get("agent"),
             "status": p.get("agent_status") or "unknown",
-            "cwd": (p.get("cwd") or "").replace(os.path.expanduser("~"), "~", 1),
+            "cwd": (p.get("cwd") or "").replace(str(MAC_HOME), "~", 1),
             "title": p.get("title") or "",
         })
     return out
@@ -257,7 +271,7 @@ def main():
         send(sys.argv[2], " ".join(sys.argv[3:]))
         print("sent; watching", sys.argv[2])
     elif cmd == "open" and len(sys.argv) >= 5:
-        folder = os.path.expanduser(sys.argv[2])
+        folder = str(mac_path(sys.argv[2]))
         pane = open_workspace(folder, sys.argv[3], " ".join(sys.argv[4:]))
         print(pane)
     elif cmd == "close" and len(sys.argv) == 3:

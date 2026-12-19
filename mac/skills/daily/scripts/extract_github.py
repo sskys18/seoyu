@@ -33,8 +33,14 @@ def load_config():
     users = profile["github_users"]
     if not isinstance(users, list) or not users or not all(isinstance(user, str) and user for user in users):
         raise ExtractionError("profile github_users must be a nonempty list")
+    authors = profile["git_authors"]
+    if not isinstance(authors, list) or not authors or not all(isinstance(a, str) and a for a in authors):
+        raise ExtractionError("profile git_authors must be a nonempty list")
+    roots = profile["repo_roots"]
+    if not isinstance(roots, list) or not roots or not all(isinstance(r, str) and r.startswith("/") for r in roots):
+        raise ExtractionError("profile repo_roots must be a nonempty list of absolute paths")
     config["github"]["users"] = users
-    config["github"]["local_git"]["authors"] = "|".join(users)
+    config["github"]["local_git"] = {"authors": "|".join(authors), "roots": roots}
     return config
 
 
@@ -403,8 +409,7 @@ def dedupe_patches(config, commits, local):
 
     Unavailable objects and empty patches are retained, never guessed from subjects.
     """
-    roots = [r.replace("$HOME", os.path.expanduser("~"))
-             for r in config["github"]["local_git"]["roots"]]
+    roots = config["github"]["local_git"]["roots"]
     records = commits + local
     removed, compared = set(), set()
     by_name = {}
@@ -451,7 +456,7 @@ def local_commits(config, start, end, known):
     author emails, never-pushed work. A repository whose log cannot be read is reported, not skipped."""
     setting = config["github"]["local_git"]
     home = os.path.expanduser("~")
-    roots = [r.replace("$HOME", home) for r in setting["roots"]]
+    roots = setting["roots"]
     found, failed = {}, []
     fmt = SEP.join(["%H", "%cI", "%S", "%s", "%b"]) + REC  # committer date, like GitHub search
     for repo in sorted(local_repos(roots)):

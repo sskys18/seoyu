@@ -26,12 +26,13 @@ create table tg_requests(id integer primary key autoincrement,type text,params t
 def tri(tmp_path, monkeypatch):
     profile = tmp_path / "profile.json"
     profile.write_text(json.dumps({
-        "owner_chat_id": 1000000001,
+        "owner_chat_id": "1000000001",
         "google_login_hint": "owner@example.com",
         "slack_teams": {"TEXAMPLE1": "ExampleCorp", "TEXAMPLE2": "example-org"},
         "oci_dashboard_url": "https://oci.example:9443",
         "usage_dashboard_url": "https://oci.example/usage/",
         "sessions_base_url": "https://sessions.example",
+        "mac_home": "/Users/owner",
         "mac_host": "mac.example",
         "spread_chat_id": -1000000000101,
         "seoyu_root": str(tmp_path / "checkout"),

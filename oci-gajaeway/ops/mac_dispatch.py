@@ -5,7 +5,7 @@ import fcntl
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import sqlite3
 import time
@@ -16,23 +16,21 @@ import sessions
 NAMED = {'apply': '[Apply package] ', 'security': '[Exposure check] '}
 DB = Path(sessions.HOME) / 'workspace/data/mac-dispatch.db'
 PROFILE = json.load(open(os.environ['SEOYU_PROFILE']))
-SEOYU_ROOT = Path(PROFILE['seoyu_root']).expanduser().resolve()
+SEOYU_ROOT = sessions.mac_path(PROFILE['seoyu_root'])
+REPO_ROOTS = [SEOYU_ROOT, *(sessions.mac_path(root) for root in PROFILE['repo_roots'])]
 
 
 def workspace_path(folder):
-    path = Path(folder)
+    """Map a request folder to an absolute path on the Mac; this runs on OCI, so no local filesystem lookups."""
+    path = PurePosixPath(folder)
     if not folder or '..' in path.parts:
         raise ValueError('expected a folder inside a configured Mac repository')
-    if path.is_absolute() or (path.parts and path.parts[0] == '~'):
-        target = path.expanduser().resolve()
-        roots = [SEOYU_ROOT, *(Path(root).expanduser().resolve() for root in PROFILE['repo_roots'])]
-        if not any(target == root or root in target.parents for root in roots):
+    if path.is_absolute() or path.parts[:1] == ('~',):
+        target = sessions.mac_path(folder)
+        if not any(target == root or root in target.parents for root in REPO_ROOTS):
             raise ValueError('folder is outside configured Mac repositories')
         return target
-    target = (SEOYU_ROOT / path).resolve()
-    if target != SEOYU_ROOT and SEOYU_ROOT not in target.parents:
-        raise ValueError('folder escapes the configured repository')
-    return target
+    return SEOYU_ROOT / path
 
 
 def submit(db, folder, label, text):
@@ -84,7 +82,7 @@ def drain(db, current=None):
         if label in NAMED:
             workspaces = [w['workspace_id'] for w in snap['workspaces'] if w.get('label') == label]
             matches = [p for p in snap['panes'] if p.get('workspace_id') in workspaces
-                       and p.get('agent') == 'gjc' and Path(p.get('cwd') or '').resolve() == SEOYU_ROOT]
+                       and p.get('agent') == 'gjc' and PurePosixPath(p.get('cwd') or '/') == SEOYU_ROOT]
             if len(workspaces) != 1 or len(matches) != 1:
                 efficiency.publish('Dispatch', f'Mac job {job}: {label} session missing or ambiguous')
                 finish(db, job, 'review')

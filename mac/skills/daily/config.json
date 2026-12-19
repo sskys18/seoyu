@@ -1,11 +1,6 @@
 {
   "github": {
-    "repos_exclude": [],
-    "local_git": {
-      "roots": [
-        "$HOME/Mine"
-      ]
-    }
+    "repos_exclude": []
   },
   "slack": {
     "channels_exclude": []
