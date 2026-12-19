@@ -17,7 +17,7 @@ sys.path.insert(0, str(SCRIPTS))
 import track_projects as tracking
 
 SPEC = importlib.util.spec_from_file_location(
-    'project_test_execution', Path.home() / '.gjc/skills/daily/scripts/track_execution.py')
+    'project_test_execution', Path(__file__).resolve().parents[2] / 'mac/skills/daily/scripts/track_execution.py')
 execution = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(execution)
 SCRATCH = ROOT / '.gjc/evidence/daily-tracking-261014/tests'
