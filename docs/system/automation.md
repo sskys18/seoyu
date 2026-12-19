@@ -1,4 +1,4 @@
-# Private automation boundaries
+# Workspace, Mac, OCI and site automation
 
 ## Local workflows
 
@@ -22,14 +22,13 @@ Covers: mac/**
 Covers: oci/**
 Covers: site/**
 
-These integrations are opt-in. No scheduler, provider or user account is activated by installing the source tree. Private storage must be outside source control. Run provider tests offline with synthetic identities.
+These are opt-in application functions, not automatically running services. Callers provide private state, provider clients and credentials, grants, and any scheduling permissions. Checking out the source does not connect an account or perform a remote write. Keep private storage outside source control; test provider behavior offline with synthetic identities and local fixtures.
 
-- Mail starts at the current history ID. A stale watermark requires reconciliation, not replay. The local inbox contains message references, not mail bodies.
-- Digest preparation uses configured JSON feeds and a Seoul-time slot. Never retry an uncertain delivery until a provider receipt establishes the result. Do not enable social collectors.
-- Subscription reconciliation records intent before provider writes. Inspect quota failures separately from ambiguous writes. A notification signature proves authenticity, not successful subscription mutation.
-- Telegram clustering, delivery and approvals are separate state machines. Bind approvals to the owner, original message and exact action. Approval does not submit an application. Never send to a shared destination from the private approval handler.
-- The knowledge index requires explicit principal grants. Publication requires an applied receipt, local ancestry proof, a clean vault, both holds clear, and a content-hash allowlist. Build a new projection, never serve the vault itself. A projection is not proof of deployment.
-- Mac CI usage is calculated from observed job intervals. It is not an invoice or proof that a hosted runner will be free. Rendered jobs are inert until separately approved and installed.
-- List critical `owner/repository` names in the private usage profile's `required_repositories` array. A successful API response that omits a required repository, including one hidden by visibility filters, fails before any job totals are computed. Never infer a zero bill from an incomplete listing.
-- Mac wake handling must only claim the current eligible slot. An unresolved delivery is not a failed delivery. Reconcile its receipt before retrying. A local tool guard is defense in depth, not a substitute for OS permissions or operator approval.
-- The status site accepts aggregates, not raw records. Stage it outside the live document root and review the result before any publication.
+- Gmail history handoff starts at the current history ID and stores message references, not message bodies. A stale watermark requires reconciliation instead of replay. Mail triage is a private reference queue; it does not send mail.
+- Daily digest preparation reads configured JSON feeds for a Seoul-time slot. Local preparation does not send; delivery requires an explicit provider call. Do not retry an uncertain delivery until its receipt is reconciled.
+- YouTube subscription reconciliation records intent before provider writes. Handle quota rejection separately from ambiguous writes, which remain quarantined. A notification signature proves authenticity, not successful subscription mutation.
+- Telegram inbox approvals, spread detection, and delivery are separate workflows. Bind an approval to the owner, original message, and exact action. An approval records a decision; it is not evidence that a downstream action occurred. Never send to a shared destination from the private approval handler.
+- The knowledge index accepts caller-supplied documents only with explicit principal grants. Publication requires a verified receipt, local ancestry proof, a clean vault, both holds clear, and a content-hash allowlist. Build a new projection, never serve the vault itself; a projection is not proof of deployment.
+- Mac CI usage is estimated from observed job intervals. It is not an invoice or proof that a hosted runner will be free. List critical `owner/repository` names in the private usage profile's `required_repositories` array; an omitted required repository fails before totals are computed. Rendered jobs are inert until separately approved and installed.
+- Mac wake handling may claim only the current eligible slot. An unresolved delivery is not a failed delivery; reconcile its receipt before retrying. A local tool guard is defense in depth, not a substitute for OS permissions or operator approval.
+- The status site accepts aggregate metrics, not raw records. Stage it outside the live document root and review it before publication.

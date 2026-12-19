@@ -6,21 +6,23 @@ from pathlib import Path
 
 import pytest
 
-from ops import baseline, profile_check
+from ops import baseline, profile_check, upstreams
 from ops.baseline import produce_baseline
 from ops.parity import INVENTORY_COLUMNS, ParityError
 from ops.profile_check import project
 
 RELEASE_SHA = "a" * 40
-ENGINE_VERSION, ENGINE_INTEGRITY = baseline.engine_pin()
+UPSTREAM_PINS = json.loads(upstreams.PINS.read_text(encoding="utf-8"))
 AUTHORITY = {
     "owner": "synthetic-owner",
     "verified": True,
     "observedSchema": 45,
     "brokerAuthoritySha256": "b" * 64,
     "ddlSha256": "c" * 64,
-    "engineVersion": ENGINE_VERSION,
-    "engineIntegrity": ENGINE_INTEGRITY,
+    "gatewayVersion": UPSTREAM_PINS["gajae-way"]["version"],
+    "gatewayCommit": UPSTREAM_PINS["gajae-way"]["commit"],
+    "engineVersion": UPSTREAM_PINS["gajae-code"]["version"],
+    "engineIntegrity": UPSTREAM_PINS["gajae-code"]["integrity"],
     "engineExecutableSha256": "d" * 64,
 }
 SCHEMA = "seoyu-profile/1"
@@ -353,17 +355,20 @@ def test_rejects_newer_engine_authority(tmp_path, monkeypatch):
     review["authority"] = AUTHORITY | {"engineVersion": f"{major}.{minor}.{patch + 1}"}
     rewrite_review(data, review)
 
-    with pytest.raises(ParityError, match="engine authority mismatch"):
+    with pytest.raises(ParityError, match="upstream authority mismatch"):
         produce_baseline(data["private"], data["evidence"], data["review"])
 
 
-def test_rejects_wrong_engine_integrity(tmp_path, monkeypatch):
+def test_rejects_wrong_gateway_revision(tmp_path, monkeypatch):
     data = prepare(tmp_path, monkeypatch)
     review = data["review_data"]
-    review["authority"] = AUTHORITY | {"engineIntegrity": "sha512-" + "A" * 86 + "=="}
+    wrong_commit = ("0" if AUTHORITY["gatewayCommit"][0] != "0" else "1") + AUTHORITY[
+        "gatewayCommit"
+    ][1:]
+    review["authority"] = AUTHORITY | {"gatewayCommit": wrong_commit}
     rewrite_review(data, review)
 
-    with pytest.raises(ParityError, match="engine authority mismatch"):
+    with pytest.raises(ParityError, match="upstream authority mismatch"):
         produce_baseline(data["private"], data["evidence"], data["review"])
 
 

@@ -11,11 +11,7 @@ permissions:
 jobs:
   qualify:
     if: github.repository == 'sskys18/seoyu' && github.event.repository.private == false && github.ref == 'refs/heads/main' && github.ref_protected
-    strategy:
-      fail-fast: true
-      matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -37,21 +33,13 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$object" --jq .verification.verified)" = true
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha)" = "$object"
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
-      - uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76
-        with:
-          bun-version: 1.4.0
-          no-cache: true
-      - run: bun install --frozen-lockfile --ignore-scripts
-      - run: bun run typecheck
-      - run: bun test --isolate packages
-      - run: bun run build --release "$GITHUB_SHA"
+      - run: python3 -m ops.upstreams
       - name: Check release identity and matching source archive
         env:
           TAG: ${{ inputs.tag }}
         run: |
-          test "v$(dist/seoyu --version)" = "$TAG"
-          dist/seoyu --help | grep -F "https://github.com/sskys18/seoyu/archive/$GITHUB_SHA.tar.gz"
+          test "v$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml","rb"))["project"]["version"])')" = "$TAG"
           git -c tar.umask=0002 archive --format=tar --prefix=seoyu/ "$GITHUB_SHA" > "$RUNNER_TEMP/source.tar"
           test "$(git get-tar-commit-id < "$RUNNER_TEMP/source.tar")" = "$GITHUB_SHA"
           python3 -m ops.source_archive --archive "$RUNNER_TEMP/source.tar" --repository . --source-commit "$GITHUB_SHA"
-          shasum -a 256 dist/seoyu* "$RUNNER_TEMP/source.tar"
+          sha256sum "$RUNNER_TEMP/source.tar"

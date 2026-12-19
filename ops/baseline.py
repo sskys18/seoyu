@@ -30,13 +30,13 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
 import stat
 import subprocess
 from datetime import datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from ops import upstreams
 from ops.parity import (
     BASELINE_NAME,
     RELEASE_SHA_RE,
@@ -56,7 +56,6 @@ from ops.profile_check import project
 from ops.schema_gate import TARGET_SCHEMA_VERSION
 
 ROOT = Path(__file__).resolve().parents[1]
-ENGINE_LOCK = ROOT / "packages/cli/src/gjc.lock.txt"
 MAX_REVIEW_BYTES = 2 * 1024 * 1024
 BASE_CONTROLS = frozenset(
     {
@@ -126,17 +125,6 @@ def _current_release() -> str:
     return release
 
 
-def engine_pin() -> tuple[str, str]:
-    """Return the engine version and package integrity from the embedded CLI lock."""
-    lock = ENGINE_LOCK.read_text(encoding="utf-8")
-    match = re.search(
-        r'"gajae-code": \["gajae-code@(\d+\.\d+\.\d+)",.*"(sha512-[A-Za-z0-9+/]{86}==)"\]',
-        lock,
-    )
-    _require(match is not None, "engine lock missing gajae-code pin")
-    return match.group(1), match.group(2)
-
-
 def _authority(value: Any) -> dict[str, Any]:
     _require(
         isinstance(value, dict)
@@ -147,16 +135,29 @@ def _authority(value: Any) -> dict[str, Any]:
             "observedSchema",
             "brokerAuthoritySha256",
             "ddlSha256",
+            "gatewayVersion",
+            "gatewayCommit",
             "engineVersion",
             "engineIntegrity",
             "engineExecutableSha256",
         },
         "invalid verified authority",
     )
-    version, integrity = engine_pin()
+    pins = json.loads(upstreams.PINS.read_text(encoding="utf-8"))
+    expected = {
+        "gatewayVersion": pins["gajae-way"]["version"],
+        "gatewayCommit": pins["gajae-way"]["commit"],
+        "engineVersion": pins["gajae-code"]["version"],
+        "engineIntegrity": pins["gajae-code"]["integrity"],
+    }
     _require(
-        value["engineVersion"] == version and value["engineIntegrity"] == integrity,
-        "engine authority mismatch",
+        all(
+            type(value[key]) is str
+            and type(expected_value) is str
+            and value[key] == expected_value
+            for key, expected_value in expected.items()
+        ),
+        "upstream authority mismatch",
     )
     _string(value["owner"])
     _require(
