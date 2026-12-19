@@ -137,7 +137,9 @@ def load(vault, *, as_of=None, provisional=None):
             short = d.strftime("%y%m%d")
             pointer = {"revision": provisional} if frozen and frozen["date"] == short else store.pointer(short)
             if pointer is None:
-                missing.append(d.isoformat())
+                # today is recorded by tomorrow's Daily, so its absence is not a coverage gap yet
+                if offset:
+                    missing.append(d.isoformat())
                 continue
             record = frozen if frozen and frozen["date"] == short else store.read(short)
             revision = pointer["revision"]

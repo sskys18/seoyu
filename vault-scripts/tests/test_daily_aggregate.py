@@ -35,12 +35,12 @@ class AggregateTests(unittest.TestCase):
         self.assertFalse(result["cost_known"])
 
     def test_git_scan_is_cached_per_kst_day_and_alias_revision(self):
-        daily_scripts = Path(__file__).resolve().parents[2] / "mac/skills/daily/scripts"
+        daily_scripts = Path.home() / ".gjc/agent/skills/daily/scripts"
         sys.path.insert(0, str(daily_scripts))
         spec = importlib.util.spec_from_file_location("git_scan_test", SCRIPTS / "git-scan.py")
         scan = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(scan)
-        root = Path(__file__).resolve().parents[2] / ".gjc"
+        root = Path(__file__).resolve().parents[3] / ".gjc"
         with tempfile.TemporaryDirectory(dir=root) as directory:
             vault = Path(directory)
             aliases = vault / "aliases.yaml"
@@ -59,7 +59,7 @@ class AggregateTests(unittest.TestCase):
                 self.assertEqual(count.call_count, 4)
 
     def test_cutoffs_corrections_and_expiration(self):
-        root = Path(__file__).resolve().parents[2] / ".gjc"
+        root = Path(__file__).resolve().parents[3] / ".gjc"
         with tempfile.TemporaryDirectory(dir=root) as directory:
             vault = Path(directory)
             today = dt.date(2026, 12, 5)
@@ -78,6 +78,8 @@ class AggregateTests(unittest.TestCase):
                     return records[day]
             with patch.object(_day_inputs, "_store", return_value=Store()), patch.object(aggregate, "VAULT", vault):
                 agg, days, missing, _ = aggregate.collect(as_of=today)
+                self.assertNotIn(today.isoformat(), missing)
+                self.assertIn((today - dt.timedelta(days=1)).isoformat(), missing)
                 self.assertEqual(len(agg["A"]["dates_30"]), 1)
                 self.assertEqual(len(agg["A"]["dates_90"]), 3)
                 self.assertEqual(agg["A"]["sessions_30"], 1)
@@ -104,7 +106,24 @@ class AggregateTests(unittest.TestCase):
         with patch.object(aggregate, "hub", return_value=None):
             aggregate.write_dashboard({}, {"A": {}}, ["2026-12-01"], {}, stage, coverage_complete=False)
         self.assertIn("Coverage: partial", stage.writes[aggregate.DASHBOARD])
+        # Core lints generated project notes like any vault note: frontmatter date is required
+        self.assertRegex(stage.writes[aggregate.DASHBOARD], r"(?m)^date: \d{4}-\d{2}-\d{2}$")
         self.assertIn("unknown", stage.writes[aggregate.DASHBOARD])
+
+    def test_unregistered_outcome_names_are_unmapped_not_hub_lookups(self):
+        class Stage:
+            def __init__(self):
+                self.writes = {}
+            def write_text(self, path, text):
+                self.writes[path] = text
+        stage = Stage()
+        entry = {"dates_30": set(), "dates_90": {dt.date(2026, 11, 24), dt.date(2026, 12, 1)}, "sessions_30": 0,
+                 "cost_30": 0, "cost_known": True, "threads_30": 0, "last": dt.date(2026, 12, 1)}
+        with patch.object(aggregate, "hub", return_value=None) as hub:
+            aggregate.write_dashboard({"Area/Transition/_board": entry}, {"A": {}}, [], {}, stage,
+                                      coverage_complete=True)
+        hub.assert_called_once_with(aggregate.VAULT, "A", stage)
+        self.assertIn("- Area/Transition/_board: 2 day(s)", stage.writes[aggregate.DASHBOARD])
 
     def test_import_without_project_costs_preserves_count_as_unknown_cost(self):
         record = {"origin": "daily-import", "outcomes": {}, "coverage": {},

@@ -1858,6 +1858,13 @@ def test_index_projects_verified_history_and_withholds_changed_source(tmp_path, 
             workspace.refresh(lease)
             rows = workspace.connection.execute("SELECT text FROM chunks WHERE document_id=?", ("vault:" + topic_path,)).fetchall()
             assert any("Historic text" in row[0] for row in rows)
+            # an unchanged corpus and snapshot set reuses the published history verdicts instead of re-projecting
+            prepare_vault = index_module._prepare_vault
+            def reprojected(*_args, **_kwargs):
+                raise AssertionError("re-projected")
+            monkeypatch.setattr(index_module, "_prepare_vault", reprojected)
+            workspace.refresh(lease)
+            monkeypatch.setattr(index_module, "_prepare_vault", prepare_vault)
             source.write_text(text.replace("Original evidence", "Changed evidence"), encoding="utf-8")
             workspace.refresh(lease)
             rows = workspace.connection.execute("SELECT text FROM chunks WHERE document_id=?", ("vault:" + topic_path,)).fetchall()

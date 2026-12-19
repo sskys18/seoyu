@@ -128,8 +128,15 @@ ISO_TODAY=$(TZ=Asia/Seoul date +%F)
 # a failed job is still retried after the report went out (12:05, login), until it is done
 [ -f "$SENT" ] && [ -f "$KERNEL_SENT" ] && [ -f "$OCI_PUSHED" ] && [ -f "$DAILY_DONE" ] && [ -f "$CLEANUP_DONE" ] && [ -f "$UPDATE_DONE" ] && [ -f "$MO_DONE" ] && exit 0
 [ "$HOUR" -lt 6 ] && exit 0                         # boot/login before 06:00: leave it to the 06:00 run
-mkdir "$LOCK" 2>/dev/null || exit 0                 # another run in progress
-trap 'rmdir "$LOCK"' EXIT
+# another run in progress; a lock whose owner died (sleep, power loss, reboot) skips its EXIT trap and is reclaimed
+if ! mkdir "$LOCK" 2>/dev/null; then
+  LOCK_PID=$(cat "$LOCK/pid" 2>/dev/null)
+  [ -n "$LOCK_PID" ] && ps -p "$LOCK_PID" -o command= 2>/dev/null | grep -q auto_daily && exit 0
+  log "reclaiming stale lock (pid ${LOCK_PID:-none})"
+  rm -rf "$LOCK"; mkdir "$LOCK" 2>/dev/null || exit 0
+fi
+echo $$ > "$LOCK/pid"
+trap 'rm -rf "$LOCK"' EXIT
 for i in $(seq 1 30); do /usr/bin/curl -s -m 5 -o /dev/null https://api.github.com && break; sleep 10; done   # network after wake
 
 # 1. daily

@@ -70,7 +70,8 @@ def main():
             old = Decimal(str((previous.get("costs") or {}).get(name, 0)))
             if old >= 50 and cost >= old * 2:
                 spikes.append(f"{name}: ${old:.2f} -> ${cost:.2f}")
-    lines = ["---", "type: project", "title: Pending Effort Changes", "aliases: []", "tags: []", "---", "",
+    generated = datetime.now(ZoneInfo("Asia/Seoul")).date().isoformat()
+    lines = ["---", "type: project", "title: Pending Effort Changes", f"date: {generated}", "aliases: []", "tags: []", "---", "",
              "# Pending Effort Changes", "", "Owner review required; no automatic status changes.", ""]
     for title, values in (("Unmapped observations", [f"{name}: {count} day(s)" for name, count in sorted(unmapped.items())]),
                           ("Missing hubs", missing), ("Owner status changes", transitions), ("Cost spikes", spikes)):

@@ -58,12 +58,18 @@ def collect(*, as_of=None, provisional=None):
 
 
 def write_dashboard(agg, meta, missing, unknown, stage, *, coverage_complete):
-    lines = ["---", "type: project", "title: Effort Dashboard", "aliases: []", "tags: []", "---", "",
+    generated = datetime.now(ZoneInfo("Asia/Seoul")).date().isoformat()
+    lines = ["---", "type: project", "title: Effort Dashboard", f"date: {generated}", "aliases: []", "tags: []", "---", "",
              "# Effort Dashboard", "", "Observed activity, not effort status. Costs are estimates, not bills.",
              f"Coverage: {'complete' if coverage_complete else 'partial'}. Missing day inputs: {len(missing)}. Counts may be partial.", "",
              "| Effort | 30d active dates | 90d active dates | Session-days (30d) | Estimate (30d) | Last |",
              "| --- | ---: | ---: | ---: | ---: | --- |"]
-    for name in sorted(set(meta) | set(agg)):
+    # outcome headings that are not registered efforts (renamed or free-form) are observations, not dashboard rows
+    unknown = dict(unknown)
+    for name, entry in agg.items():
+        if name not in meta:
+            unknown[name] = unknown.get(name, 0) + len(entry["dates_90"])
+    for name in sorted(meta):
         entry = agg.get(name)
         path = hub(VAULT, name, stage)
         label = f"[[{path.relative_to(VAULT).with_suffix('').as_posix()}\\|{name}]]" if path else name

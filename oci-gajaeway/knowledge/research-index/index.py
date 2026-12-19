@@ -2460,6 +2460,16 @@ def _make_corpus_receipt(
     }
 
 
+def _history_snapshot_sha256(connection: sqlite3.Connection) -> str:
+    """Digest of the content-addressed source snapshots that history bindings resolve against."""
+    digest = hashlib.sha256()
+    for row in connection.execute(
+        "SELECT input_digest,payload_json FROM source_snapshots ORDER BY input_digest"
+    ):
+        digest.update(_canonical_json([row[0], row[1]]).encode("utf-8") + b"\n")
+    return digest.hexdigest()
+
+
 def _inventory_cache_value(
     inventory: Mapping[str, Any],
     lease: Any,
@@ -2550,9 +2560,17 @@ def refresh(
                 native_coverage,
                 native_signature,
             )
-            # History needs a live closure check even when the corpus fingerprint is unchanged.
+            # A history verdict reads the vault and native corpus (both in the receipt) and the stored source
+            # snapshots; it is reusable only while the snapshot set it was computed against is unchanged.
             has_history = connection.execute("SELECT 1 FROM coverage WHERE scope='vault-history-verification' LIMIT 1").fetchone() is not None
-            if current_receipt == cached_receipt and not has_history:
+            recorded_history = connection.execute(
+                "SELECT value FROM metadata WHERE key='history_snapshot_sha256'"
+            ).fetchone()
+            history_current = not has_history or (
+                recorded_history is not None
+                and recorded_history[0] == _history_snapshot_sha256(connection)
+            )
+            if current_receipt == cached_receipt and history_current:
                 connection.execute("PRAGMA foreign_keys=ON")
                 if connection.execute("PRAGMA foreign_keys").fetchone()[0] != 1:
                     raise IndexFailure("index_foreign_keys_unavailable")
@@ -2660,6 +2678,11 @@ def refresh(
                     vault_inventory, lease, policy_sha256, alias_hash
                 ),
             ),
+        )
+        connection.execute(
+            "INSERT INTO metadata(key,value) VALUES('history_snapshot_sha256',?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (_history_snapshot_sha256(connection),),
         )
         if not _source_inventory_stable(core, root, vault_inventory, alias_hash):
             raise IndexFailure("vault_source_changed_before_publish")
