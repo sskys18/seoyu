@@ -3,8 +3,8 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 const PROFILE = JSON.parse(readFileSync(process.env.SEOYU_PROFILE, 'utf8'));
-if (!Number.isInteger(PROFILE.owner_chat_id)) throw new Error('missing profile key: owner_chat_id');
-export const OWNER_ID = PROFILE.owner_chat_id;
+if (typeof PROFILE.owner_chat_id !== 'string' || !/^[1-9][0-9]*$/.test(PROFILE.owner_chat_id)) throw new Error('missing profile key: owner_chat_id');
+export const OWNER_ID = Number(PROFILE.owner_chat_id);
 const MAX_AGE_S = 3600;
 
 // https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app

@@ -59,9 +59,6 @@
         "$ref": "#/$defs/chatId"
       }
     },
-    "jobs_chat_id": {
-      "$ref": "#/$defs/chatId"
-    },
     "oci_ssh_target": {
       "type": "string",
       "pattern": "^[a-z_][a-z0-9_-]*@[A-Za-z0-9.-]+$"
@@ -97,7 +94,8 @@
       "uniqueItems": true,
       "items": {
         "$ref": "#/$defs/absPath"
-      }
+      },
+      "description": "Mac directories holding the owner's repositories (Daily scans them; Mac dispatch may open sessions inside them)."
     },
     "slack_team": {
       "type": "string",
@@ -131,13 +129,6 @@
     "telegram_data_root": {
       "$ref": "#/$defs/absPath"
     },
-    "jobs_state_path": {
-      "$ref": "#/$defs/absPath"
-    },
-    "jobs_monitor_name": {
-      "type": "string",
-      "minLength": 1
-    },
     "oci_ssh_key": {
       "$ref": "#/$defs/absPath",
       "description": "SSH private key file for oci_ssh_target."
@@ -160,6 +151,20 @@
         "minLength": 1
       },
       "description": "Directories whose session titles and prompts are never collected."
+    },
+    "mac_home": {
+      "$ref": "#/$defs/absPath",
+      "description": "Owner's home directory on the Mac; OCI jobs resolve ~ in Mac paths against it."
+    },
+    "git_authors": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "git --author patterns that identify the owner's local commits."
     }
   }
 }

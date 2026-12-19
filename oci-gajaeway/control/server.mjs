@@ -22,11 +22,7 @@ const TOKEN = readFileSync(join(GATEWAY_HOME, 'secrets/telegram-token'), 'utf8')
 const GATEWAY_DB = join(GATEWAY_HOME, 'gateway.db');
 const GAJAEWAY = join(GATEWAY_HOME, '../gajaeway/bin/gajaeway');
 const TG_DB = join(TELEGRAM_DATA_ROOT, 'data/tg.db');
-const JOBS_CHAT = requiredString('jobs_chat_id');
 const WS = join(GATEWAY_HOME, 'workspace');
-const JOBS_STATE = requiredString('jobs_state_path');
-const JOBS_MONITOR_NAME = requiredString('jobs_monitor_name');
-const DIGEST_RUNS = join(WS, 'data/x/runs');
 const ACTION_LOG = join(WS, 'data/control/actions.jsonl');
 const PAGE = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'index.html'));
 
@@ -39,8 +35,6 @@ function run(cmd, args, cwd) {
   return new Promise((resolve) => execFile(cmd, args, { cwd, timeout: 60_000, maxBuffer: 1 << 20 },
     (err, stdout, stderr) => resolve({ ok: !err, out: String(stdout).trim().slice(-600), err: String(stderr || err?.message || '').trim().slice(-600) })));
 }
-
-const kstDate = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
 
 async function alertmanager() {
   const r = await fetch('http://127.0.0.1:9093/api/v2/alerts?active=true&silenced=false', { signal: AbortSignal.timeout(5000) });
@@ -63,21 +57,9 @@ async function status() {
     `select m.name name, f.code code, substr(f.detail, 1, 160) detail, f.failed_at at
        from monitor_failures f join monitor_events e using (event_id) join monitors m using (monitor_id)
       where f.failed_at >= ? and f.code <> 'operator_settled' order by f.failed_at desc limit 10`, since);
-  const digest = await run('python3', ['x/run_digest.py', 'status', '--data-root', join(DIGEST_RUNS, kstDate())], WS);
   let alerts;
   try { alerts = { ok: true, items: await alertmanager() }; } catch (e) { alerts = { ok: false, error: String(e.message) }; }
-  return { monitors, failed, recentFailures, digest: { date: kstDate(), ok: digest.ok, out: digest.out || digest.err }, alerts };
-}
-
-function jobs() {
-  const cursor = JSON.parse(readFileSync(JOBS_STATE, 'utf8')).last_msg_id;
-  const posts = query(TG_DB,
-    `select msg_id id, date ts, substr(text, 1, 200) text from messages
-      where chat_id = ? and text like '#job%' and text not like '#job-%' order by msg_id desc limit 20`, JOBS_CHAT);
-  const last = query(GATEWAY_DB,
-    `select e.stage stage, e.fired_at at from monitor_events e join monitors m using (monitor_id)
-      where m.name = ? order by e.fired_at desc limit 1`, JOBS_MONITOR_NAME)[0] ?? null;
-  return { cursor, pending: posts.filter((p) => p.id > cursor).length, posts, last };
+  return { monitors, failed, recentFailures, alerts };
 }
 
 async function action(body) {
@@ -92,7 +74,7 @@ async function action(body) {
   return { ok: true, out: r.out };
 }
 
-const VIEWS = { status, jobs };
+const VIEWS = { status };
 
 function send(res, code, type, body) {
   res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });

@@ -32,7 +32,6 @@
 <body>
 <nav>
   <button data-tab="status" class="on">상태</button>
-  <button data-tab="jobs">Jobs</button>
 </nav>
 <div id="err"></div>
 <main id="view"><div class="muted">불러오는 중…</div></main>
@@ -65,14 +64,8 @@ const R = {
     const recent = s.recentFailures.length ? s.recentFailures.map((f) => `<div class="card"><b>${esc(f.name)}</b> ${esc(f.code)}<div class="muted">${kst(f.at)} · ${esc(f.detail)}</div></div>`).join('') : '<div class="ok">없음</div>';
     return `<h2>🚨 알림</h2>${alerts}
       <h2>⛔ 막힌 실행 (조치 필요)</h2>${failed}
-      <h2>📰 다이제스트 ${esc(s.digest.date)}</h2><div class="card"><pre>${esc(s.digest.out)}</pre></div>
       <h2>🩺 모니터 (24시간)</h2><table><tr><td class="muted">이름</td><td class="n muted">전달</td><td class="n muted">조용</td><td class="n muted">실패</td></tr>${mon}</table>
       <h2>⚠️ 최근 실패 기록</h2>${recent}`;
-  },
-  jobs(j) {
-    const last = j.last ? `${esc(j.last.stage)} · ${kst(j.last.at)}` : '기록 없음';
-    return `<h2>💼 작업</h2><div class="card">커서 msg ${j.cursor} · 미처리 <span class="${j.pending ? 'bad' : 'ok'}">${j.pending}건</span><div class="muted">마지막 캡처 실행: ${last}</div></div>
-      <h2>최근 공고</h2>` + j.posts.map((p) => `<div class="card ${p.id > j.cursor ? '' : 'muted'}">${esc(p.text)}<div class="muted">msg ${p.id} · ${kst(p.ts)}${p.id > j.cursor ? ' · 미처리' : ''}</div></div>`).join('');
   },
 };
 

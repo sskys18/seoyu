@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 const profileDir = mkdtempSync(join(tmpdir(), 'seoyu-control-test-'));
 process.env.SEOYU_PROFILE = join(profileDir, 'profile.json');
-writeFileSync(process.env.SEOYU_PROFILE, JSON.stringify({ owner_chat_id: 1000000001 }));
+writeFileSync(process.env.SEOYU_PROFILE, JSON.stringify({ owner_chat_id: '1000000001' }));
 const { verifyInitData, isOwner, monitorSummary, parseAction, escapeHtml, OWNER_ID } = await import('./lib.mjs');
 
 const TOKEN = '123456:TEST-token-for-unit-tests-only-xxxxxx';
