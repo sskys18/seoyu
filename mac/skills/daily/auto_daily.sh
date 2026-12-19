@@ -55,7 +55,7 @@ D="$V/.gjc/evidence/daily-auto"; mkdir -p "$D"
 U="$HOME/.gjc/evidence/update-auto"; mkdir -p "$U"
 MO="$HOME/.gjc/evidence/mo-auto"; mkdir -p "$MO"
 TODAY=$(TZ=Asia/Seoul date +%y%m%d); HOUR=$((10#$(TZ=Asia/Seoul date +%H)))
-REPORT_DATE=$(/opt/homebrew/bin/python3 -c 'from datetime import datetime, timedelta; import sys; print((datetime.strptime(sys.argv[1], "%y%m%d") - timedelta(days=1)).strftime("%y%m%d"))' "$TODAY")
+REPORT_DATE=$(python3 -c 'from datetime import datetime, timedelta; import sys; print((datetime.strptime(sys.argv[1], "%y%m%d") - timedelta(days=1)).strftime("%y%m%d"))' "$TODAY")
 LOG="$D/$TODAY.log"; LOCK="$D/lock"
 : "${SEOYU_PROFILE:?SEOYU_PROFILE is required}"
 : "${SEOYU_ROOT:?SEOYU_ROOT is required}"
@@ -70,7 +70,7 @@ tg() {  # tg <text> [html]; returns the Telegram response body
 deliver() {  # deliver <name> <marker> <text> [critical] [html]: persist the acknowledged message identity before the marker
   local response
   response=$(tg "$3" "${5:-}") || { log "$1 telegram delivery unconfirmed"; return 0; }
-  if printf '%s' "$response" | /opt/homebrew/bin/python3 -c '
+  if printf '%s' "$response" | python3 -c '
 import json, os, sys, tempfile
 path, chat, critical, date = sys.argv[1:]
 data = json.load(sys.stdin)
@@ -96,7 +96,7 @@ finally: os.close(fd)
   return 0
 }
 delivery_confirmed() {
-  /opt/homebrew/bin/python3 -c '
+  python3 -c '
 import json, os, stat, sys
 path, chat, date = sys.argv[1:]
 try:
@@ -177,7 +177,7 @@ JOBS=("작업 기록=$DAILY_DONE:$SUM:$LOG" "업데이트=$UPDATE_DONE:$USUM:$UP
 report() { DAILY_REPORT_VAULT="$V" DAILY_REPORT_DATE="$REPORT_DATE" "$SEOYU_ROOT/var/knowledge/runtime/venv/bin/python" "$RENDER" "$@"; }  # HTML report from committed day inputs
 daily_verified() { [ -f "$DAILY_DONE" ] && DAILY_REPORT_VAULT="$V" DAILY_REPORT_DATE="$REPORT_DATE" "$SEOYU_ROOT/var/knowledge/runtime/venv/bin/python" "$RENDER" --check-daily; }
 if [ ! -f "$SENT" ] && delivery_confirmed "$SENT.receipt.json"; then
-  if [ "$(/opt/homebrew/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("critical") is True)' "$SENT.receipt.json")" = True ]; then
+  if [ "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("critical") is True)' "$SENT.receipt.json")" = True ]; then
     printf '%s\n' 'critical' > "$SENT"
   else
     touch "$SENT"
@@ -216,7 +216,7 @@ fi
 if [ -f "$SENT" ] && [ ! -f "$OCI_PUSHED" ] && delivery_confirmed "$SENT.receipt.json"; then
   DAILY_STATUS=failed
   if daily_verified; then DAILY_STATUS=ok; fi
-  /opt/homebrew/bin/python3 - "$ISO_TODAY" "$DAILY_STATUS" "$UPDATE_DONE" "$MO_DONE" > "$OCI_MARKER" <<'PY'
+  python3 - "$ISO_TODAY" "$DAILY_STATUS" "$UPDATE_DONE" "$MO_DONE" > "$OCI_MARKER" <<'PY'
 import json, os, sys
 date, daily, *done = sys.argv[1:]
 jobs = {"daily": daily, **{name: "ok" if os.path.isfile(path) else "failed" for name, path in zip(("update", "mo"), done)}}
