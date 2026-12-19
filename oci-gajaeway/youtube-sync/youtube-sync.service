@@ -1,0 +1,12 @@
+[Unit]
+Description=youtube-sync: new subscription uploads into a private playlist
+After=network-online.target
+
+[Service]
+# YouTube's /shorts/ HEAD reply carries ~18 KB of headers (2026-12), over Node's 16 KB default (UND_ERR_HEADERS_OVERFLOW).
+ExecStart=/usr/bin/node --no-warnings --max-http-header-size=65536 %h/.gajaeway/workspace/youtube-sync/sync.mjs serve
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=default.target

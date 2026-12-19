@@ -1,0 +1,6 @@
+[Unit]
+Description=Write gajae-way health metrics for node_exporter
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /home/ubuntu/.gajaeway/workspace/ops/health-metrics.py

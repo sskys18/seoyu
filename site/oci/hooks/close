@@ -1,0 +1,15 @@
+#!/bin/bash
+# Fence blog traffic: stop the blog nginx unit (systemd returns only when its cgroup is empty, so no worker of any
+# earlier config survives) and start it again, which always installs closed.conf first (ExecStartPre).
+set -euo pipefail
+export XDG_RUNTIME_DIR=/run/user/$(id -u)
+CG=$(systemctl --user show -p ControlGroup --value sb-blog-nginx)
+systemctl --user stop sb-blog-nginx
+if [ -n "$CG" ] && [ -e "/sys/fs/cgroup$CG" ]; then
+  procs=$(cat "/sys/fs/cgroup$CG/cgroup.procs")   # fails the hook if unreadable
+  [ -z "$procs" ] || { echo "blog nginx cgroup not empty after stop" >&2; exit 1; }
+fi
+rc=0; pgrep -u "$(id -u)" -f '^nginx: .*sb-site/nginx/live.conf' >/dev/null || rc=$?
+[ "$rc" = 1 ] || { echo "blog nginx process survived stop or lookup failed (pgrep rc=$rc)" >&2; exit 1; }
+systemctl --user start sb-blog-nginx
+[ "$(curl -s -o /dev/null -m 5 -w '%{http_code}' http://127.0.0.1:8095/ || true)" = 503 ]

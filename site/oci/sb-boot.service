@@ -1,0 +1,11 @@
+[Unit]
+Description=Reopen the Vault blog after boot only if the committed generation verifies
+Wants=sb-blog-nginx.service
+After=sb-blog-nginx.service
+
+[Service]
+Type=oneshot
+ExecStart=/home/ubuntu/sb-site/app/sb-publish boot
+
+[Install]
+WantedBy=default.target

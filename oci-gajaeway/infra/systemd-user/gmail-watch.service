@@ -1,0 +1,6 @@
+[Unit]
+Description=gmail-watch: renew the Gmail push watch (it expires after 7 days)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 %h/.gajaeway/workspace/ops/gmail.py watch

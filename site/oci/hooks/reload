@@ -1,0 +1,5 @@
+#!/bin/bash
+set -euo pipefail
+export XDG_RUNTIME_DIR=/run/user/$(id -u)
+"$(dirname "$0")/swap" "$SB_NGINX_CONF"
+for i in $(seq 30); do [ "$(curl -s -o /dev/null -m 5 -w '%{http_code}' http://127.0.0.1:8095/ || true)" = 200 ] && exit 0; sleep 0.5; done; exit 1

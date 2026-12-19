@@ -1,0 +1,6 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Fake canary secrets that knowledge tests feed in to prove redaction"
+regexes = ['''PRIVATE_CANARY_123456''']

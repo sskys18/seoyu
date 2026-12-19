@@ -1,0 +1,26 @@
+#!/bin/bash
+# swap <config>: install a blog nginx config, test it unprivileged, reload, and return only once the master's only
+# children are workers started after the reload (old workers drain up to worker_shutdown_timeout 15s, and a worker
+# respawned before the reload counts as old). Never writes into a generation directory.
+set -euo pipefail
+export XDG_RUNTIME_DIR=/run/user/$(id -u)
+N=/home/ubuntu/sb-site/nginx
+for i in $(seq 30); do systemctl --user is-active -q sb-blog-nginx && break; sleep 1; done
+systemctl --user is-active -q sb-blog-nginx
+MASTER=$(cat "$N/nginx.pid")
+install -m 644 "$1" "$N/live.next.conf"
+/usr/sbin/nginx -t -q -c "$N/live.next.conf" -e "$N/error.log"
+mv "$N/live.next.conf" "$N/live.conf"
+MARK=$(awk '{print $22}' /proc/self/stat)   # start time (clock ticks since boot) of this moment
+sleep 0.05
+systemctl --user reload sb-blog-nginx
+for i in $(seq 40); do
+  old=0; new=0
+  for p in $(pgrep -P "$MASTER"); do
+    st=$(awk '{print $22}' "/proc/$p/stat" 2>/dev/null) || continue
+    if [ "$st" -le "$MARK" ]; then old=1; else new=1; fi
+  done
+  [ "$old" = 0 ] && [ "$new" = 1 ] && exit 0
+  sleep 0.5
+done
+echo "old blog nginx workers still alive after 20 s" >&2; exit 1

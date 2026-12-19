@@ -1,0 +1,7 @@
+{
+  "schema": "knowledge/1",
+  "topic_path": "Wiki/Crypto/Bridge.md",
+  "source_path": "Resource/Crypto/26-10/261018_bridge.md",
+  "topic_note": "---\ntype: topic\ntitle: Bridge\ndate: 2026-10-18\naliases: []\ntags: [crypto/bridge]\nmocs: [MOC/크립토.md]\nprojects: []\ndate_compiled: null\ncompiled_from: []\nsummary_hash: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\ninput_digest: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n---\n# Bridge\n\n## Scope\nThis topic covers guarded bridge maintenance windows.\n\n<!-- knowledge:current:start -->\n<!-- knowledge:current:end -->\n<!-- knowledge:history:start -->\n<!-- knowledge:history:end -->\n",
+  "source_note": "---\ntype: capture\ntitle: Bridge maintenance\ndate: 2026-10-18\naliases: []\ntags: [crypto/bridge]\ntopics:\n  - Wiki/Crypto/Bridge.md\nsource: https://example.invalid/bridge-maintenance\norigin: manual/bridge\nkind: article\n---\n# Bridge maintenance\n\n## Evidence\nThe maintenance window lasts 37 minutes.\n"
+}

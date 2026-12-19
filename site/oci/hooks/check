@@ -1,0 +1,25 @@
+#!/bin/bash
+# Allow/deny assertions against the live blog origin; prints a JSON array of failures.
+exec /usr/bin/python3 - "$SB_ORIGIN" <<'PY'
+import json, sys, time, urllib.error, urllib.request
+origin, failures = sys.argv[1], []
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args): return None
+opener = urllib.request.build_opener(NoRedirect)
+def code(path):
+    for _ in range(5):
+        try: status = opener.open(origin + path, timeout=15).status
+        except urllib.error.HTTPError as exc: status = exc.code
+        if status not in (502, 503): return status
+        time.sleep(0.5)
+    return status
+for path in ['/', '/index.xml', '/favicon.ico', '/reader.css', '/reader.js', '/search.json']:
+    if code(path) != 200: failures.append(f'allow {path}')
+with opener.open(origin + '/', timeout=15) as response:
+    if response.headers.get_content_type() != 'text/html' or b'data-reader' not in response.read(1024):
+        failures.append('static reader HTML')
+for path in ['/.fs/index.md', '/.config', '/.fs', '/.tooling', '/.client/client.js', '/.fs/Library/Std/Plugs/index.plug.js',
+             '/.fs/', '/.config/x', '/.tooling/x', '/.dashboard', '/.auth', '/.setup', '/service_worker.js', '/.fs/Library/Std/Config.md', '/.export.json']:
+    if code(path) != 404: failures.append(f'deny {path}')
+print(json.dumps(failures))
+PY

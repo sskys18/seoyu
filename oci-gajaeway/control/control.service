@@ -1,0 +1,11 @@
+[Unit]
+Description=control: owner dashboard mini app (read-only except confirmed retry/settle)
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/node --no-warnings @SEOYU_ROOT@/oci-gajaeway/control/server.mjs
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=default.target

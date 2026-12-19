@@ -1,0 +1,825 @@
+#analytics {
+  display: grid;
+  gap: var(--s2, .75rem);
+  min-width: 0;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+#analytics *,
+#analytics *::before,
+#analytics *::after {
+  box-sizing: border-box;
+}
+
+#analytics [hidden] {
+  display: none !important;
+}
+
+#analytics .usage-dashboard {
+  display: grid;
+  gap: var(--s3, 1rem);
+  min-width: 0;
+}
+
+#analytics .usage-controls {display:grid;grid-template-columns:1fr auto;gap:.6rem;padding:.5rem 0}
+#analytics .usage-control-row .usage-control-group {padding:3px;gap:2px;background:var(--surface);border-radius:10px}
+#analytics .usage-control-group .usage-choice {border:0;border-radius:7px;padding-inline:.8rem;background:transparent;white-space:nowrap}
+#analytics .usage-control-group .usage-choice[aria-pressed=true] {background:var(--primary);color:var(--bg)}
+
+#analytics .usage-control-row,
+#analytics .usage-control-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s1, .5rem);
+  min-width: 0;
+}
+
+#analytics .usage-control-row {
+  justify-content: space-between;
+}
+
+#analytics .usage-choice,
+#analytics .usage-sort-choice,
+#analytics .usage-close,
+#analytics .usage-day-select {
+  min-width: 44px;
+  min-height: 44px;
+  padding: .45rem .75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius, 4px);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--small, .875rem);
+  cursor: pointer;
+}
+
+#analytics .usage-choice[aria-pressed="true"],
+#analytics .usage-sort-choice[aria-pressed="true"],
+#analytics .usage-day-select[aria-pressed="true"] {
+  border-color: var(--primary);
+  background: var(--selected, var(--surface));
+  color: var(--selected-ink, var(--primary));
+  font-weight: 700;
+}
+
+#analytics .usage-choice:hover,
+#analytics .usage-sort-choice:hover,
+#analytics .usage-close:hover,
+#analytics .usage-day-select:hover,
+#analytics .usage-top-link:hover,
+#analytics .usage-daily-link:hover,
+#analytics .usage-rank-button:hover {
+  border-color: var(--primary);
+}
+
+#analytics .usage-custom-dates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s1, .5rem);
+  width: min(100%, 22rem);
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--small, .875rem);
+}
+
+#analytics .usage-date-field {
+  display: grid;
+  gap: .2rem;
+  min-width: 0;
+}
+
+#analytics .usage-custom-dates input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: .4rem .5rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius, 4px);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+#analytics .usage-range-description {
+  grid-column:1/-1;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--small, .875rem);
+  text-align: left;
+}
+
+#analytics .usage-range-description.usage-range-error {
+  color: var(--danger, #b3261e);
+  font-weight: 700;
+}
+
+#analytics .usage-tabs {
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap: .25rem;
+  border-bottom: 1px solid var(--line);
+}
+
+#analytics .usage-tabs a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: .4rem .2rem;
+  white-space:nowrap;
+  border-bottom: 3px solid transparent;
+  color: var(--muted);
+  font-size: var(--small, .875rem);
+  text-decoration: none;
+}
+
+#analytics .usage-tabs a:hover,
+#analytics .usage-tabs a[aria-current="page"] {
+  border-bottom-color: var(--primary);
+  color: var(--text);
+}
+
+#analytics .usage-tabs a[aria-current="page"] {
+  font-weight: 700;
+}
+
+#analytics .usage-panel {
+  min-width: 0;
+}
+
+#analytics .usage-panel > h2 {
+  margin-top: var(--s3, 1rem);
+}
+
+#analytics .usage-panel-content {
+  display: grid;
+  gap: var(--s3, 1rem);
+  min-width: 0;
+}
+
+#analytics .usage-kpis,
+#analytics .usage-summary-grid,
+#analytics .usage-comparison-grid,
+#analytics .usage-platform-grid,
+#analytics .usage-overview-lists {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: var(--s2, .75rem);
+  min-width: 0;
+}
+
+#analytics .usage-kpi,
+#analytics .usage-summary-metric,
+#analytics .usage-comparison-card,
+#analytics .usage-platform-card,
+#analytics .usage-block,
+#analytics .usage-session {
+  min-width: 0;
+  padding: var(--s2, .75rem);
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+
+#analytics .usage-kpi-label,
+#analytics .usage-kpi-note,
+#analytics .usage-muted,
+#analytics .usage-chart-note,
+#analytics .usage-note-label {
+  color: var(--muted);
+  font-size: var(--small, .875rem);
+}
+
+#analytics .usage-kpi-label {
+  margin: 0 0 .4rem;
+  font-weight: 700;
+}
+
+#analytics .usage-kpi-value {
+  display: block;
+  white-space:nowrap;
+  font-size: clamp(1.25rem, 10cqi, 2rem);
+  line-height: 1.2;
+}
+
+#analytics .usage-kpi-note {
+  margin: .45rem 0 0;
+  line-height: 1.45;
+}
+
+#analytics .usage-block {
+  padding: var(--s3, 1rem);
+}
+
+#analytics .usage-block > h3 {
+  margin-top: 0;
+}
+
+#analytics .usage-block > .usage-muted:first-of-type {
+  margin-top: -.25rem;
+}
+
+#analytics .usage-trend-block {
+  overflow: hidden;
+}
+
+#analytics .usage-sort-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+  min-width: 0;
+  margin-block: var(--s2, .75rem);
+}
+
+#analytics .usage-sort-choice {
+  min-height: 40px;
+  padding-inline: .65rem;
+}
+
+#analytics .usage-chart-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  padding-bottom: .25rem;
+}
+
+#analytics .usage-chart {
+  display: flex;
+  align-items: stretch;
+  gap: .25rem;
+  width: max-content;
+  min-width: 100%;
+  min-height: 175px;
+  padding: .5rem 0 0;
+  border-bottom: 1px solid var(--control);
+}
+
+#analytics .usage-chart-day {
+  display: flex;
+  flex: 1 0 2.35rem;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-end;
+  min-width: 2.35rem;
+  min-height: 160px;
+  padding: 0 .2rem;
+  border: 0;
+  border-radius: var(--radius, 4px) var(--radius, 4px) 0 0;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+#analytics .usage-chart-day:hover,
+#analytics .usage-chart-day:focus-visible,
+#analytics .usage-chart-day.is-selected {
+  background: var(--surface);
+}
+
+#analytics .usage-chart-bar {
+  display: block;
+  width: 100%;
+  height: var(--usage-bar-height, 0%);
+  min-height: 0;
+  border-radius: 3px 3px 0 0;
+  background: var(--primary);
+}
+
+#analytics .usage-chart-day.is-partial .usage-chart-bar {
+  background-image: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--bg) 45%, transparent) 4px 6px);
+}
+
+#analytics .usage-chart-day.is-unavailable .usage-chart-bar {
+  min-height: 0;
+  border: 0;
+  background: transparent;
+}
+
+#analytics .usage-chart-day.is-unavailable::before {
+  display: block;
+  height: 2px;
+  border-top: 2px dashed var(--control);
+  content: "";
+}
+
+#analytics .usage-chart-label {
+  display: block;
+  min-height: 2rem;
+  padding-top: .35rem;
+  color: var(--muted);
+  font-size: .75rem;
+  text-align: center;
+}
+
+#analytics .usage-chart-note {
+  margin: .5rem 0 0;
+}
+
+#analytics .usage-top-list {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+#analytics .usage-top-link,
+#analytics .usage-daily-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2, .75rem);
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: .5rem 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+#analytics .usage-top-link:last-child {
+  border-bottom: 0;
+}
+
+#analytics .usage-top-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: .25rem .75rem;
+  min-width: 0;
+  color: var(--text);
+  font-size: var(--small, .875rem);
+  text-align: right;
+}
+
+#analytics .usage-name-line {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: .5rem;
+  min-width: 0;
+}
+
+#analytics .usage-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 700;
+}
+
+#analytics .usage-model-swatch {
+  flex: 0 0 .75rem;
+  width: .75rem;
+  height: .75rem;
+  margin-top: .3rem;
+  border-radius: 50%;
+  background: var(--usage-model-color, var(--primary));
+}
+
+#analytics .usage-comparison-grid {
+  margin-top: var(--s2, .75rem);
+}
+
+#analytics .usage-comparison-card h4 {
+  margin: 0 0 .4rem;
+  font: 700 var(--small, .875rem)/1.4 system-ui, sans-serif;
+}
+
+#analytics .usage-comparison-card strong {
+  display: block;
+  font-size: 1.3rem;
+  overflow-wrap: anywhere;
+}
+
+#analytics .usage-comparison-card p {
+  margin: .35rem 0 0;
+  font-size: var(--small, .875rem);
+}
+
+#analytics .usage-comparison[hidden] {
+  display: none;
+}
+
+#analytics .usage-daily-drilldown {
+  position: relative;
+  border-color: var(--primary);
+}
+
+#analytics .usage-close {
+  position: absolute;
+  top: var(--s2, .75rem);
+  right: var(--s2, .75rem);
+  min-height: 40px;
+  color: var(--primary);
+}
+
+#analytics .usage-daily-drilldown > h3 {
+  max-width: calc(100% - 9rem);
+}
+
+#analytics .usage-summary-grid {
+  margin-block: var(--s2, .75rem);
+}
+
+#analytics .usage-summary-metric {
+  display: grid;
+  align-content: start;
+  gap: .3rem;
+}
+
+#analytics .usage-summary-metric strong {
+  overflow-wrap: anywhere;
+  font-size: 1.1rem;
+}
+
+#analytics .usage-summary-metric small {
+  color: var(--muted);
+  font-size: var(--small, .875rem);
+}
+
+#analytics .usage-daily-splits {
+  min-width: 0;
+  margin-top: var(--s2, .75rem);
+}
+
+#analytics .usage-daily-splits h4,
+#analytics .usage-component-group h4,
+#analytics .usage-rate-list h4,
+#analytics .usage-coverage h5,
+#analytics .usage-component-group h5 {
+  margin: var(--s2, .75rem) 0 .35rem;
+  font-size: var(--small, .875rem);
+}
+
+#analytics .usage-list-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s2, .75rem);
+  flex-wrap: wrap;
+}
+
+#analytics .usage-list-heading > p {
+  flex: 1 1 18rem;
+  min-width: 0;
+  margin: 0;
+}
+
+#analytics .usage-rank-list {
+  display: grid;
+  gap: var(--s1, .5rem);
+  min-width: 0;
+}
+
+#analytics .usage-rank-item {
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+
+#analytics .usage-rank-item.is-selected {
+  border-color: var(--primary);
+}
+
+#analytics .usage-rank-button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s2, .75rem);
+  width: 100%;
+  min-width: 0;
+  min-height: 56px;
+  padding: var(--s2, .75rem);
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+#analytics .usage-rank-stats {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+  gap: .5rem;
+  min-width: 0;
+}
+
+#analytics .usage-labeled-value {
+  display: grid;
+  gap: .15rem;
+  min-width: 0;
+}
+
+#analytics .usage-labeled-value > span:first-child {
+  color: var(--muted);
+  font-size: .78rem;
+  line-height: 1.3;
+}
+
+#analytics .usage-labeled-value strong {
+  overflow-wrap: anywhere;
+  font-size: var(--small, .875rem);
+}
+
+#analytics .usage-expand-label {
+  grid-column: 1 / -1;
+  color: var(--primary);
+  font-size: var(--small, .875rem);
+}
+
+#analytics .usage-detail {
+  min-width: 0;
+  padding: var(--s2, .75rem);
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+#analytics .usage-detail-block {
+  margin: 0;
+  padding: var(--s2, .75rem) 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+}
+
+#analytics .usage-detail-block:last-child {
+  border-bottom: 0;
+}
+
+#analytics .usage-detail-block > h3 {
+  margin: 0 0 .25rem;
+  font: 700 var(--small, .875rem)/1.4 system-ui, sans-serif;
+}
+
+#analytics .usage-detail-block > p {
+  margin: .2rem 0 .5rem;
+}
+
+#analytics .usage-daily-list,
+#analytics .usage-session-list,
+#analytics .usage-rate-list {
+  display: grid;
+  gap: .25rem;
+  min-width: 0;
+}
+
+#analytics .usage-daily-item {
+  display: grid;
+  grid-template-columns: minmax(6rem, .8fr) minmax(0, 1fr);
+  align-items: start;
+  gap: .4rem .75rem;
+  min-width: 0;
+  padding: .4rem 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--small, .875rem);
+}
+
+#analytics .usage-daily-item:last-child {
+  border-bottom: 0;
+}
+
+#analytics .usage-daily-item > :last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+#analytics .usage-daily-item .usage-name-line {
+  justify-self: start;
+}
+
+#analytics .usage-component-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--s2, .75rem);
+  min-width: 0;
+}
+
+#analytics .usage-component-group {
+  min-width: 0;
+}
+
+#analytics .usage-component-group > p {
+  margin: .35rem 0 0;
+}
+
+#analytics .usage-projection-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .35rem 1rem;
+}
+
+#analytics .usage-projection-value strong {
+  font-size: clamp(1.5rem, 5vw, 2rem);
+}
+
+#analytics .usage-platform-card h4 {
+  margin-top: 0;
+}
+
+#analytics .usage-platform-card h5 {
+  margin: var(--s2, .75rem) 0 .35rem;
+  font-size: var(--small, .875rem);
+}
+
+#analytics .usage-platform-totals {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s2, .75rem);
+  margin-bottom: var(--s2, .75rem);
+}
+
+#analytics .usage-platform-card .usage-component-group > p {
+  margin: .35rem 0 0;
+}
+
+#analytics .usage-coverage {
+  margin-top: var(--s2, .75rem);
+  padding-top: var(--s2, .75rem);
+  border-top: 1px solid var(--line);
+}
+
+#analytics .usage-coverage h5 {
+  margin-top: 0;
+}
+
+#analytics .usage-session {
+  padding: var(--s2, .75rem);
+  background: var(--bg);
+}
+
+#analytics .usage-session h4 {
+  margin: 0 0 .25rem;
+  overflow-wrap: anywhere;
+}
+
+#analytics .usage-session > p {
+  margin: .3rem 0;
+  overflow-wrap: anywhere;
+}
+
+#analytics .usage-session-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+  gap: var(--s1, .5rem);
+  margin-block: var(--s2, .75rem);
+}
+
+#analytics .usage-how {
+  padding-top: .4rem;
+  border-top: 1px solid var(--line);
+}
+
+#analytics .usage-weekly-reference {
+  margin-top: var(--s3, 1rem);
+  padding: var(--s3, 1rem);
+  border-top: 2px solid var(--text);
+  background: var(--surface);
+}
+
+#analytics .usage-weekly-reference > .usage-note-label {
+  margin: 0 0 var(--s2, .75rem);
+  font-weight: 700;
+}
+
+#analytics #weekly-notes {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#analytics #weekly-notes .compact,
+#analytics #weekly-notes.compact {
+  width: min(100%, 68ch);
+  max-width: 100%;
+  min-width: 0;
+}
+
+#analytics #weekly-notes > :first-child {
+  margin-top: 0;
+}
+
+#analytics #weekly-notes table {
+  width: 100%;
+}
+
+#analytics .usage-empty,
+#analytics .usage-error {
+  margin: var(--s2, .75rem) 0;
+  color: var(--muted);
+}
+
+#analytics .usage-error {
+  padding: var(--s2, .75rem);
+  border-left: 4px solid var(--danger, #b3261e);
+  color: var(--danger, #b3261e);
+}
+
+#analytics.usage-range-invalid .usage-controls {
+  border-color: var(--danger, #b3261e);
+}
+
+#analytics :focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+
+#analytics .usage-kpi {container-type:inline-size}
+#analytics .usage-kpi details {margin:0;padding:0;border:0}
+#analytics .usage-kpi summary {display:block;list-style:none;cursor:pointer;padding:0}
+#analytics .usage-kpi summary::-webkit-details-marker {display:none}
+#analytics .usage-kpi summary:hover {color:var(--primary)}
+#analytics .usage-kpi small {display:block;font-size:.8rem;overflow-wrap:normal}
+#analytics .usage-value, #analytics .usage-summary-metric strong {white-space:nowrap}
+#analytics .usage-kpis {grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:940px){
+  #analytics .usage-kpis {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:680px){
+  #analytics .usage-controls {grid-template-columns:minmax(0,1fr)}
+  #analytics .usage-control-group {width:100%}
+  #analytics .usage-control-group .usage-choice {flex:1;padding-inline:.25rem;font-size:.875rem}
+  #analytics .usage-tabs a {font-size:.85rem}
+}
+@media (max-width: 520px) {
+  #analytics .usage-kpis {gap:8px}
+  #analytics .usage-kpi {padding:10px}
+  #analytics .usage-kpi-value {font-size:clamp(.95rem,14cqi,1.35rem)}
+  #analytics .usage-kpi-note {font-size:.8rem}
+  #analytics .usage-block {padding:12px}
+  #analytics .usage-tabs a {font-size:clamp(.75rem,3.5vw,.875rem)}
+  #analytics .usage-custom-dates {margin-top:8px}
+  #analytics .usage-control-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  #analytics .usage-range-description {
+    text-align: left;
+  }
+
+  #analytics .usage-tabs a {
+    flex: 1 1 calc(50% - .25rem);
+  }
+
+  #analytics .usage-rank-button {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #analytics .usage-rank-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  #analytics .usage-top-link,
+  #analytics .usage-daily-link {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  #analytics .usage-top-meta {
+    justify-content: flex-start;
+    text-align: left;
+  }
+
+  #analytics .usage-daily-drilldown > h3 {
+    max-width: 100%;
+    padding-right: 7rem;
+  }
+
+  #analytics .usage-close {
+    top: .5rem;
+    right: .5rem;
+    padding-inline: .5rem;
+  }
+}
+
+@media (max-width: 360px) {
+  #analytics .usage-chart-day {
+    flex-basis: 2rem;
+    min-width: 2rem;
+  }
+
+  #analytics .usage-daily-item {
+    grid-template-columns: minmax(5rem, .7fr) minmax(0, 1fr);
+    gap: .35rem;
+  }
+
+  #analytics .usage-platform-totals {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #analytics *,
+  #analytics *::before,
+  #analytics *::after {
+    scroll-behavior: auto !important;
+    transition-duration: .01ms !important;
+  }
+}

@@ -1,0 +1,14 @@
+[Unit]
+Description=Dedicated blog nginx for static Vault pages (127.0.0.1:8095, unprivileged)
+
+[Service]
+Type=forking
+PIDFile=/home/ubuntu/sb-site/nginx/nginx.pid
+# Always start closed (503); sb-boot reopens only a verified committed generation.
+ExecStartPre=/usr/bin/install -m 644 /home/ubuntu/sb-site/app/hooks/closed.conf /home/ubuntu/sb-site/nginx/live.conf
+ExecStart=/usr/sbin/nginx -c /home/ubuntu/sb-site/nginx/live.conf -e /home/ubuntu/sb-site/nginx/error.log
+ExecReload=/bin/kill -HUP $MAINPID
+KillMode=mixed
+
+[Install]
+WantedBy=default.target

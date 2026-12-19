@@ -1,0 +1,50 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/rules/*.yml
+  - /etc/prometheus/alert-rules.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets:
+            - 127.0.0.1:9093
+
+scrape_configs:
+  - job_name: "prometheus"
+    static_configs:
+      - targets: ["127.0.0.1:9090"]
+        labels: {host: "oci-monitor"}
+
+  - job_name: "alertmanager"
+    static_configs:
+      - targets: ["127.0.0.1:9093"]
+        labels: {host: "oci-monitor"}
+
+  - job_name: "node"
+    static_configs:
+      - targets: ["127.0.0.1:9100"]
+        labels: {host: "oci-monitor"}
+
+  # NOTE: the "marker" HTTP scrape (127.0.0.1:3030/metrics) and the
+  # /readyz blackbox probe were removed 2026-07-20: the marker is now the
+  # plain-only `chart-bot` binary, which serves no HTTP surface. Marker
+  # health is monitored via the systemd-unit-state + restart-storm alerts
+  # (node_exporter) in the "marker" rule group.
+
+  # Remote production host, reached over Tailscale only.
+  - job_name: "akamai-node"
+    static_configs:
+      - targets: ["@AKAMAI_NODE_HOST@:9100"]
+        labels: {host: "@REMOTE_HOST_LABEL@"}
+
+  - job_name: "akamai-app"
+    scheme: https
+    metrics_path: /metrics
+    scrape_interval: 30s
+    scrape_timeout: 15s
+    static_configs:
+      - targets: ["@AKAMAI_APP_HOST@"]
+        labels: {host: "@REMOTE_HOST_LABEL@"}

@@ -1,0 +1,15 @@
+#!/bin/bash
+# launchd entry point (weekly): reclaim GJC and Colima disk without touching live work.
+#   gjc gc + gjc gc --disk --prune   retention from gc.sessions.* in ~/.gjc/agent/config.yml
+#   colima-session clean <profile>   every running profile; skipped while it has live containers
+set -u
+export PATH="$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+echo "== $(date '+%F %T') maintenance start; free $(df -h / | awk 'NR==2{print $4}')"
+gjc gc --prune | tail -1
+gjc gc --disk --prune | grep -E '^(Disk summary|  scanned=)'
+for p in $(colima list 2>/dev/null | awk 'NR>1 && $2=="Running"{print $1}'); do
+  live=$(docker --context "colima-$p" ps --format '{{.Names}}' | grep -v '^testcontainers-ryuk' || true)
+  if [ -n "$live" ]; then echo "colima $p: skip (live: $(echo $live))"; continue; fi
+  colima-session clean "$p" | tail -1
+done
+echo "== $(date '+%F %T') maintenance end; free $(df -h / | awk 'NR==2{print $4}')"

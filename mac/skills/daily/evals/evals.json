@@ -1,0 +1,69 @@
+{
+  "skill_name": "daily",
+  "eval_type": "behavioral_regression",
+  "description": "Current daily contracts. Execute focused unittest fixtures; model review does not replace executable verification.",
+  "evals": [
+    {
+      "id": 1,
+      "name": "github-two-identities-and-event-time",
+      "prompt": "Using mocked GitHub responses for configured profile identities, verify exact KST windows, a merge edited later, independent opened/merged events, complete pagination, capped file coverage and explicit API failure. Do not send messages or use live data for fixture assertions.",
+      "expected_output": "Both identities contribute without duplicate PRs; merge timestamps define counts; all required statistics are exact or explicitly unavailable.",
+      "files": [
+        "$HOME/.gjc/skills/daily/scripts/extract_github.py",
+        "$HOME/.gjc/skills/daily/tests/test_extract_github.py"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "native-message-day-union",
+      "prompt": "Evaluate copied native transcripts spanning KST midnight, provider transport signatures and proven compacted representations. Verify daily usage union and an accounting conflict.",
+      "expected_output": "One native ID per day; batch unique IDs differ from session-days; unchanged native usage is counted once, real accounting conflicts fail.",
+      "files": [
+        "$HOME/.gjc/skills/daily/scripts/extract_sessions.py",
+        "$HOME/.gjc/skills/daily/tests/test_extract_sessions.py"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "slack-complete-readonly-collection",
+      "prompt": "Evaluate mocked slack CLI pagination beyond 500 messages, configured exclusions, reply/history failures, empty days and stdout-only CLI outputs.",
+      "expected_output": "No hidden truncation or zero-success on failed APIs; no implicit files and no sends.",
+      "files": [
+        "$HOME/.gjc/skills/daily/scripts/slack_collect.py",
+        "$HOME/.gjc/skills/daily/tests/test_daily_io.py"
+      ]
+    },
+    {
+      "id": 4,
+      "name": "single-writer-preservation-and-idempotency",
+      "prompt": "Render yesterday-only and multi-day immutable snapshots plus today insights. Reapply identical input and inject duplicate rows, an intervening write and divergent root/archive notes.",
+      "expected_output": "Preserve authored prose and TODO checkboxes; validate before writes; no duplicate sections or false accomplishments; second application has no writes.",
+      "files": [
+        "$HOME/.gjc/skills/daily/scripts/render_daily.py",
+        "$HOME/.gjc/skills/daily/tests/test_render_daily.py"
+      ]
+    },
+    {
+      "id": 5,
+      "name": "weekly-exact-native-allocation",
+      "prompt": "Evaluate two equally frequent projects with radically different native costs, collapsed detail groups, escaped table pipes, opened-and-merged PRs and thread messages also present in channel totals.",
+      "expected_output": "Project costs come from exact mappings, collapsed active projects remain active, PR events count independently and channel totals are not doubled.",
+      "files": [
+        "$HOME/.gjc/skills/daily/scripts/bucket_week.py",
+        "$HOME/.gjc/skills/daily/tests/test_bucket_week.py"
+      ]
+    },
+    {
+      "id": 6,
+      "name": "daily-side-effect-boundaries",
+      "prompt": "Inspect daily runtime instructions, setup and project detector. Verify no CLI upgrades/version checks, no day-count approval gate, safe exclusive note creation, project-local evidence and session-only summaries. Confirm no OCI/Hermes relay, Telegram sender, webhook or notification credential reads remain. Git synchronization is a separate authorized action, never a report-delivery channel.",
+      "expected_output": "Project detector emits local JSON and a local queue/baseline only, with no network send path or opt-out toggle. Daily replies only in the current session.",
+      "files": [
+        "$HOME/.gjc/skills/daily/SKILL.md",
+        "$HOME/.gjc/skills/daily/morning_routine.sh",
+        "$HOME/.gjc/skills/daily/references/project-sync.md",
+        "$HOME/Documents/Personal-Vault/Project/.scripts/notify.py"
+      ]
+    }
+  ]
+}

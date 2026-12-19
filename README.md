@@ -10,8 +10,9 @@ Seoyu is a collection of self-hosted tools for personal automation. It connects 
 - **Build a knowledge base:** index approved notes with per-reader access, track research revisions and prepare a static site from selected content.
 - **Follow sources:** sync YouTube updates, group related Telegram messages and prepare scheduled digests.
 - **Operate personal jobs:** check schedules, preview eligible jobs, track usage and validate restored SQLite databases.
+- **Run it day to day:** gajae-way monitor procedures and scripts for an OCI host, a Telegram collector and alert daemon, macOS launch agents and Daily vault skills, deployed with `ops/deploy.sh`.
 
-These are composable tools, not a preconfigured service. Connecting live providers requires your own credentials, grants and scheduling setup.
+These are composable tools, not a preconfigured service. Connecting live providers requires your own credentials, grants and scheduling setup. Owner-specific values (chat IDs, hosts, accounts) live in one private settings file described by [config/settings.schema.json](config/settings.schema.json); see [Deployment](docs/system/deployment.md).
 
 ## Try it locally
 
@@ -26,7 +27,7 @@ uv run --frozen python site/gen_home.py --help
 
 The tests use synthetic inputs. The control CLI previews jobs only. Keep real profiles, credentials, recovery keys and operational evidence outside the checkout.
 
-[Automation](docs/system/automation.md) · [Runtime boundaries](docs/system/runtime.md) · [Operations](docs/system/operations.md)
+[Automation](docs/system/automation.md) · [Deployment](docs/system/deployment.md) · [Runtime boundaries](docs/system/runtime.md) · [Operations](docs/system/operations.md)
 
 ## External runtimes
 

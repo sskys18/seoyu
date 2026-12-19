@@ -1,0 +1,3 @@
+#!/bin/bash
+# launchd entry point: gives Login Items a readable name.
+exec "$(cd "$(dirname "$0")/../.." && pwd)/mac/ai-work/push.sh" "$@"

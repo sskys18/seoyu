@@ -1,0 +1,24 @@
+groups:
+  - name: akamai-production
+    rules:
+      - alert: AkamaiAppUnitNotActive
+        expr: node_systemd_unit_state{job="akamai-node",name="trading-trial.service",state="active"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Akamai trading-module service is not active"
+      - alert: AkamaiAppRestartStorm
+        expr: increase(node_systemd_service_restart_total{job="akamai-node",name="trading-trial.service"}[10m]) > 3
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Akamai trading-module service restarted {{ $value }} times in 10m"
+      - alert: AkamaiTailscaleDown
+        expr: node_systemd_unit_state{job="akamai-node",name="tailscaled.service",state="active"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Akamai tailscaled is not active"

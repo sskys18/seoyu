@@ -10,8 +10,9 @@ Seoyu는 개인 메시지, 지식 관리, 사이트 발행을 연결하는 셀�
 - **지식 관리:** 승인된 노트의 접근 권한별 검색, 리서치 이력 관리, 선택한 콘텐츠로 정적 사이트 생성
 - **정보 수집:** YouTube 업데이트 동기화, 관련 Telegram 메시지 묶기, 정기 요약 준비
 - **작업 운영:** 일정과 실행 대상 미리보기, 사용량 집계, 복원된 SQLite 데이터베이스 검증
+- **실제 운영:** OCI 호스트용 gajae-way 모니터 절차와 스크립트, Telegram 수집기와 알림 데몬, macOS 실행 에이전트와 Daily 볼트 스킬, `ops/deploy.sh` 배포
 
-기본 설치만으로 외부 계정과 연결되지 않음. 실제 운영에는 별도 인증 정보, 권한, 일정 설정이 필요함.
+기본 설치만으로 외부 계정과 연결되지 않음. 실제 운영에는 별도 인증 정보, 권한, 일정 설정이 필요함. 소유자 고유 값(채팅 ID, 호스트, 계정)은 [config/settings.schema.json](config/settings.schema.json) 형식의 비공개 설정 파일 하나에 둠. 자세한 내용은 [배포](docs/system/deployment.md) 참고.
 
 ## 로컬 실행
 
@@ -26,7 +27,7 @@ uv run --frozen python site/gen_home.py --help
 
 테스트에는 합성 데이터만 사용함. 제어 CLI는 실행 대상만 표시함. 실제 프로필, 인증 정보, 복구 키, 운영 증빙은 저장소 밖에 보관함.
 
-[자동화](docs/system/automation.md) · [런타임 구성](docs/system/runtime.md) · [운영](docs/system/operations.md)
+[자동화](docs/system/automation.md) · [배포](docs/system/deployment.md) · [런타임 구성](docs/system/runtime.md) · [운영](docs/system/operations.md)
 
 ## 외부 런타임
 

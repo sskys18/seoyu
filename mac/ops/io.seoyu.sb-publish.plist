@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>io.seoyu.sb-publish</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/bash</string>
+		<string>-c</string>
+		<string>cd @SB_INSTALLED@ &amp;&amp; [ "$(/usr/bin/shasum -a 256 SHA256SUMS | /usr/bin/cut -d ' ' -f 1)" = "@SB_MANIFEST_SHA256@" ] &amp;&amp; /usr/bin/shasum -a 256 -c SHA256SUMS &gt;/dev/null &amp;&amp; exec @SEOYU_ROOT@/var/site/runtime/.knowledge/venv/bin/python3 sb-send.py @SEOYU_ROOT@/var/site/runtime/sb-content --knowledge @SEOYU_ROOT@/var/site/runtime/.knowledge/bin/knowledge --state-dir @SEOYU_ROOT@/var/site/sb-state</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StartInterval</key>
+	<integer>300</integer>
+	<key>StandardErrorPath</key>
+	<string>@SEOYU_ROOT@/evidence/ops/launchd-sb-publish.out</string>
+	<key>StandardOutPath</key>
+	<string>@SEOYU_ROOT@/evidence/ops/launchd-sb-publish.out</string>
+</dict>
+</plist>

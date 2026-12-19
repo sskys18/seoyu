@@ -1,0 +1,11 @@
+[Unit]
+Description=gmail-push: wait on Pub/Sub gmail-inbox-oci and fire the gmail-push monitor
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 %h/.gajaeway/workspace/ops/gmail.py pull
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=default.target

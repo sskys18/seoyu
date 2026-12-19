@@ -1,0 +1,127 @@
+groups:
+- name: gajaeway-health
+  rules:
+  - alert: GajaewayUserServiceDown
+    expr: gajaeway_health_user_service_active == 0
+    for: 1m
+    labels:
+      severity: critical
+      source: health
+    annotations:
+      summary: 'gajae-way user service {{ $labels.service }} is inactive'
+  - alert: TelegramCollectorDown
+    expr: gajaeway_health_process_up{process="collector"} == 0
+    for: 1m
+    labels:
+      severity: critical
+      source: health
+    annotations:
+      summary: 'Telegram collector process is not running'
+  - alert: TelegramAlertdDown
+    expr: (gajaeway_health_process_up{process="alertd"} == 0)
+      and on() (gajaeway_health_release_held == 0 or time() - gajaeway_health_release_mtime_seconds > 900)
+    for: 1m
+    labels:
+      severity: critical
+      source: health
+    annotations:
+      summary: 'Telegram alertd is not running outside a fresh held release'
+  - alert: TelegramLogStale
+    expr: time() - gajaeway_health_log_mtime_seconds > 1800
+    for: 1m
+    labels:
+      severity: warning
+      source: health
+    annotations:
+      summary: '{{ $labels.file }} has not been updated for over 30 minutes'
+  - alert: ListingResearchFeedFailing
+    expr: gajaeway_health_listing_feed_error == 1
+    for: 0m
+    labels:
+      severity: warning
+      source: health
+    annotations:
+      summary: 'The last listing research feed log line is an error'
+  - alert: TrendingReleaseHeld
+    expr: gajaeway_health_release_held == 1 and on() time() - gajaeway_health_release_mtime_seconds > 900
+    for: 0m
+    labels:
+      severity: warning
+      source: health
+    annotations:
+      summary: 'Trending release has been held for over 15 minutes'
+  - alert: TelegramWebhookFailures
+    expr: gajaeway_health_tg_webhook_failures_last_hour > 0
+    for: 0m
+    labels:
+      severity: warning
+      source: health
+    annotations:
+      summary: '{{ $value }} alertd webhook post failure(s) in the last hour'
+  - alert: GajaewayWebhookFailures
+    expr: gajaeway_health_gateway_webhook_failures_last_hour > 0
+    for: 0m
+    labels:
+      severity: warning
+      source: health
+    annotations:
+      summary: '{{ $value }} {{ $labels.monitor }} webhook event(s) failed without recovery in the last hour'
+  - alert: HealthMetricsExporterStale
+    expr: absent(node_textfile_mtime_seconds{file="/var/lib/node_exporter/textfile_collector/gajaeway-health.prom"})
+      or time() - node_textfile_mtime_seconds{file="/var/lib/node_exporter/textfile_collector/gajaeway-health.prom"} > 120
+    for: 1m
+    labels:
+      severity: critical
+      source: health
+    annotations:
+      summary: 'gajae-way textfile health metrics are missing or stale'
+  - alert: OciRestartRequired
+    expr: gajaeway_health_oci_reboot_required == 1
+    for: 0m
+    labels:
+      severity: warning
+      source: health
+    annotations:
+      summary: 'OCI is waiting for a restart after updates'
+
+  - alert: OciCoreSaturated
+    expr: min by (host) (rate(node_cpu_seconds_total{host="oci-monitor",mode="idle"}[10m])) < 0.05
+    for: 20m
+    labels:
+      severity: warning
+      source: health
+    annotations:
+      summary: 'OCI: one of the two cores has been over 95% busy for 30 minutes (runaway process; ops/runaway.py kills only grep/rg/find/du)'
+  - alert: DailyMonitorSilent
+    expr: time() - gajaeway_health_monitor_last_ok_seconds{monitor=~"calendar-digest|calendar-morning|study-brief|vault-compile"} > 26*3600 or time() - gajaeway_health_monitor_last_ok_seconds{monitor="sources-stars"} > 74*3600
+    for: 10m
+    labels:
+      severity: warning
+      source: health
+    annotations:
+      summary: '{{ $labels.monitor }} has not finished a run in 26 hours (daily schedule)'
+  - alert: MonitorFailuresDay
+    expr: sum by (monitor) (gajaeway_health_monitor_events_24h{stage=~"failed|failed_no_retry|contract_unmet"}) >= 3
+    for: 0m
+    labels:
+      severity: warning
+      source: health
+    annotations:
+      summary: '{{ $labels.monitor }}: {{ $value }} failed runs in 24 hours'
+  - alert: QuartzUpdateFailed
+    expr: node_systemd_unit_state{job="node",name="quartz-update.service",state="failed"} == 1
+    for: 0m
+    labels:
+      severity: warning
+      source: health
+    annotations:
+      summary: 'quartz-update.service failed'
+  - alert: SurfsharkKillSwitchInactive
+    expr: absent(node_systemd_unit_state{job="node",name="surfshark-killswitch.service",state="active"})
+      or node_systemd_unit_state{job="node",name="surfshark-killswitch.service",state="active"} == 0
+    for: 1m
+    labels:
+      severity: critical
+      source: health
+    annotations:
+      summary: 'surfshark-killswitch.service is not active'

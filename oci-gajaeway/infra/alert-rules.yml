@@ -1,0 +1,33 @@
+groups:
+- name: instance
+  rules:
+  - alert: InstanceDown
+    expr: up == 0
+    for: 1m
+    labels:
+      severity: critical
+    annotations:
+      summary: '{{ $labels.instance }} ({{ $labels.job }}) is down'
+  - alert: DiskSpaceLow
+    expr: (node_filesystem_avail_bytes{mountpoint="/",fstype!="tmpfs"} / node_filesystem_size_bytes{mountpoint="/"})
+      * 100 < 20
+    for: 5m
+    labels:
+      severity: warning
+    annotations:
+      summary: 'Disk space low: {{ $value | printf "%.1f" }}% free on /'
+  - alert: MemoryHigh
+    expr: (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * 100 < 10
+    for: 5m
+    labels:
+      severity: warning
+    annotations:
+      summary: 'Memory usage high: only {{ $value | printf "%.1f" }}% available'
+  - alert: CpuHigh
+    expr: 100 - (avg by (instance, host) (rate(node_cpu_seconds_total{mode="idle"}[5m]))
+      * 100) > 90
+    for: 5m
+    labels:
+      severity: warning
+    annotations:
+      summary: 'CPU usage high: {{ $value | printf "%.1f" }}%'

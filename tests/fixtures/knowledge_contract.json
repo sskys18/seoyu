@@ -1,0 +1,91 @@
+{
+  "schema": "knowledge/1",
+  "approved_plan_sha256": "2b6d464bb393e8b1f370b6e25a2dcb9bf25cd35387c6ef8a6d1a36668cb55c35",
+  "types": ["index", "moc", "topic", "capture", "project", "area", "daily", "weekly", "archive", "meta"],
+  "capture_domains": {"Crypto": "crypto", "AI": "ai", "Development": "dev", "Learning": "learning", "Macro": "macro", "Career": "career", "Life": "life"},
+  "home": "Home.md",
+  "existing_hubs": ["MOC/회사_블록웨이브.md", "MOC/프로젝트_인덱스.md", "MOC/크립토_전략.md", "MOC/크립토.md", "MOC/커리어.md", "MOC/생활.md", "MOC/개발_참고.md"],
+  "missing_hub_candidates": ["MOC/AI.md", "MOC/학습.md", "MOC/매크로.md"],
+  "purposes": ["overview", "evidence", "operational"],
+  "roles": ["summary", "authored", "source", "history", "navigation", "operational"],
+  "coverage_states": ["text-indexed", "catalogued-only", "excluded", "failed"],
+  "freshness_states": ["uncompiled", "current-inputs", "stale", "blocked"],
+  "source_resolution_states": ["resolved", "revision-unavailable", "excluded", "ambiguous", "unavailable"],
+  "managed_markers": {
+    "current": ["<!-- knowledge:current:start -->", "<!-- knowledge:current:end -->"],
+    "topics": ["<!-- knowledge:topics:start -->", "<!-- knowledge:topics:end -->"],
+    "history": ["<!-- knowledge:history:start -->", "<!-- knowledge:history:end -->"]
+  },
+  "history": {
+    "id_format": "r000001",
+    "identity": ["full_note_path", "revision_id"],
+    "required_prior_metadata": ["date_compiled", "input_digest", "summary_hash", "compiled_from"],
+    "append_only": true,
+    "generated_history_is_primary_evidence": false,
+    "missing_old_source_bytes": "revision-unavailable"
+  },
+  "source_ref": {
+    "required": ["document_id", "path", "locator", "file_sha256", "section_sha256", "parser", "urls", "published_at", "observed_at"],
+    "vault_id_prefix": "vault:",
+    "native_id_prefixes": ["x/", "telegram/"],
+    "native_path": null,
+    "authored_locator": {"kind": "authored-section", "headings": [], "occurrence": 1, "part": 1},
+    "file_hash_role": "observed input revision and compare-and-swap guard",
+    "section_hash_role": "exact eligible evidence identity",
+    "input_digest_excludes": ["file_sha256", "observed_at", "generated_frontmatter", "generated_regions", "wall_clock"]
+  },
+  "manifest": {
+    "required": ["schema", "release", "run_id", "root", "baseline", "writer", "files", "moves", "conflicts"],
+    "file_required": ["path", "operation", "regions", "before_sha256", "after_sha256", "protected_sha256"],
+    "content_field": "Complete proposed UTF-8 text for create or patch; after_sha256 must match its bytes",
+    "operations": ["create", "patch", "move", "remove"],
+    "writers": ["capture", "compiler", "daily", "cleanup", "sync", "migration"],
+    "unknown_before_or_after_hash": "block",
+    "unknown_recovery_third_hash": "block without overwrite",
+    "multi_file_atomicity": false
+  },
+  "install_required": ["schema", "release", "project_root", "source_root", "vault", "db", "python", "files", "sources"],
+  "release_required": ["schema", "release", "epoch", "phase", "manifest_sha256"],
+  "release_phases": ["active", "quiescing", "blocked", "staged"],
+  "normal_writer_phase": "active",
+  "maintenance_writer_phases": ["blocked", "staged"],
+  "native_sources": {
+    "adapters": ["telegram", "x"],
+    "topic_memberships": ["crypto", "ai"],
+    "identity_is_unique": true,
+    "container_is_unique": false,
+    "shared_post_corroborators": 1,
+    "quartz_exports_native_feeds": false,
+    "failed_or_partial_read_implies_deletion": false
+  },
+  "daily": {
+    "schema": 2,
+    "canonical_path": "Daily/YY-MM/YYMMDD.md",
+    "legacy_root_at_runtime": "migration-required",
+    "divergent_duplicate": "block without merge or delete",
+    "new_note_regions": ["daily:init"],
+    "owned_h2_prefixes": ["GitHub - ", "Errors - ", "Slack - "],
+    "owned_h2_exact": ["Sessions"],
+    "today_only_owned_h2": ["Workflow Insights"],
+    "owned_frontmatter": ["daily_schema", "stats", "stat_coverage"],
+    "protected_h2": ["TODO"],
+    "immutable_snapshot_addition": "knowledge_links",
+    "github_identities": ["owner", "example-org"],
+    "failed_source_statistics": null,
+    "interactive_external_sends": 0,
+    "automated_sender": "existing auto_daily.sh wrapper only"
+  },
+  "private_runtime_roots": {
+    "mac": "<repo>/var/knowledge/runtime",
+    "oci_writer": "/workspace/opt/knowledge",
+    "site": "/home/ubuntu/quartz-site/.knowledge"
+  },
+  "authority": {
+    "local_implementation_and_tests": "approved",
+    "live_vault_migration": "exact reviewed manifest and repository-bound authorization required",
+    "commit_push": "separate authorization required",
+    "live_install_deploy_and_automation_edits": "separate exact-target authorization required",
+    "morning_telegram_and_log_verification": "blocked until explicit user confirmation",
+    "cloud_creation": "not included"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "github": {
+    "repos_exclude": [],
+    "local_git": {
+      "roots": [
+        "$HOME/Mine"
+      ]
+    }
+  },
+  "slack": {
+    "channels_exclude": []
+  },
+  "weekly": {
+    "day": "monday",
+    "auto": true
+  },
+  "knowledge": {
+    "runtime": "$SEOYU_ROOT/var/knowledge/runtime",
+    "vault": "$HOME/Documents/Personal-Vault",
+    "search": "$SEOYU_ROOT/var/knowledge/runtime/bin/knowledge"
+  }
+}

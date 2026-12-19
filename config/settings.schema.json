@@ -1,0 +1,165 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Seoyu private runtime settings",
+  "description": "Owner-specific values read at runtime from the JSON file named by $SEOYU_PROFILE. Never commit a filled copy. A job fails with the missing key name when a key it needs is absent.",
+  "type": "object",
+  "additionalProperties": false,
+  "$defs": {
+    "chatId": {
+      "type": "string",
+      "pattern": "^-?[0-9]{5,20}$"
+    },
+    "url": {
+      "type": "string",
+      "pattern": "^https://[^\\s]+$"
+    },
+    "absPath": {
+      "type": "string",
+      "pattern": "^/"
+    }
+  },
+  "properties": {
+    "seoyu_root": {
+      "$ref": "#/$defs/absPath",
+      "description": "Checkout of the public seoyu repository on this host."
+    },
+    "owner_chat_id": {
+      "$ref": "#/$defs/chatId",
+      "description": "Owner's Telegram user id (owner DM)."
+    },
+    "ops_bot_id": {
+      "$ref": "#/$defs/chatId",
+      "description": "Telegram user id of the ops bot."
+    },
+    "ops_bot_username": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_]{5,32}$"
+    },
+    "own_bot_ids": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/chatId"
+      }
+    },
+    "spread_chat_id": {
+      "$ref": "#/$defs/chatId",
+      "description": "Group whose links are collected and spread."
+    },
+    "retired_alert_chat_id": {
+      "$ref": "#/$defs/chatId"
+    },
+    "listing_chat_id": {
+      "$ref": "#/$defs/chatId"
+    },
+    "muted_forward_chat_ids": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/chatId"
+      }
+    },
+    "jobs_chat_id": {
+      "$ref": "#/$defs/chatId"
+    },
+    "oci_ssh_target": {
+      "type": "string",
+      "pattern": "^[a-z_][a-z0-9_-]*@[A-Za-z0-9.-]+$"
+    },
+    "mac_host": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9.-]+$"
+    },
+    "sessions_base_url": {
+      "$ref": "#/$defs/url"
+    },
+    "oci_dashboard_url": {
+      "$ref": "#/$defs/url"
+    },
+    "usage_dashboard_url": {
+      "$ref": "#/$defs/url"
+    },
+    "google_login_hint": {
+      "type": "string",
+      "format": "email"
+    },
+    "github_users": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9-]{1,39}$"
+      }
+    },
+    "repo_roots": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/absPath"
+      }
+    },
+    "slack_team": {
+      "type": "string",
+      "minLength": 1
+    },
+    "slack_teams": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "slack_user_id": {
+      "type": "string",
+      "pattern": "^[UW][A-Z0-9]+$"
+    },
+    "slack_bridge_channel_id": {
+      "type": "string",
+      "pattern": "^[CGD][A-Z0-9]+$"
+    },
+    "kernel_watch_hosts": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[^|]+\\|[^|]+\\|[^|]+\\|[^|]+\\|[^|]+$"
+      }
+    },
+    "gajaeway_home": {
+      "$ref": "#/$defs/absPath"
+    },
+    "telegram_data_root": {
+      "$ref": "#/$defs/absPath"
+    },
+    "jobs_state_path": {
+      "$ref": "#/$defs/absPath"
+    },
+    "jobs_monitor_name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "oci_ssh_key": {
+      "$ref": "#/$defs/absPath",
+      "description": "SSH private key file for oci_ssh_target."
+    },
+    "mention_bot_usernames": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_]{5,32}$"
+      },
+      "description": "Bot handles whose @mention requests research."
+    },
+    "private_work_roots": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Directories whose session titles and prompts are never collected."
+    }
+  }
+}

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>io.seoyu.sources-youtube</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>@SEOYU_ROOT@/mac/bin/seoyu-youtube-collab</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardErrorPath</key>
+	<string>@SEOYU_ROOT@/evidence/ops/youtube-collab/launchd.out</string>
+	<key>StandardOutPath</key>
+	<string>@SEOYU_ROOT@/evidence/ops/youtube-collab/launchd.out</string>
+	<key>StartInterval</key>
+	<integer>1800</integer>
+</dict>
+</plist>

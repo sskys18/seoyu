@@ -1,0 +1,11 @@
+#!/bin/bash
+# OCI entry point for the Mac sender (ssh ... /home/ubuntu/sb-site/app/sb-publish <action>): runs the installed
+# publisher as ubuntu with the isolated static origin on 127.0.0.1:8095.
+set -euo pipefail
+export XDG_RUNTIME_DIR=/run/user/$(id -u)
+case "${1:-}" in stage|activate|withdraw|boot|restore-previous|hold|ack|status) ;; *) echo "usage: sb-publish <action> [args]" >&2; exit 2 ;; esac
+A=/home/ubuntu/sb-site/app; H=$A/hooks
+exec /usr/bin/python3 "$A/ops/sb-publish.py" --project /home/ubuntu/sb-site --origin http://127.0.0.1:8095 \
+  --close-command "$H/close" \
+  --reload-command "$H/reload" --check-command "$H/check" \
+  --hold-file /home/ubuntu/quartz-site/.knowledge/release-hold.json --hold-file /workspace/opt/knowledge/release-hold.json "$@"

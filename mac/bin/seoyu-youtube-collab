@@ -1,0 +1,7 @@
+#!/bin/bash
+# launchd entry point: gives Login Items a readable name.
+PATH="$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"   # aside CLI in ~/.local/bin
+export PATH
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+mkdir -p "$ROOT/evidence/ops/youtube-collab"
+exec node "$ROOT/mac/youtube-collab/fetch.js"

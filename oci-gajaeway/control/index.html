@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Seoyu Control</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; font: 14px/1.4 -apple-system, system-ui, sans-serif;
+         background: var(--tg-theme-bg-color, #fff); color: var(--tg-theme-text-color, #111); }
+  nav { position: sticky; top: 0; display: flex; background: var(--tg-theme-secondary-bg-color, #f2f2f2); z-index: 1; }
+  nav button { flex: 1; padding: 11px 0; border: 0; background: none; color: inherit; font: inherit; }
+  nav button.on { font-weight: 700; border-bottom: 2px solid var(--tg-theme-button-color, #2481cc); }
+  main { padding: 10px 12px 40px; }
+  h2 { font-size: 15px; margin: 16px 0 6px; }
+  .muted { color: var(--tg-theme-hint-color, #888); font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 4px 2px; border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent); vertical-align: top; }
+  td.n { text-align: right; white-space: nowrap; }
+  .bad { color: #d33; font-weight: 600; }
+  .ok { color: #2a2; }
+  .card { padding: 8px 10px; border-radius: 10px; background: var(--tg-theme-secondary-bg-color, #f2f2f2); margin: 6px 0; word-break: break-word; }
+  .row { display: flex; gap: 8px; margin-top: 6px; }
+  .row button { flex: 1; padding: 7px; border: 0; border-radius: 8px; font: inherit;
+                background: var(--tg-theme-button-color, #2481cc); color: var(--tg-theme-button-text-color, #fff); }
+  .row button.alt { background: transparent; color: inherit; border: 1px solid currentColor; }
+  pre { white-space: pre-wrap; margin: 4px 0 0; font-size: 12px; }
+  #err { color: #d33; padding: 8px 12px 0; }
+</style>
+</head>
+<body>
+<nav>
+  <button data-tab="status" class="on">상태</button>
+  <button data-tab="jobs">Jobs</button>
+</nav>
+<div id="err"></div>
+<main id="view"><div class="muted">불러오는 중…</div></main>
+<script type="module">
+const tg = window.Telegram?.WebApp;
+tg?.ready(); tg?.expand();
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const kst = (v) => new Date(typeof v === 'number' ? v * 1000 : v).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const headers = () => ({ 'x-telegram-init-data': tg?.initData ?? '', 'content-type': 'application/json' });
+let tab = 'status';
+
+async function api(path, opts) {
+  const r = await fetch('./api/' + path, { headers: headers(), ...opts });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.error || `HTTP ${r.status}`);
+  return body;
+}
+
+const R = {
+  status(s) {
+    const alerts = !s.alerts.ok ? `<div class="bad">Alertmanager 조회 실패: ${esc(s.alerts.error)}</div>`
+      : s.alerts.items.length ? s.alerts.items.map((a) => `<div class="card bad">${esc(a.name)} · ${esc(a.host)}<div class="muted">${esc(a.summary)} · ${kst(a.since)}부터</div></div>`).join('')
+      : '<div class="ok">발생 중인 알림 없음</div>';
+    const failed = s.failed.length ? s.failed.map((f) => `<div class="card"><b>${esc(f.name)}</b> <span class="muted">${kst(f.at)}</span>
+        <div class="muted">${esc(f.detail ?? '')}</div>
+        <div class="row"><button data-act="retry" data-id="${esc(f.id)}">다시 실행</button><button class="alt" data-act="settle" data-id="${esc(f.id)}">정리(종료)</button></div></div>`).join('')
+      : '<div class="ok">막힌 실행 없음</div>';
+    const mon = s.monitors.map((m) => `<tr><td>${esc(m.name)}<div class="muted">마지막 ${kst(m.last)}</div></td><td class="n">${m.delivered}</td><td class="n">${m.silent}</td><td class="n ${m.failed ? 'bad' : ''}">${m.failed}</td></tr>`).join('');
+    const recent = s.recentFailures.length ? s.recentFailures.map((f) => `<div class="card"><b>${esc(f.name)}</b> ${esc(f.code)}<div class="muted">${kst(f.at)} · ${esc(f.detail)}</div></div>`).join('') : '<div class="ok">없음</div>';
+    return `<h2>🚨 알림</h2>${alerts}
+      <h2>⛔ 막힌 실행 (조치 필요)</h2>${failed}
+      <h2>📰 다이제스트 ${esc(s.digest.date)}</h2><div class="card"><pre>${esc(s.digest.out)}</pre></div>
+      <h2>🩺 모니터 (24시간)</h2><table><tr><td class="muted">이름</td><td class="n muted">전달</td><td class="n muted">조용</td><td class="n muted">실패</td></tr>${mon}</table>
+      <h2>⚠️ 최근 실패 기록</h2>${recent}`;
+  },
+  jobs(j) {
+    const last = j.last ? `${esc(j.last.stage)} · ${kst(j.last.at)}` : '기록 없음';
+    return `<h2>💼 작업</h2><div class="card">커서 msg ${j.cursor} · 미처리 <span class="${j.pending ? 'bad' : 'ok'}">${j.pending}건</span><div class="muted">마지막 캡처 실행: ${last}</div></div>
+      <h2>최근 공고</h2>` + j.posts.map((p) => `<div class="card ${p.id > j.cursor ? '' : 'muted'}">${esc(p.text)}<div class="muted">msg ${p.id} · ${kst(p.ts)}${p.id > j.cursor ? ' · 미처리' : ''}</div></div>`).join('');
+  },
+};
+
+async function load() {
+  if (!tg?.initData) { $('err').textContent = '운영 봇의 Control 버튼으로 열어야 합니다.'; $('view').innerHTML = ''; return; }
+  $('err').textContent = '';
+  try { $('view').innerHTML = R[tab](await api(tab)); }
+  catch (e) { $('err').textContent = `불러오기 실패: ${e.message}`; }
+}
+
+document.querySelector('nav').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-tab]'); if (!b) return;
+  tab = b.dataset.tab;
+  document.querySelectorAll('nav button').forEach((x) => x.classList.toggle('on', x === b));
+  $('view').innerHTML = '<div class="muted">불러오는 중…</div>'; load();
+});
+
+$('view').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-act]'); if (!b) return;
+  const kind = b.dataset.act, eventId = b.dataset.id;
+  const label = kind === 'retry' ? '이 실행을 다시 돌릴까요?' : '이 실행을 실패로 정리하고 다음 실행을 막지 않게 할까요?';
+  const go = async (ok) => {
+    if (!ok) return;
+    b.disabled = true;
+    try { await api('action', { method: 'POST', body: JSON.stringify({ kind, eventId }) }); tg?.HapticFeedback?.notificationOccurred('success'); }
+    catch (err) { $('err').textContent = `실패: ${err.message}`; tg?.HapticFeedback?.notificationOccurred('error'); }
+    load();
+  };
+  tg?.showConfirm ? tg.showConfirm(label, go) : go(confirm(label));
+});
+
+load();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+</script>
+</body>
+</html>

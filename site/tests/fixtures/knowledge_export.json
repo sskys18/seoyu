@@ -1,0 +1,140 @@
+{
+  "canaries": [
+    "CANARY_API_SECRET_123456789",
+    "CANARY_SECRET_TITLE",
+    "CANARY_SECRET_ALIAS",
+    "CANARY_SECRET_TAG",
+    "CANARY_SECRET_LINK_LABEL",
+    "CANARY_SEALED_TRACKING",
+    "CANARY_DENIED_RECORD_TITLE",
+    "CANARY_DENIED_ALIAS",
+    "CANARY_DENIED_TAG",
+    "CANARY_DENIED_WIKI_LABEL",
+    "CANARY_DENIED_IMAGE_LABEL",
+    "CANARY_DENIED_PATH_LABEL",
+    "CANARY_DENIED_ATTACHMENT_BYTES",
+    "CANARY_TEXT_ATTACHMENT_SECRET",
+    "CANARY_DENIED_TEXT_LABEL",
+    "CANARY_UNEMBEDDED_IMAGE_BYTES",
+    "CANARY_RUNTIME_EVIDENCE",
+    "CANARY_MISSING_MOC_LABEL"
+  ],
+  "files": [
+    {
+      "path": "Atlas/Maps/Home.md",
+      "text": "---\ntype: index\ntitle: Knowledge Home\naliases:\n  - Home\ntags:\n  - navigation\n---\n# Home\n\nStart with [[Atlas/Maps/크립토]] and [[Atlas/Maps/회사_블록웨이브]].\n\nSee [[Atlas/Maps/크립토#전략|Crypto strategy]], [[Atlas/Maps/AI]], and [[Atlas/Maps/학습]].\n\n[[Atlas/Maps/매크로|CANARY_MISSING_MOC_LABEL]]\n[[Atlas/Notes/Leaky|CANARY_SECRET_LINK_LABEL]]\n[[Efforts/On/Example/records/Decision|CANARY_DENIED_WIKI_LABEL]]\n[[Atlas/Sources/secret-token|CANARY_DENIED_PATH_LABEL]]\n"
+    },
+    {
+      "path": "Atlas/Maps/회사_블록웨이브.md",
+      "text": "---\ntype: moc\ntitle: Work\ntags:\n  - work\n---\n# Work\n\n[[Efforts/On/Current Work]]\n"
+    },
+    {
+      "path": "Atlas/Maps/프로젝트_인덱스.md",
+      "text": "---\ntype: moc\ntitle: Projects\n---\n# Projects\n\n[[Efforts/On/Current Work]]\n"
+    },
+    {
+      "path": "Atlas/Maps/크립토_전략.md",
+      "text": "---\ntype: moc\ntitle: Crypto Strategy\n---\n# Crypto Strategy\n\n[[Atlas/Maps/크립토#전략]]\n"
+    },
+    {
+      "path": "Atlas/Maps/크립토.md",
+      "text": "---\ntype: moc\ntitle: Crypto\n---\n# Crypto\n\n## 전략\nCore authored orientation.\n"
+    },
+    {
+      "path": "Atlas/Maps/커리어.md",
+      "text": "---\ntype: moc\ntitle: Career\n---\n# Career\n\n[[Efforts/Ongoing/Career/Promotion]]\n"
+    },
+    {
+      "path": "Atlas/Maps/생활.md",
+      "text": "---\ntype: moc\ntitle: Life\n---\n# Life\n"
+    },
+    {
+      "path": "Atlas/Maps/개발_참고.md",
+      "text": "---\ntype: moc\ntitle: Development\n---\n# Development\n"
+    },
+    {
+      "path": "Atlas/Maps/AI.md",
+      "text": "---\ntype: moc\ntitle: AI\n---\n# AI\n"
+    },
+    {
+      "path": "Atlas/Maps/학습.md",
+      "text": "---\ntype: moc\ntitle: Learning\n---\n# Learning\n"
+    },
+    {
+      "path": "Atlas/Maps/Unexpected.md",
+      "text": "---\ntype: moc\ntitle: Hidden\n---\nCANARY_RUNTIME_EVIDENCE\n"
+    },
+    {
+      "path": "Efforts/On/Current Work.md",
+      "text": "---\ntype: project\ntitle: Current Work\naliases:\n  - Work Now\ntags:\n  - career\n---\n# Current Work\n\n## Goals\nOrdinary work content remains eligible.\n\n## Tracking\n<!-- knowledge:sealed:start -->\nCANARY_SEALED_TRACKING\n<!-- knowledge:sealed:end -->\n\n## Decisions\nA separate authored decision remains visible.\n"
+    },
+    {
+      "path": "Efforts/Ongoing/Career/Promotion.md",
+      "text": "---\ntype: area\ntitle: Promotion\naliases:\n  - Career Growth\ntags:\n  - career\n---\n# Promotion Draft\n\n## Milestones\nCareer notes remain eligible.\n"
+    },
+    {
+      "path": "Atlas/Notes/Markets.md",
+      "text": "---\ntype: topic\ntitle: Markets\naliases:\n  - Market Notes\ntags:\n  - crypto\n---\n# Markets\n\n## Evidence\nTicker $BTC and math $$x^2$$ stay intact.\n\n![[Atlas/Sources/chart.png|Public chart]]\n![[Efforts/On/Example/records/private.png|CANARY_DENIED_IMAGE_LABEL]]\n![[Atlas/Sources/notes.txt|CANARY_DENIED_TEXT_LABEL]]\n"
+    },
+    {
+      "path": "Atlas/Notes/Leaky.md",
+      "text": "---\ntype: topic\ntitle: CANARY_SECRET_TITLE\naliases:\n  - CANARY_SECRET_ALIAS\ntags:\n  - CANARY_SECRET_TAG\n---\n# Leaky\n\napi_key: \"CANARY_API_SECRET_123456789\"\n"
+    },
+    {
+      "path": "Calendar/Daily/26-10/261019.md",
+      "text": "---\ntype: daily\ntitle: Daily Snapshot\ndate: 2026-10-19\n---\n# Daily Snapshot\n\nAn ordinary dated note.\n"
+    },
+    {
+      "path": "Efforts/On/Example/records/Decision.md",
+      "text": "---\ntype: project\ntitle: CANARY_DENIED_RECORD_TITLE\naliases:\n  - CANARY_DENIED_ALIAS\ntags:\n  - CANARY_DENIED_TAG\n---\nCANARY_RUNTIME_EVIDENCE\n"
+    },
+    {
+      "path": "Atlas/Sources/API-token.md",
+      "text": "---\ntype: capture\ntitle: CANARY_RUNTIME_EVIDENCE\n---\nCANARY_RUNTIME_EVIDENCE\n"
+    },
+    {
+      "path": ".gjc/evidence/raw.md",
+      "text": "CANARY_RUNTIME_EVIDENCE"
+    },
+    {
+      "path": ".git/config.md",
+      "text": "CANARY_RUNTIME_EVIDENCE"
+    },
+    {
+      "path": ".trash/old.md",
+      "text": "CANARY_RUNTIME_EVIDENCE"
+    },
+    {
+      "path": "templates/Starter.md",
+      "text": "CANARY_RUNTIME_EVIDENCE"
+    },
+    {
+      "path": "_workspace/run.md",
+      "text": "CANARY_RUNTIME_EVIDENCE"
+    },
+    {
+      "path": "Calendar/Logs/run.md",
+      "text": "CANARY_RUNTIME_EVIDENCE"
+    },
+    {
+      "path": "Atlas/Sources/chart.png",
+      "bytes": "ALLOWED_IMAGE_BYTES"
+    },
+    {
+      "path": "Efforts/On/Example/records/private.png",
+      "bytes": "CANARY_DENIED_ATTACHMENT_BYTES"
+    },
+    {
+      "path": "Atlas/Sources/secret-token.png",
+      "bytes": "CANARY_DENIED_ATTACHMENT_BYTES"
+    },
+    {
+      "path": "Atlas/Sources/notes.txt",
+      "text": "api_key: \"CANARY_TEXT_ATTACHMENT_SECRET\""
+    },
+    {
+      "path": "Atlas/Sources/orphan.png",
+      "bytes": "CANARY_UNEMBEDDED_IMAGE_BYTES"
+    }
+  ]
+}

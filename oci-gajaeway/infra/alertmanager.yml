@@ -1,0 +1,60 @@
+route:
+  receiver: health-quiet
+  group_by:
+    - alertname
+    - instance
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 24h
+  routes:
+    - matchers:
+        - alertname="CpuHigh"
+      receiver: drop
+    - matchers:
+        - job="trading-ovh"
+      receiver: trading-ovh
+      continue: false
+      repeat_interval: 4h
+    - matchers:
+        - source="health"
+      receiver: infra-alert
+      continue: false
+    - matchers:
+        - severity="critical"
+      receiver: health-loud
+      repeat_interval: 4h
+receivers:
+  - name: drop
+  - name: trading-ovh
+    telegram_configs:
+      - bot_token_file: /run/credentials/alertmanager.service/ops-telegram
+        chat_id: "@OWNER_CHAT_ID@"
+        message_thread_id: 288789
+        parse_mode: HTML
+        send_resolved: true
+        message: '<b>[Trading·OVH] {{ .Status | toUpper }}: {{ .CommonLabels.alertname }} on {{ or .CommonLabels.host .CommonLabels.instance }}{{ if .CommonAnnotations.summary }} - {{ .CommonAnnotations.summary }}{{ end }}</b>'
+  - name: health-loud
+    telegram_configs:
+      - bot_token_file: /run/credentials/alertmanager.service/ops-telegram
+        chat_id: "@OWNER_CHAT_ID@"
+        message_thread_id: 612764
+        parse_mode: HTML
+        send_resolved: true
+        message: '<b>[Alert·critical] {{ .Status | toUpper }}: {{ .CommonLabels.alertname }} on {{ or .CommonLabels.host .CommonLabels.instance }}{{ if .CommonAnnotations.summary }} - {{ .CommonAnnotations.summary }}{{ end }}</b>'
+  - name: health-quiet
+    telegram_configs:
+      - bot_token_file: /run/credentials/alertmanager.service/ops-telegram
+        chat_id: "@OWNER_CHAT_ID@"
+        message_thread_id: 612764
+        parse_mode: HTML
+        send_resolved: true
+        disable_notifications: true
+        message: '<b>[Alert] {{ .Status | toUpper }}: {{ .CommonLabels.alertname }} on {{ or .CommonLabels.host .CommonLabels.instance }}{{ if .CommonAnnotations.summary }} - {{ .CommonAnnotations.summary }}{{ end }}</b>'
+  - name: infra-alert
+    webhook_configs:
+      - url: http://127.0.0.1:8791/hook/6d80a080-ae06-410c-985b-e637cb267aed
+        send_resolved: true
+        http_config:
+          authorization:
+            type: Bearer
+            credentials_file: /etc/alertmanager/infra-alert.token

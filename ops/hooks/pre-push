@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+root=$(git rev-parse --show-toplevel)
+# Fixture Git commands must discover their own repository, not the pushing one.
+vars=$(git rev-parse --local-env-vars)
+unset $vars
+cd "$root"
+exec python3 ops/hooks/policy.py pre-push
