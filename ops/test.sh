@@ -10,6 +10,6 @@ python="$UV_PROJECT_ENVIRONMENT/bin/python"
 "$python" -m pytest -q tests site/tests workspace/digest mac/ci-usage mac/skills
 node --test oci/tg/*.test.mjs workspace/youtube-sync/*.test.mjs
 bun test --isolate ./mac/gjc-extensions/policy-guard
-"$python" -m ops.system_catalog \
+"$python" -m ops.system_catalog --source-root packages --source-root scripts \
   --source-root ops --source-root config --source-root workspace --source-root tests \
   --source-root mac --source-root oci --source-root site

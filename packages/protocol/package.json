@@ -1,0 +1,41 @@
+{
+	"name": "@gajae-gateway/protocol",
+	"version": "0.5.4",
+	"private": true,
+	"type": "module",
+	"description": "seoyu protocol profile v0.x: frames, negotiation, verbs, events, error codes, origin normalization. Zero runtime dependencies.",
+	"license": "AGPL-3.0-only",
+	"author": "Yeachan Heo",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/sskys18/seoyu.git",
+		"directory": "packages/protocol"
+	},
+	"homepage": "https://github.com/sskys18/seoyu/tree/main/packages/protocol#readme",
+	"bugs": "https://github.com/sskys18/seoyu/issues",
+	"keywords": [
+		"seoyu",
+		"protocol",
+		"ndjson",
+		"gateway"
+	],
+	"files": [
+		"dist",
+		"src"
+	],
+	"main": "./dist/index.js",
+	"types": "./src/index.ts",
+	"exports": {
+		".": {
+			"bun": "./src/index.ts",
+			"types": "./src/index.ts",
+			"default": "./dist/index.js"
+		}
+	},
+	"scripts": {
+		"build": "rm -rf dist && bun build src/index.ts --outdir dist --target node --format esm && tsc -p tsconfig.build.json"
+	},
+	"engines": {
+		"bun": ">=1.4.0"
+	}
+}

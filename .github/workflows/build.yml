@@ -22,6 +22,9 @@ jobs:
         with:
           bun-version: 1.4.0
           no-cache: true
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bunx --no-install biome ci packages/
+      - run: bun run typecheck
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24.22.1
@@ -36,4 +39,8 @@ jobs:
           age --version
           command -v age-keygen
           ops/test.sh
-      - run: python3 -m ops.upstreams
+      - run: bun test --isolate packages/
+      - run: SEOYU_BENCH=1 bun test packages/gateway/bench
+      - run: docker compose --profile '*' config --quiet
+      - run: docker compose build setup
+      - run: docker compose --profile setup run --rm --no-deps -T setup seoyu setup --status

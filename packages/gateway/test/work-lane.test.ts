@@ -1,0 +1,9170 @@
+import { Database } from "bun:sqlite";
+import { afterEach, expect, spyOn, test } from "bun:test";
+import { chmod, lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { dirname, join, relative } from "node:path";
+import { pathToFileURL } from "node:url";
+import { type ChatMessagePayload, type OriginRef, originKey, ProtocolError } from "@gajae-gateway/protocol";
+import {
+	appendAttempt,
+	type CliRunner,
+	closeAttempt,
+	createLaneJobRecord,
+	GjcCliError,
+	OpRefRejectedError,
+	parseLaneJobRecord,
+} from "@gajae-gateway/subsession";
+import { GjcCliUnavailableError } from "../src/orchestrator/broker";
+import {
+	classifyCheckRollup,
+	failedCheckLogTargets,
+	ghCheckStatusClient,
+	sanitizedFailureLogStreamTail,
+} from "../src/orchestrator/gh-checks";
+import {
+	LaneGovernor,
+	laneJobIdentity,
+	managedLaneBranchName,
+	managedLaneRepositoryPath,
+	managedLaneWorktreePath,
+	workSessionKey,
+} from "../src/orchestrator/lane-governor";
+import {
+	BrokerSessionPort,
+	parseWorkerOutputResponse,
+	type SessionBindInput,
+	type SessionPort,
+	type SessionSendInput,
+	type WorkerOutputResult,
+} from "../src/orchestrator/session-port";
+import { RelayClosedError, type TailHandle, TailRunner } from "../src/orchestrator/tail-runner";
+import {
+	assertOutsideServiceDirectory,
+	type CheckStatusClient,
+	type CheckStatusSnapshot,
+	getServiceDirectory,
+	laneLastCommits,
+	laneSystemNotice,
+	reportText,
+	utf8Prefix,
+	WorkLaneManager,
+	type WorkLaneManagerOptions,
+} from "../src/orchestrator/work-lane";
+import { BrokerAuthorityError, Store } from "../src/store";
+import { WorkAttemptStateError } from "../src/store/groups/work";
+import { hangingStatusRepo, hookPid, pidAlive, untilGone } from "./fixtures/git-hang";
+import {
+	createOwnedSessionFixture,
+	initializeTestBrokerAuthority,
+	noRelay,
+	ScriptedSessionPort,
+	scriptedRelay,
+} from "./session-port.fake";
+
+const cleanups: Array<() => Promise<void>> = [];
+afterEach(async () => {
+	for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+const origin: OriginRef = { platform: "discord", kind: "channel", conversationId: "work-results" };
+
+async function disposableFixture(broker = false) {
+	const f = await fixture();
+	f.port.liveness = async () => ({ live: false, disowned: false });
+	if (broker) initializeTestBrokerAuthority(f.db, join(f.directory, "agent"));
+	const opRef = `op-${crypto.randomUUID()}`;
+	const sessionId = crypto.randomUUID();
+	const record = closeAttempt({
+		record: appendAttempt(
+			createLaneJobRecord({
+				jobId: laneJobIdentity("dispose").jobId,
+				branch: "work/dispose",
+				worktreePath: f.directory,
+			}),
+			{ opRef, sessionId, startedAt: new Date().toISOString() },
+		),
+		opRef,
+		endState: "terminal_uncertain",
+		endedAt: new Date().toISOString(),
+	});
+	f.db.transaction((tx) => {
+		if (!broker) f.db.bindings.bind(tx, workSessionKey("dispose"), "");
+		f.db.work.putLaneJob(tx, {
+			...record,
+			state: "awaiting_operator",
+			laneKey: laneJobIdentity("dispose").laneKey,
+			json: JSON.stringify({ ...record, state: "awaiting_operator" }),
+		});
+	});
+	return {
+		...f,
+		params: {
+			name: "dispose",
+			opRef,
+			reason: "Superseded by verified successor",
+			evidence: "https://example.test/decision/1",
+			key: "decision-1",
+		},
+	};
+}
+
+test("dispose unbound hold is durable, preserves evidence and repeats across restart", async () => {
+	const f = await disposableFixture();
+	expect(await f.lanes.retire("dispose", "operator")).toMatchObject({ retired: false });
+	const result = await f.manager.dispose(f.params);
+	expect(result.disposition).toMatchObject({ actor: "local-operator", opRef: f.params.opRef, reason: f.params.reason });
+	expect(f.job("dispose")).toMatchObject({ state: "disposed", attempts: [{ endState: "terminal_uncertain" }] });
+	const restarted = await f.restart();
+	expect(await restarted.dispose(f.params)).toEqual(result);
+	expect((await restarted.status({ name: "dispose" })).disposition).toEqual(result.disposition);
+	expect(f.port.closes).toHaveLength(0);
+});
+
+test("dispose rejects missing reason, stale attempt, conflicting replay and unauthorized actor", async () => {
+	const f = await disposableFixture();
+	for (const patch of [
+		{ reason: " " },
+		{ opRef: `op-${crypto.randomUUID()}` },
+		{ callerSessionId: crypto.randomUUID() },
+	])
+		await expect(f.manager.dispose({ ...f.params, ...patch })).rejects.toThrow();
+	await f.manager.dispose(f.params);
+	await expect(f.manager.dispose({ ...f.params, reason: "different" })).rejects.toThrow();
+});
+
+test("dispose dry-run leaves journal state unchanged and live bindings reject", async () => {
+	const f = await disposableFixture();
+	const before = f.db.work.projectionRows();
+	expect(await f.manager.dispose({ ...f.params, dryRun: true })).toMatchObject({ eligible: true });
+	expect(f.db.work.projectionRows()).toEqual(before);
+	f.db.transaction((tx) => f.db.bindings.bind(tx, workSessionKey("dispose"), crypto.randomUUID()));
+	await expect(f.manager.dispose(f.params)).rejects.toThrow();
+	expect(f.job("dispose").state).toBe("awaiting_operator");
+});
+
+test("dispose rechecks binding under shared execution lock", async () => {
+	const f = await disposableFixture();
+	const gate = deferred<void>();
+	const entered = deferred<void>();
+	const rebind = f.port.runExclusive(workSessionKey("dispose"), async () => {
+		entered.resolve();
+		await gate.promise;
+		f.db.transaction((tx) => f.db.bindings.bind(tx, workSessionKey("dispose"), crypto.randomUUID()));
+	});
+	await entered.promise;
+	const disposing = f.manager.dispose(f.params);
+	gate.resolve();
+	await rebind;
+	await expect(disposing).rejects.toThrow();
+	expect(f.port.closes).toHaveLength(0);
+});
+
+test("managed repository and worktree paths preserve exact lane-name identity", () => {
+	const root = "/tmp/seoyu";
+	expect(managedLaneRepositoryPath(root, "Foo")).not.toBe(managedLaneRepositoryPath(root, "foo"));
+	expect(managedLaneRepositoryPath(root, "Foo")).toBe(join(root, "repositories", Buffer.from("Foo").toString("hex")));
+	expect(managedLaneWorktreePath(root, "Foo")).not.toBe(managedLaneWorktreePath(root, "foo"));
+	expect(managedLaneWorktreePath(root, "Foo")).toBe(join(root, "lanes", Buffer.from("Foo").toString("hex")));
+});
+
+test("dispose refuses unsettled and concurrently superseded attempts", async () => {
+	const f = await disposableFixture();
+	const original = f.job("dispose");
+	const gate = deferred<void>();
+	const entered = deferred<void>();
+	const next = appendAttempt(original, {
+		opRef: `op-${crypto.randomUUID()}`,
+		sessionId: crypto.randomUUID(),
+		startedAt: new Date().toISOString(),
+	});
+	const advance = f.port.runExclusive(workSessionKey("dispose"), async () => {
+		entered.resolve();
+		await gate.promise;
+		f.db.transaction((tx) =>
+			f.db.work.putLaneJob(tx, { ...next, laneKey: laneJobIdentity("dispose").laneKey, json: JSON.stringify(next) }),
+		);
+	});
+	await entered.promise;
+	const disposing = f.manager.dispose(f.params);
+	gate.resolve();
+	await advance;
+	await expect(disposing).rejects.toThrow("attempt changed");
+	await expect(f.manager.dispose({ ...f.params, opRef: next.attempts.at(-1)!.opRef })).rejects.toThrow("settled");
+	expect(f.job("dispose").attempts).toEqual(next.attempts);
+	expect(f.port.closes).toHaveLength(0);
+});
+
+test("dispose owner authorization rejects a different known conversation", async () => {
+	const f = await disposableFixture();
+	f.setOwnerTarget(origin);
+	const ownerSession = crypto.randomUUID();
+	const otherSession = crypto.randomUUID();
+	f.db.transaction((tx) => {
+		f.db.bindings.bind(tx, originKey(origin), ownerSession);
+		f.db.bindings.bind(tx, "discord/channel/other", otherSession);
+	});
+	await expect(f.manager.dispose({ ...f.params, callerSessionId: otherSession })).rejects.toThrow("owning");
+	expect((await f.manager.dispose({ ...f.params, callerSessionId: ownerSession })).disposition.actor).toBe(
+		originKey(origin),
+	);
+});
+
+test("dispose journal rollback, replay and retries retain exactly one audit event", async () => {
+	const f = await disposableFixture();
+	const raw = new Database(join(f.directory, "gateway.db"));
+	try {
+		raw.exec(
+			"CREATE TRIGGER reject_disposition BEFORE INSERT ON work_journal WHEN NEW.event_type = 'lane_job_disposed' BEGIN SELECT RAISE(ABORT, 'simulated crash before commit'); END",
+		);
+		await expect(f.manager.dispose(f.params)).rejects.toThrow("simulated crash");
+		expect(f.job("dispose").state).toBe("awaiting_operator");
+		raw.exec("DROP TRIGGER reject_disposition");
+		const result = await f.manager.dispose(f.params);
+		raw.exec("DELETE FROM lane_jobs");
+		f.db.replayJournal();
+		expect(f.job("dispose").disposition).toEqual(result.disposition);
+		await f.manager.dispose(f.params);
+		expect(
+			raw.query("SELECT COUNT(*) AS count FROM work_journal WHERE event_type = 'lane_job_disposed'").get(),
+		).toEqual({ count: 1 });
+	} finally {
+		raw.close();
+	}
+});
+
+test("dispose rejects live uncertain operation and unknown liveness", async () => {
+	const f = await disposableFixture();
+	f.port.liveness = async () => ({ live: true, disowned: false });
+	await expect(f.manager.dispose(f.params)).rejects.toThrow("unproven");
+	f.port.liveness = async () => ({ live: undefined, disowned: false });
+	await expect(f.manager.dispose(f.params)).rejects.toThrow("unproven");
+	f.port.liveness = async () => ({ live: undefined, disowned: true });
+	await expect(f.manager.dispose(f.params)).rejects.toThrow("unproven");
+	expect(f.job("dispose").state).toBe("awaiting_operator");
+});
+
+for (const status of ["terminal_ok", "failed"] as const) {
+	test(`dispose requires a correlated present ${status} receipt on a live host`, async () => {
+		const f = await disposableFixture();
+		const { opRef } = f.params;
+		f.port.liveness = async () => ({ live: true, disowned: false });
+		const report = (operationRef: string, clientRef: string, receiptState: "missing" | "present") => ({
+			operationRef,
+			status: { status, clientRef, receiptState },
+			summaryCompleted: false,
+		});
+		for (const result of [
+			report(opRef, opRef, "missing"),
+			report("other", opRef, "present"),
+			report(opRef, "other", "present"),
+		]) {
+			f.port.status = async () => result;
+			await expect(f.manager.dispose(f.params)).rejects.toThrow("unproven");
+			expect(f.job("dispose").state).toBe("awaiting_operator");
+		}
+		f.port.status = async () => report(opRef, opRef, "present");
+		expect((await f.manager.dispose(f.params)).disposition.opRef).toBe(opRef);
+	});
+}
+
+test("dispose rejects quarantined ownership", async () => {
+	const f = await disposableFixture();
+	f.db.transaction((tx) => f.db.bindings.quarantineInvalidWork(tx, laneJobIdentity("dispose").jobId));
+	await expect(f.manager.dispose(f.params)).rejects.toThrow();
+	expect(f.job("dispose").state).toBe("awaiting_operator");
+});
+
+test("dispose rejects durable pending attempt dispatch", async () => {
+	const f = await disposableFixture(true);
+	const authority = f.db.bindings.brokerAuthority();
+	if (!authority) throw new Error("fixture authority missing");
+	const attempt = f.job("dispose").attempts[0];
+	if (!attempt) throw new Error("fixture attempt missing");
+	f.db.transaction((tx) =>
+		f.db.bindings.beginBrokerOperation(tx, authority, {
+			operation: "turn.prompt",
+			scope: JSON.stringify([attempt.sessionId, attempt.opRef]),
+			operationRef: attempt.opRef,
+			requestJson: "{}",
+		}),
+	);
+	await expect(f.manager.dispose(f.params)).rejects.toThrow("dispatch pending");
+});
+
+test("dispose fixture batch accounts for 401 decisions and leaves 16 retained lanes untouched", async () => {
+	const f = await fixture();
+	f.port.liveness = async () => ({ live: false, disowned: false });
+	const states = ["completed", "failed", "terminal_missing_receipt", "terminal_uncertain"] as const;
+	const records = Array.from({ length: 417 }, (_, i) => {
+		const name = `batch-${i}`;
+		const opRef = `op-${crypto.randomUUID()}`;
+		const record = closeAttempt({
+			record: appendAttempt(
+				createLaneJobRecord({ jobId: laneJobIdentity(name).jobId, branch: `work/${name}`, worktreePath: f.directory }),
+				{ opRef, sessionId: crypto.randomUUID(), startedAt: new Date().toISOString() },
+			),
+			opRef,
+			endState: states[i % states.length] ?? "failed",
+			endedAt: new Date().toISOString(),
+		});
+		return { name, record: { ...record, state: "awaiting_operator" as const } };
+	});
+	f.db.transaction((tx) => {
+		for (const { name, record } of records)
+			f.db.work.putLaneJob(tx, { ...record, laneKey: laneJobIdentity(name).laneKey, json: JSON.stringify(record) });
+	});
+	for (const { name, record } of records.slice(0, 401)) {
+		await f.manager.dispose({
+			name,
+			opRef: record.attempts[0]?.opRef,
+			reason: "reviewed supersession",
+			evidence: `review:${name}`,
+			key: `decision:${name}`,
+		});
+		expect(f.job(name).attempts).toEqual(record.attempts);
+	}
+	expect(f.db.work.laneJobRows().filter((row) => row.state === "disposed")).toHaveLength(401);
+	expect(f.db.work.laneJobRows().filter((row) => row.state === "awaiting_operator")).toHaveLength(16);
+	for (const { name, record } of records.slice(401)) expect(f.job(name)).toEqual(record);
+});
+
+async function until(predicate: () => boolean): Promise<void> {
+	for (let i = 0; i < 600 && !predicate(); i++) await Bun.sleep(5);
+	expect(predicate()).toBe(true);
+}
+function deferred<T>() {
+	let resolve!: (value: T) => void;
+	const promise = new Promise<T>((done) => {
+		resolve = done;
+	});
+	return { promise, resolve };
+}
+async function fixture(
+	options: Partial<WorkLaneManagerOptions> = {},
+	portOptions: ConstructorParameters<typeof ScriptedSessionPort>[0] = {},
+) {
+	let directory = await mkdtemp(join(tmpdir(), "seoyu-work-lane-"));
+	// Normalize path to resolve macOS /var -> /private/var symlink
+	directory = await realpath(directory);
+	const seoyuHome = join(directory, "seoyu");
+	// Create seoyuHome directory for service directory validation tests
+	await mkdir(seoyuHome, { recursive: true });
+	// The service checkout is a sibling of the lane root: lanes and their worktrees live outside it.
+	const serviceDirectory = join(directory, "service");
+	await mkdir(serviceDirectory, { recursive: true });
+	const db = await Store.open(join(directory, "gateway.db"));
+	const port = new ScriptedSessionPort({
+		...portOptions,
+		onBind: (input) => {
+			const sessionId = db.bindings.getSessionRecord(input.originKey)?.sessionId || crypto.randomUUID();
+			db.transaction((tx) => db.bindings.bind(tx, input.originKey, sessionId));
+			return sessionId;
+		},
+	});
+	const notices: ChatMessagePayload[] = [];
+	const lanes = new LaneGovernor({ database: db, sessionPort: port, laneRoot: seoyuHome, maxLanes: 2 });
+	let implicitOwner: OriginRef | undefined;
+	const ownerTarget = options.ownerTarget ?? (() => implicitOwner);
+	let manager = new WorkLaneManager({
+		database: db,
+		port,
+		lanes,
+		seoyuHome,
+		ownerTarget,
+		pollMs: 5,
+		waitTimeoutMs: 2000,
+		deliverFallback: (payload) => notices.push(payload),
+		serviceDirectory,
+		// Bind failures are final unless a test opts into the broker readiness wait.
+		brokerWait: { deadlineMs: 0 },
+		...options,
+	});
+	cleanups.push(async () => {
+		await manager.stop();
+		db.close();
+		await rm(directory, { recursive: true, force: true });
+	});
+	const job = (name = "a") => parseLaneJobRecord(db.work.laneJobJson(laneJobIdentity(name).jobId)!);
+	return {
+		db,
+		port,
+		lanes,
+		notices,
+		directory,
+		seoyuHome,
+		serviceDirectory,
+		job,
+		get manager() {
+			return manager;
+		},
+		restart: async (extra: Partial<WorkLaneManagerOptions> = {}) => {
+			await manager.stop();
+			manager = new WorkLaneManager({
+				database: db,
+				port,
+				lanes,
+				seoyuHome,
+				serviceDirectory,
+				ownerTarget,
+				pollMs: 5,
+				deliverFallback: (payload) => notices.push(payload),
+				...options,
+				...extra,
+			});
+			await manager.recover();
+			return manager;
+		},
+		setOwnerTarget: (target: OriginRef | undefined) => {
+			implicitOwner = target;
+		},
+	};
+}
+async function started(f: Awaited<ReturnType<typeof fixture>>, name = "a", parentOrigin?: OriginRef) {
+	if (parentOrigin) f.setOwnerTarget(parentOrigin);
+	const result = await f.manager.start({ name, text: "work", cwd: f.directory });
+	if (!result.started) throw new Error("unexpected hold");
+	return result;
+}
+
+test("work.start during a broker restart waits for broker readiness and starts the lane", async () => {
+	const logs: string[] = [];
+	const sleeps: number[] = [];
+	let brokerUp = false;
+	const f = await fixture({
+		brokerWait: {
+			initialMs: 100,
+			maxMs: 400,
+			deadlineMs: 10_000,
+			log: (line) => logs.push(line),
+			sleep: async (ms) => {
+				sleeps.push(ms);
+				// The supervisor brings the broker back during the third wait.
+				if (sleeps.length === 3) brokerUp = true;
+			},
+		},
+	});
+	const bind = f.port.bind.bind(f.port);
+	let attempts = 0;
+	f.port.bind = async (input) => {
+		attempts++;
+		if (!brokerUp) throw new GjcCliUnavailableError("broker restarting");
+		return await bind(input);
+	};
+	const result = await f.manager.start({ name: "a", text: "work", cwd: f.directory });
+	expect(result).toMatchObject({ started: true, sessionKey: workSessionKey("a") });
+	expect(attempts).toBe(4);
+	expect(sleeps).toEqual([100, 200, 400]);
+	expect(logs).toHaveLength(3);
+	expect(logs[0]).toStartWith("gateway_waiting_for_broker step=work.bind:a attempt=1 retry_in_ms=100 ");
+	expect(f.port.sends).toHaveLength(1);
+});
+
+test("work.start reusing a persisted binding during a broker restart waits in the real BrokerSessionPort bind", async () => {
+	const logs: string[] = [];
+	const sleeps: number[] = [];
+	const f = await fixture({
+		brokerWait: {
+			initialMs: 100,
+			maxMs: 400,
+			deadlineMs: 10_000,
+			log: (line) => logs.push(line),
+			sleep: async (ms) => {
+				sleeps.push(ms);
+			},
+		},
+	});
+	const authority = initializeTestBrokerAuthority(f.db, join(f.directory, "agent"));
+	const sessionKey = workSessionKey("a");
+	await createOwnedSessionFixture(f.db, authority, {
+		sessionId: "7d1f2c3a-0b4e-4c5d-8e6f-9a0b1c2d3e4f",
+		originKey: sessionKey,
+		epoch: 0,
+		repo: f.directory,
+	});
+	// The broker is restarting for the first two inspects: the client first
+	// raises its own unavailable error, then the broker answers an
+	// `ok:false broker_unavailable` envelope; the third inspect sees it healthy.
+	const commands: string[][] = [];
+	const cli: CliRunner = async (args) => {
+		commands.push([...args]);
+		if (!args.includes("inspect")) throw new Error(`unexpected command ${args.join(" ")}`);
+		const inspects = commands.filter((command) => command.includes("inspect")).length;
+		if (inspects === 1) throw new GjcCliUnavailableError("broker restarting");
+		if (inspects === 2)
+			return {
+				exitCode: 1,
+				stdout: JSON.stringify({ ok: false, error: { code: "broker_unavailable", message: "supervisor restart" } }),
+				stderr: "",
+			};
+		return {
+			exitCode: 0,
+			stdout: JSON.stringify({
+				ok: true,
+				result: {
+					session: {
+						sessionId: "7d1f2c3a-0b4e-4c5d-8e6f-9a0b1c2d3e4f",
+						live: true,
+						deleted: false,
+						locator: { cwd: f.directory },
+					},
+				},
+			}),
+			stderr: "",
+		};
+	};
+	const brokerPort = new BrokerSessionPort({
+		database: f.db,
+		authority,
+		cli,
+		tailRunner: new TailRunner({ stream: noRelay, repo: f.directory }),
+		sleep: async () => {},
+	});
+	// Binding is the production BrokerSessionPort; only the relay-side turn
+	// machinery stays scripted.
+	f.port.bind = (input) => brokerPort.bind(input);
+
+	const result = await f.manager.start({ name: "a", text: "work", cwd: f.directory });
+
+	expect(result).toMatchObject({ started: true, sessionKey });
+	expect(commands.map((command) => command.slice(0, 4))).toEqual([
+		["sdk", "session", "inspect", "7d1f2c3a-0b4e-4c5d-8e6f-9a0b1c2d3e4f"],
+		["sdk", "session", "inspect", "7d1f2c3a-0b4e-4c5d-8e6f-9a0b1c2d3e4f"],
+		["sdk", "session", "inspect", "7d1f2c3a-0b4e-4c5d-8e6f-9a0b1c2d3e4f"],
+	]);
+	expect(sleeps).toEqual([100, 200]);
+	expect(logs).toHaveLength(2);
+	expect(logs[0]).toStartWith("gateway_waiting_for_broker step=work.bind:a attempt=1 retry_in_ms=100 ");
+	expect(f.db.bindings.getSessionRecord(sessionKey)).toMatchObject({
+		sessionId: "7d1f2c3a-0b4e-4c5d-8e6f-9a0b1c2d3e4f",
+		epoch: 0,
+	});
+	expect(f.port.sends).toHaveLength(1);
+	expect(f.port.sends[0]?.sessionId).toBe("7d1f2c3a-0b4e-4c5d-8e6f-9a0b1c2d3e4f");
+});
+
+test("work.start retries when the broker restarts before a cold-created session is indexed", async () => {
+	const logs: string[] = [];
+	const sleeps: number[] = [];
+	const commands: string[][] = [];
+	const f = await fixture({
+		brokerWait: {
+			initialMs: 100,
+			maxMs: 400,
+			deadlineMs: 10_000,
+			log: (line) => logs.push(line),
+			sleep: async (ms) => {
+				sleeps.push(ms);
+			},
+		},
+	});
+	const authority = initializeTestBrokerAuthority(f.db, join(f.directory, "agent"));
+	const createKeys: string[] = [];
+	const sessionId = "7d1f2c3a-0b4e-4c5d-8e6f-9a0b1c2d3e4f";
+	let inspects = 0;
+	const cli: CliRunner = async (args) => {
+		commands.push([...args]);
+		const operationIndex = args.indexOf("--op");
+		if (operationIndex >= 0 && args[operationIndex + 1] === "session.create") {
+			createKeys.push(args[args.indexOf("--idempotency-key") + 1] ?? "");
+			return { exitCode: 0, stdout: JSON.stringify({ ok: true, result: { sessionId } }), stderr: "" };
+		}
+		if (args.includes("inspect")) {
+			inspects++;
+			if (inspects === 1) throw new GjcCliUnavailableError("broker restarted after create");
+			if (inspects === 2)
+				return {
+					exitCode: 1,
+					stdout: JSON.stringify({ ok: false, error: { code: "broker_unavailable", message: "supervisor restart" } }),
+					stderr: "",
+				};
+			return {
+				exitCode: 0,
+				stdout: JSON.stringify({ ok: true, result: { session: { live: true, deleted: false } } }),
+				stderr: "",
+			};
+		}
+		throw new Error(`unexpected command ${args.join(" ")}`);
+	};
+	const brokerPort = new BrokerSessionPort({
+		database: f.db,
+		authority,
+		cli,
+		tailRunner: new TailRunner({ stream: noRelay, repo: f.directory }),
+		sleep: async () => {},
+	});
+	f.port.bind = (input) => brokerPort.bind(input);
+
+	const result = await f.manager.start({ name: "a", text: "work", cwd: f.directory });
+
+	expect(result).toMatchObject({ started: true, sessionKey: workSessionKey("a") });
+	expect(createKeys).toHaveLength(1);
+	expect(inspects).toBe(3);
+	expect(sleeps).toEqual([100, 200]);
+	expect(logs).toHaveLength(2);
+	expect(logs[0]).toStartWith("gateway_waiting_for_broker step=work.bind:a attempt=1 retry_in_ms=100 ");
+	expect(commands.filter((command) => command.includes("session.create"))).toHaveLength(1);
+	expect(f.db.bindings.getSessionRecord(workSessionKey("a"))).toMatchObject({
+		sessionId,
+		epoch: 0,
+	});
+	expect(f.port.sends).toHaveLength(1);
+	expect(f.port.sends[0]?.sessionId).toBe(sessionId);
+});
+
+test("managed repo cold binding retains its worktree across a broker readiness timeout", async () => {
+	const sourceRepo = await mkdtemp(join(tmpdir(), "test-repo-cold-bind-"));
+	const bareRepo = await mkdtemp(join(tmpdir(), "bare-repo-cold-bind-"));
+	const errors = spyOn(console, "error").mockImplementation(() => {});
+	cleanups.push(async () => errors.mockRestore());
+	try {
+		const git = (...args: string[]) =>
+			Bun.spawnSync(["git", "-C", sourceRepo, ...args], {
+				env: {
+					...process.env,
+					GIT_AUTHOR_NAME: "test",
+					GIT_AUTHOR_EMAIL: "test@test",
+					GIT_COMMITTER_NAME: "test",
+					GIT_COMMITTER_EMAIL: "test@test",
+				},
+			});
+		git("init", "-q");
+		git("config", "user.name", "test");
+		git("config", "user.email", "test@test");
+		git("commit", "-q", "--allow-empty", "-m", "initial commit");
+		Bun.spawnSync(["git", "clone", "--bare", sourceRepo, bareRepo], { stdout: "ignore", stderr: "ignore" });
+
+		let clock = 0;
+		let brokerAvailable = false;
+		let inspectCount = 0;
+		const createKeys: string[] = [];
+		const createInputs: string[] = [];
+		const sessionId = "7d1f2c3a-0b4e-4c5d-8e6f-9a0b1c2d3e4f";
+		const f = await fixture({
+			brokerWait: {
+				initialMs: 100,
+				maxMs: 100,
+				deadlineMs: 350,
+				now: () => clock,
+				log: () => {},
+				sleep: async (ms) => {
+					clock += ms;
+				},
+			},
+		});
+		const authority = initializeTestBrokerAuthority(f.db, join(f.directory, "agent"));
+		const cli: CliRunner = async (args) => {
+			const operationIndex = args.indexOf("--op");
+			if (operationIndex >= 0 && args[operationIndex + 1] === "session.create") {
+				createKeys.push(args[args.indexOf("--idempotency-key") + 1] ?? "");
+				createInputs.push(args[args.indexOf("--json-input") + 1] ?? "{}");
+				return { exitCode: 0, stdout: JSON.stringify({ ok: true, result: { sessionId } }), stderr: "" };
+			}
+			if (args.includes("inspect")) {
+				inspectCount++;
+				if (!brokerAvailable) throw new GjcCliUnavailableError("broker unavailable while indexing");
+				return {
+					exitCode: 0,
+					stdout: JSON.stringify({
+						ok: true,
+						result: { session: { sessionId, live: true, deleted: false, locator: { cwd: worktreePath } } },
+					}),
+					stderr: "",
+				};
+			}
+			throw new Error(`unexpected command ${args.join(" ")}`);
+		};
+		const brokerPort = new BrokerSessionPort({
+			database: f.db,
+			authority,
+			cli,
+			tailRunner: new TailRunner({ stream: noRelay, repo: f.directory }),
+			sleep: async () => {},
+		});
+		f.port.bind = (input) => brokerPort.bind(input);
+		const name = "cold-repo";
+		const worktreePath = managedLaneWorktreePath(f.seoyuHome, name);
+		const input = { name, text: "work", repo: bareRepo };
+
+		await expect(f.manager.start(input)).rejects.toMatchObject({
+			code: "verb_failed",
+			detail: { reasonCode: "bind_failed", cause: "broker_unavailable" },
+		});
+		expect(createKeys).toHaveLength(1);
+		expect(JSON.parse(createInputs[0] ?? "{}")).toMatchObject({ cwd: worktreePath });
+		expect(f.db.bindings.getSessionRecord(workSessionKey(name))).toMatchObject({ sessionId, epoch: 0 });
+		expect(
+			f.db.bindings.brokerOperation(authority, "session.create", JSON.stringify([workSessionKey(name), 0])),
+		).toMatchObject({
+			state: "pending",
+		});
+		expect(f.job(name)).toMatchObject({
+			lane: { repositoryPath: managedLaneRepositoryPath(f.seoyuHome, name), worktreePath },
+			attempts: [],
+		});
+		const retainedWorktree = Bun.spawnSync(["git", "-C", worktreePath, "rev-parse", "--show-toplevel"], {
+			stdout: "pipe",
+			stderr: "pipe",
+		});
+		expect(retainedWorktree.exitCode).toBe(0);
+		expect(retainedWorktree.stdout?.toString().trim()).toBe(worktreePath);
+
+		brokerAvailable = true;
+		const retried = await f.manager.start(input);
+		expect(retried.started).toBe(true);
+		expect(createKeys).toHaveLength(1);
+		expect(createInputs).toHaveLength(1);
+		expect(f.job(name)).toMatchObject({ lane: { worktreePath }, attempts: [{ sessionId }] });
+		expect(f.port.sends).toHaveLength(1);
+		expect(f.port.sends[0]?.sessionId).toBe(sessionId);
+		expect(inspectCount).toBe(5);
+	} finally {
+		await rm(sourceRepo, { recursive: true, force: true });
+		await rm(bareRepo, { recursive: true, force: true });
+	}
+});
+
+test("work.start fails bind_failed once the broker readiness wait is exhausted", async () => {
+	const errors = spyOn(console, "error").mockImplementation(() => {});
+	cleanups.push(async () => errors.mockRestore());
+	let clock = 0;
+	const f = await fixture({
+		brokerWait: {
+			initialMs: 100,
+			maxMs: 100,
+			deadlineMs: 350,
+			now: () => clock,
+			log: () => {},
+			sleep: async (ms) => {
+				clock += ms;
+			},
+		},
+	});
+	let attempts = 0;
+	f.port.bind = async () => {
+		attempts++;
+		throw new Error("gjc sdk request failed: broker_unavailable (broker unavailable)");
+	};
+	await expect(f.manager.start({ name: "a", text: "work", cwd: f.directory })).rejects.toMatchObject({
+		code: "verb_failed",
+		detail: { reasonCode: "bind_failed", cause: "broker_unavailable" },
+	});
+	expect(attempts).toBe(4);
+});
+
+test("a non-broker bind failure is not waited on", async () => {
+	const errors = spyOn(console, "error").mockImplementation(() => {});
+	cleanups.push(async () => errors.mockRestore());
+	const f = await fixture({ brokerWait: { initialMs: 1, deadlineMs: 10_000, log: () => {}, sleep: async () => {} } });
+	let attempts = 0;
+	f.port.bind = async () => {
+		attempts++;
+		throw new BrokerAuthorityError("unowned_session");
+	};
+	await expect(f.manager.start({ name: "a", text: "work", cwd: f.directory })).rejects.toMatchObject({
+		detail: { reasonCode: "bind_failed", cause: "cwd_rejected" },
+	});
+	expect(attempts).toBe(1);
+});
+
+test("bind failures map causes and emit one redacted diagnostic each", async () => {
+	const errors = spyOn(console, "error").mockImplementation(() => {});
+	cleanups.push(async () => errors.mockRestore());
+	const failures = [
+		["broker unavailable", "broker_unavailable", () => new GjcCliUnavailableError("broker unavailable")],
+		[
+			"sanitized broker unavailable",
+			"broker_unavailable",
+			() => new Error("gjc sdk request failed: broker_unavailable (broker unavailable)"),
+		],
+		["timeout", "timeout", () => new GjcCliUnavailableError("request timed out after 1000ms")],
+		["session-create timeout", "timeout", () => new Error("gjc session.create did not complete within 60000ms")],
+		["cwd rejected", "cwd_rejected", () => new BrokerAuthorityError("unowned_session")],
+		["epoch conflict", "epoch_conflict", () => new BrokerAuthorityError("authority_mismatch")],
+		[
+			"ProtocolError reasonCode",
+			"broker_unavailable",
+			() => new ProtocolError("verb_failed", "bind rejected", { reasonCode: "session_unavailable" }),
+		],
+		[
+			"unknown fallback",
+			"unknown",
+			() => new Error(`authentication failed token=sk_live_123456789abcdef\n${"x".repeat(240)}`),
+		],
+	] as const;
+	for (const [label, cause, makeError] of failures) {
+		const f = await fixture();
+		f.port.bind = async () => {
+			throw makeError();
+		};
+
+		errors.mockClear();
+		let failure: unknown;
+		try {
+			await f.manager.start({ name: "a", text: "work", cwd: f.directory });
+		} catch (error) {
+			failure = error;
+		}
+		expect(failure).toBeInstanceOf(ProtocolError);
+		expect(failure).toMatchObject({
+			code: "verb_failed",
+			message: `work lane bind failed (cause: ${cause})`,
+			detail: { reasonCode: "bind_failed", cause, name: "a" },
+		});
+
+		const lines = errors.mock.calls.map(([line]) => String(line)).filter((line) => line.startsWith("work_bind_failed"));
+		expect(lines).toHaveLength(1);
+		const line = lines[0];
+		expect(line).toBeDefined();
+		if (line === undefined) throw new Error("bind failure diagnostic was not captured");
+		expect(line).toStartWith(
+			`work_bind_failed name=a origin=${workSessionKey("a")} cwd=${f.directory} cause=${cause} error=`,
+		);
+		expect(line).not.toMatch(/[\r\n]/);
+		const errorMessage = line.slice(line.indexOf(" error=") + " error=".length);
+		expect(errorMessage.length).toBeLessThanOrEqual(200);
+		if (label === "unknown fallback") expect(line).not.toContain("sk_live_123456789abcdef");
+	}
+});
+for (const model of ["startup-model", { preset: "startup-preset" }]) {
+	test(`proven startup model skips only the newly bound session's duplicate send model: ${JSON.stringify(model)}`, async () => {
+		const f = await fixture();
+		const first = await f.manager.start({ name: "a", text: "work", cwd: f.directory, model });
+		if (!first.started) throw new Error("unexpected hold");
+		expect(f.port.binds[0]?.model).toEqual(model);
+		expect(f.port.sends).toHaveLength(1);
+		expect(Object.hasOwn(f.port.sends[0]!, "model")).toBe(false);
+		f.port.complete(first.opRef, "done");
+		await until(() => f.db.work.workAttemptGet(first.opRef)?.settledAt !== null);
+
+		const bind = f.port.bind.bind(f.port);
+		f.port.bind = async (input) => ({ ...(await bind(input)), startupModelApplied: false });
+		const nextModel = "later-turn-model";
+		const second = await f.manager.start({ name: "a", text: "again", cwd: f.directory, model: nextModel });
+		if (!second.started) throw new Error("unexpected hold");
+		expect(second.sessionId).toBe(first.sessionId);
+		expect(f.port.binds[1]?.model).toBe(nextModel);
+		expect(f.port.sends).toHaveLength(2);
+		expect(f.port.sends[1]?.model).toBe(nextModel);
+	});
+}
+
+for (const startupModelApplied of [false, undefined]) {
+	test(`binding without startup proof forwards the requested model: ${startupModelApplied}`, async () => {
+		const f = await fixture();
+		const bind = f.port.bind.bind(f.port);
+		f.port.bind = async (input) => {
+			const { startupModelApplied: _, ...binding } = await bind(input);
+			return startupModelApplied === undefined ? binding : { ...binding, startupModelApplied };
+		};
+		const model = { preset: "requested-preset" };
+		await f.manager.start({ name: "a", text: "work", cwd: f.directory, model });
+		expect(f.port.binds[0]?.model).toEqual(model);
+		expect(f.port.sends).toHaveLength(1);
+		expect(f.port.sends[0]?.model).toEqual(model);
+	});
+}
+
+test("failed send after proven startup model remains uncertain without retry or resend", async () => {
+	const f = await fixture();
+	let attempts = 0;
+	f.port.send = async (input) => {
+		attempts++;
+		f.port.sendAttempts.push(input);
+		throw new Error("session_unavailable");
+	};
+	await expect(
+		f.manager.start({ name: "a", text: "work", cwd: f.directory, model: "startup-model" }),
+	).rejects.toMatchObject({ detail: { reasonCode: "send_acceptance_uncertain" } });
+	const opRef = f.job().attempts[0]!.opRef;
+	expect(f.db.work.workAttemptGet(opRef)?.sendPhase).toBe("uncertain");
+	await f.manager.recover();
+	await f.restart();
+	expect(attempts).toBe(1);
+	expect(Object.hasOwn(f.port.sendAttempts[0]!, "model")).toBe(false);
+	expect(f.port.binds).toHaveLength(1);
+	expect(f.port.resumes).toHaveLength(0);
+	expect(f.db.work.workAttemptGet(opRef)?.sendEvidence).toBeNull();
+	expect(f.job().attempts[0]?.endedAt).toBeUndefined();
+});
+
+test("#790 transport_unavailable during send with unknown status marks attempt as send_undelivered (terminal)", async () => {
+	const f = await fixture();
+	// Override liveness to report idle activity
+	const originalLiveness = f.port.liveness.bind(f.port);
+	f.port.liveness = async (input) => {
+		const result = await originalLiveness(input);
+		return { ...result, activity: { state: "idle", at: Date.now() } };
+	};
+	f.port.send = async (input) => {
+		f.port.sendAttempts.push(input);
+		const error = new Error("Connection timeout") as Error & { details?: { code?: string } };
+		error.details = { code: "transport_unavailable" };
+		throw error;
+	};
+	// Override status to return "unknown" for the operation
+	f.port.status = async (input) => {
+		return {
+			operationRef: input.opRef,
+			status: {
+				status: "unknown" as const,
+			},
+			summaryCompleted: false,
+		};
+	};
+	await expect(f.manager.start({ name: "a", text: "work", cwd: f.directory })).rejects.toMatchObject({
+		detail: { reasonCode: "send_undelivered" },
+	});
+	const sessionId = f.job().attempts[0]?.sessionId;
+	const opRef = f.job().attempts[0]!.opRef;
+	const runtime = f.db.work.workAttemptGet(opRef)!;
+	expect(runtime.sendPhase).toBe("uncertain");
+	expect(runtime.terminal).toMatchObject({ reasonCode: "send_undelivered" });
+	// Wait for observer to close the attempt in the job record
+	await until(() => f.job().attempts[0]?.endedAt !== undefined);
+	const attempt = f.job().attempts[0]!;
+	expect(attempt.endedAt).toBeDefined();
+	expect(attempt.endState).toBe("attempt_ended");
+	// Mark the session as dead to prove the operation was never delivered
+	f.port.setSessionState(sessionId, { live: false });
+	// Lane should now be retirable (session is dead and operation is unknown)
+	const retireResult = await f.lanes.retire("a", "operator");
+	expect(retireResult.retired).toBe(true);
+});
+
+test("#790 transport_unavailable with unknown status AND idle activity AND no accepted turn settles as send_undelivered", async () => {
+	const f = await fixture();
+	// Override liveness to report idle activity
+	const originalLiveness = f.port.liveness.bind(f.port);
+	f.port.liveness = async (input) => {
+		const result = await originalLiveness(input);
+		return { ...result, activity: { state: "idle", at: Date.now() } };
+	};
+	f.port.send = async (input) => {
+		f.port.sendAttempts.push(input);
+		const error = new Error("Connection timeout") as Error & { details?: { code?: string } };
+		error.details = { code: "transport_unavailable" };
+		throw error;
+	};
+	// Override status to return "unknown" for the operation
+	f.port.status = async (input) => {
+		return {
+			operationRef: input.opRef,
+			status: {
+				status: "unknown" as const,
+			},
+			summaryCompleted: false,
+		};
+	};
+	await expect(f.manager.start({ name: "a", text: "work", cwd: f.directory })).rejects.toMatchObject({
+		detail: { reasonCode: "send_undelivered" },
+	});
+	const opRef = f.job().attempts[0]!.opRef;
+	const runtime = f.db.work.workAttemptGet(opRef)!;
+	expect(runtime.sendPhase).toBe("uncertain");
+	expect(runtime.terminal).toMatchObject({ reasonCode: "send_undelivered" });
+});
+
+test("#790 transport_unavailable with unknown status but busy activity does NOT settle as send_undelivered", async () => {
+	const f = await fixture();
+	// Override liveness to report busy activity (not idle)
+	const originalLiveness = f.port.liveness.bind(f.port);
+	f.port.liveness = async (input) => {
+		const result = await originalLiveness(input);
+		return { ...result, activity: { state: "thinking", at: Date.now() } };
+	};
+	f.port.send = async (input) => {
+		f.port.sendAttempts.push(input);
+		const error = new Error("Connection timeout") as Error & { details?: { code?: string } };
+		error.details = { code: "transport_unavailable" };
+		throw error;
+	};
+	// Override status to return "unknown" for the operation
+	f.port.status = async (input) => {
+		return {
+			operationRef: input.opRef,
+			status: {
+				status: "unknown" as const,
+			},
+			summaryCompleted: false,
+		};
+	};
+	// Should throw send_acceptance_uncertain, NOT send_undelivered
+	await expect(f.manager.start({ name: "b", text: "work", cwd: f.directory })).rejects.toMatchObject({
+		detail: { reasonCode: "send_acceptance_uncertain" },
+	});
+	const opRef = f.job("b").attempts[0]!.opRef;
+	const runtime = f.db.work.workAttemptGet(opRef)!;
+	expect(runtime.sendPhase).toBe("uncertain");
+	// Should NOT have send_undelivered terminal
+	if (runtime.terminal) {
+		expect(runtime.terminal.reasonCode).not.toBe("send_undelivered");
+	}
+});
+
+test("#790 transport_unavailable with unknown status and unreported activity does NOT settle as send_undelivered", async () => {
+	const f = await fixture();
+	// Don't override liveness - let it return without activity field
+	// (activity is unreported/missing, which counts as NOT idle)
+	f.port.send = async (input) => {
+		f.port.sendAttempts.push(input);
+		const error = new Error("Connection timeout") as Error & { details?: { code?: string } };
+		error.details = { code: "transport_unavailable" };
+		throw error;
+	};
+	// Override status to return "unknown" for the operation
+	f.port.status = async (input) => {
+		return {
+			operationRef: input.opRef,
+			status: {
+				status: "unknown" as const,
+			},
+			summaryCompleted: false,
+		};
+	};
+	// Should throw send_acceptance_uncertain, NOT send_undelivered
+	await expect(f.manager.start({ name: "c", text: "work", cwd: f.directory })).rejects.toMatchObject({
+		detail: { reasonCode: "send_acceptance_uncertain" },
+	});
+	const opRef = f.job("c").attempts[0]!.opRef;
+	const runtime = f.db.work.workAttemptGet(opRef)!;
+	expect(runtime.sendPhase).toBe("uncertain");
+	// Should NOT have send_undelivered terminal
+	if (runtime.terminal) {
+		expect(runtime.terminal.reasonCode).not.toBe("send_undelivered");
+	}
+});
+
+test("start acknowledges before terminal, one observer survives caller-free completion and refreshes activity", async () => {
+	const f = await fixture();
+	let attaches = 0;
+	const attach = f.port.attachTail.bind(f.port);
+	f.port.attachTail = async (input) => {
+		attaches++;
+		return attach(input);
+	};
+	const result = await started(f, "a", origin);
+	expect(f.job().attempts[0]?.endedAt).toBeUndefined();
+	expect(f.port.sends).toHaveLength(1);
+	await until(() => attaches === 1);
+	await Promise.all([f.manager.recover(), f.manager.recover()]);
+	expect(attaches).toBe(1);
+	const activity = f.db.bindings.workLaneRows()[0]!.last_activity_at;
+	await Bun.sleep(10);
+	f.port.complete(result.opRef, "done");
+	await until(() => f.db.work.workAttemptGet(result.opRef)?.settledAt !== null);
+	expect(f.job().attempts[0]?.endState).toBe("completed");
+	expect(f.db.bindings.workLaneRows()[0]!.last_activity_at! > activity!).toBe(true);
+	expect(f.notices).toHaveLength(1);
+	expect(f.notices[0]).toMatchObject({ turnId: result.opRef, origin, text: "[lane a] completed: done" });
+	expect(f.db.outbox.rows()).toHaveLength(1);
+	await f.manager.recover();
+	expect(f.notices).toHaveLength(1);
+});
+
+test("simultaneous cap admission and same-name resume refuse without overlapping sends", async () => {
+	const f = await fixture();
+	const names = ["a", "b", "c"] as const;
+	const results = await Promise.allSettled(names.map((name) => started(f, name)));
+	expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(2);
+	const rejected = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
+	expect(rejected.reason).toMatchObject({ code: "lane_capacity", detail: { active: 2, maxLanes: 2 } });
+	// Repo facts are read asynchronously before admission, so which two win is not fixed.
+	const admitted = names[results.findIndex((r) => r.status === "fulfilled")]!;
+	for (const resume of [false, true])
+		await expect(f.manager.start({ name: admitted, text: "again", cwd: f.directory, resume })).rejects.toMatchObject({
+			code: "invalid_params",
+			detail: { reasonCode: "attempt_open" },
+		});
+	expect(f.port.binds).toHaveLength(2);
+	expect(f.port.sends).toHaveLength(2);
+	expect(await f.lanes.retire(admitted, "operator")).toMatchObject({ retired: false });
+	expect(await f.lanes.sweep(Date.now() + 1e9)).toBe(0);
+});
+
+test("status is pure during a run wait and steer returns the exact supplied clientRef", async () => {
+	const f = await fixture();
+	const owner = {};
+	const run = f.manager.run({ name: "a", text: "work", cwd: f.directory }, owner);
+	await until(() => f.port.sends.length === 1);
+	const op = f.port.sends[0]!.opRef;
+	const before = f.db.work.laneJobJson(laneJobIdentity("a").jobId);
+	const activity = f.db.bindings.workLaneRows()[0]!.last_activity_at;
+	const snapshot = await f.manager.status({ name: "a" });
+	expect(snapshot).toMatchObject({ attempt: { opRef: op }, op: { status: "in_flight" } });
+	expect(f.db.work.laneJobJson(snapshot.jobId)).toBe(before);
+	expect(f.db.bindings.workLaneRows()[0]!.last_activity_at).toBe(activity);
+	const steer = await f.manager.steer({ name: "a", text: "correction" });
+	expect(steer.steered).toBe(true);
+	if (steer.steered) expect(f.port.steers[0]?.clientRef).toBe(steer.clientRef);
+	f.port.complete(op, "full answer");
+	expect(await run).toMatchObject({ held: false, text: "full answer" });
+	expect(f.notices).toHaveLength(0);
+	expect(f.port.binds).toHaveLength(1);
+	await expect(f.manager.steer({ name: "a", text: "late" })).rejects.toMatchObject({
+		detail: { reasonCode: "no_open_attempt" },
+	});
+});
+
+test("status unknown, malformed and changed-binding edges never rewrite durable evidence", async () => {
+	const f = await fixture();
+	const result = await started(f);
+	const before = f.db.work.laneJobJson(result.jobId);
+	f.port.status = async (input) => ({
+		operationRef: input.opRef,
+		status: { status: "unknown" },
+		summaryCompleted: false,
+	});
+	expect((await f.manager.status({ name: "a" })).op?.status).toBe("unknown");
+	f.port.status = async () => ({ operationRef: "wrong", status: { status: "terminal_ok" }, summaryCompleted: true });
+	await expect(f.manager.status({ name: "a" })).rejects.toMatchObject({ detail: { reasonCode: "status_unavailable" } });
+	expect(f.db.work.laneJobJson(result.jobId)).toBe(before);
+	f.db.transaction((tx) => f.db.bindings.rotateEpoch(tx, workSessionKey("a")));
+	expect(await f.manager.status({ name: "a" })).toMatchObject({ sessionId: "", op: null });
+	await expect(f.manager.status({ name: "missing" })).rejects.toMatchObject({
+		detail: { reasonCode: "unknown_work_lane" },
+	});
+});
+
+test("#836 status with open attempt and session unavailable returns ledger state instead of throwing", async () => {
+	const f = await fixture();
+	const result = await started(f);
+	// Simulate the host being gone with endpoint_stale error
+	f.port.status = async () => {
+		throw new GjcCliError("endpoint_stale", 1, "", { code: "endpoint_stale" });
+	};
+	// The attempt should still be open (endedAt undefined)
+	expect(f.job().attempts[0]?.endedAt).toBeUndefined();
+	// status() should not throw, but return with op: null
+	const status = await f.manager.status({ name: "a" });
+	expect(status).toMatchObject({
+		attempt: { opRef: result.opRef },
+		op: null,
+	});
+});
+
+test("steer distinguishes structured refusal from transport uncertainty without leaking text", async () => {
+	const f = await fixture();
+	await started(f);
+	f.port.steer = async () => {
+		throw new GjcCliError("secret token", 0, "", { code: "busy" });
+	};
+	expect(await f.manager.steer({ name: "a", text: "change" })).toEqual({
+		steered: false,
+		reason: "steer_refused:busy",
+	});
+	f.port.steer = async () => {
+		throw new GjcCliError("secret token", 0, "", { code: "private_policy_code", refused: true });
+	};
+	expect(await f.manager.steer({ name: "a", text: "change" })).toEqual({
+		steered: false,
+		reason: "steer_refused:sdk_refused",
+	});
+	f.port.steer = async () => {
+		throw new GjcCliError("secret token", 0, "", { code: "receipt_identity_mismatch" });
+	};
+	await expect(f.manager.steer({ name: "a", text: "change" })).rejects.toMatchObject({
+		detail: { reasonCode: "steer_acceptance_uncertain" },
+	});
+	f.port.steer = async () => {
+		throw new Error("secret token");
+	};
+	await expect(f.manager.steer({ name: "a", text: "change" })).rejects.toMatchObject({
+		message: "work steer acceptance uncertain",
+		detail: { reasonCode: "steer_acceptance_uncertain" },
+	});
+	expect(f.port.sends).toHaveLength(1);
+	expect(f.job().attempts[0]?.endedAt).toBeUndefined();
+});
+
+test("caller timeout only detaches and a later completion settles the same operation response-only", async () => {
+	const f = await fixture({ waitTimeoutMs: 25, ownerTarget: () => origin });
+	const run = f.manager.run({ name: "a", text: "work", cwd: f.directory }, {});
+	await expect(run).rejects.toMatchObject({ detail: { reasonCode: "work_wait_timeout" } });
+	const op = f.port.sends[0]!.opRef;
+	expect(f.job().attempts[0]?.endedAt).toBeUndefined();
+	f.port.complete(op, "late answer");
+	await until(() => f.db.work.workAttemptGet(op)?.settledAt !== null);
+	expect(f.job().attempts[0]?.endState).toBe("completed");
+	expect(f.notices).toHaveLength(0);
+});
+
+test("disconnect and AbortSignal release only their own waits, not worker observation", async () => {
+	const f = await fixture();
+	const ownerA = {};
+	const ownerB = {};
+	const abort = new AbortController();
+	const a = f.manager.run({ name: "a", text: "work", cwd: f.directory }, ownerA).catch((e: unknown) => e);
+	const b = f.manager.run({ name: "b", text: "work", cwd: f.directory }, ownerB, abort.signal).catch((e: unknown) => e);
+	await until(() => f.port.sends.length === 2);
+	f.manager.detachWaiters(ownerA);
+	expect(await a).toBeInstanceOf(ProtocolError);
+	expect(f.job("b").attempts[0]?.endedAt).toBeUndefined();
+	abort.abort();
+	expect(await b).toBeInstanceOf(ProtocolError);
+	for (const send of f.port.sends) f.port.complete(send.opRef, "finished after caller left");
+	await until(() => f.db.work.workAttemptOpen().length === 0);
+	expect(f.port.sends).toHaveLength(2);
+});
+
+test("a disconnect before send receipt cannot leave a newly registered waiter behind", async () => {
+	const f = await fixture();
+	const receipt = deferred<void>();
+	const send = f.port.send.bind(f.port);
+	f.port.send = async (input) => {
+		const result = await send(input);
+		await receipt.promise;
+		return result;
+	};
+	const owner = {};
+	const run = f.manager.run({ name: "a", text: "work", cwd: f.directory }, owner).catch((e: unknown) => e);
+	await until(() => f.port.sends.length === 1);
+	f.manager.detachWaiters(owner);
+	receipt.resolve();
+	expect(await run).toBeInstanceOf(ProtocolError);
+	expect(f.job().attempts[0]?.endedAt).toBeUndefined();
+});
+
+for (const [label, text, disposition] of [
+	["full body", "HEAD:" + "가😀".repeat(1000) + ":TAIL", "available"],
+	["silent body", "HEAD:" + "가😀".repeat(1000) + "[SILENT]", "silent"],
+] as const) {
+	test(`run retains exact ${label} when output precedes the send receipt without reporting to its parent`, async () => {
+		const f = await fixture({ allowNested: () => true, ownerTarget: () => origin });
+		const parent = await started(f, "parent");
+		const receipt = deferred<void>();
+		const accepted = deferred<string>();
+		const send = f.port.send.bind(f.port);
+		f.port.send = async (input) => {
+			const result = await send(input);
+			accepted.resolve(input.opRef);
+			await receipt.promise;
+			return result;
+		};
+		const run = f.manager
+			.run({ name: "a", text: "work", cwd: f.directory, callerSessionId: parent.sessionId }, {})
+			.then(
+				(value) => ({ value }),
+				(error: unknown) => ({ error }),
+			);
+		const opRef = await accepted.promise;
+		f.port.complete(opRef, text);
+		await until(() => f.db.work.workAttemptGet(opRef)?.output.disposition === disposition);
+		expect(f.db.work.workAttemptGet(opRef)?.output.excerpt).not.toBe(text);
+		receipt.resolve();
+		expect(await run).toMatchObject({ value: { held: false, text, opRef } });
+		expect(f.db.work.workAttemptGet(opRef)).toMatchObject({ mode: "run", parent: null });
+		expect(f.db.work.laneReportsByParent("parent")).toEqual([]);
+		expect(f.notices).toHaveLength(0);
+		expect(f.db.outbox.rows()).toHaveLength(0);
+		expect(f.port.steers).toHaveLength(0);
+	});
+}
+
+for (const detach of ["abort", "disconnect"] as const) {
+	test(`run ${detach} before send receipt rejects even when output settles before ACK`, async () => {
+		const f = await fixture({ ownerTarget: () => origin });
+		const receipt = deferred<void>();
+		const accepted = deferred<string>();
+		const send = f.port.send.bind(f.port);
+		f.port.send = async (input) => {
+			const result = await send(input);
+			accepted.resolve(input.opRef);
+			await receipt.promise;
+			return result;
+		};
+		const owner = {};
+		const abort = new AbortController();
+		const run = f.manager
+			.run({ name: "a", text: "work", cwd: f.directory }, owner, abort.signal)
+			.catch((error: unknown) => error);
+		const opRef = await accepted.promise;
+		if (detach === "abort") abort.abort();
+		else f.manager.detachWaiters(owner);
+		f.port.complete(opRef, "finished after caller left");
+		await until(() => f.db.work.workAttemptGet(opRef)?.output.disposition === "available");
+		receipt.resolve();
+		const failure = await run;
+		expect(failure).toBeInstanceOf(ProtocolError);
+		expect(failure).toMatchObject(
+			detach === "abort"
+				? { code: "verb_failed", detail: { reasonCode: "work_wait_detached" } }
+				: { code: "gateway_shutting_down" },
+		);
+		await until(() => f.db.work.workAttemptGet(opRef)?.settledAt != null);
+		expect(f.job().attempts[0]?.endState).toBe("completed");
+		expect(f.notices).toHaveLength(0);
+		expect(f.db.outbox.rows()).toHaveLength(0);
+		expect(f.port.sends).toHaveLength(1);
+	});
+}
+
+test("notification target is immutable across owner reload; no-target remains no-target", async () => {
+	let owner: OriginRef | undefined = origin;
+	const f = await fixture({ ownerTarget: () => owner });
+	const first = await started(f);
+	owner = { ...origin, conversationId: "new-target" };
+	f.port.complete(first.opRef, "first");
+	await until(() => f.notices.length === 1);
+	expect(f.notices[0]?.origin).toEqual(origin);
+	owner = undefined;
+	const second = await started(f, "b");
+	owner = origin;
+	f.port.complete(second.opRef, "second");
+	await until(() => f.db.work.workAttemptGet(second.opRef)?.settledAt !== null);
+	expect(f.notices).toHaveLength(1);
+	expect(f.db.work.workAttemptGet(second.opRef)?.decision).toBe("no_target");
+});
+
+test("proven original silence suppresses before prefix and UTF8 clipping, and survives restart", async () => {
+	const f = await fixture();
+	const result = await started(f, "a", origin);
+	f.port.complete(result.opRef, "[SILENT]");
+	await until(() => f.db.work.workAttemptGet(result.opRef)?.settledAt !== null);
+	expect(f.db.work.workAttemptGet(result.opRef)?.output.knownSilence).toMatchObject({
+		opRef: result.opRef,
+		source: "turn.result",
+		fullness: "original",
+	});
+	expect(f.db.work.workAttemptGet(result.opRef)?.decision).toBe("suppressed");
+	await f.restart();
+	expect(f.notices).toHaveLength(0);
+	expect(f.db.outbox.rows()).toHaveLength(0);
+	expect(utf8Prefix("HEAD" + "가".repeat(1000) + "TAIL")).toBe("HEAD" + "가".repeat(681));
+	expect(utf8Prefix("😀가tail", 6)).toBe("😀");
+	expect(utf8Prefix("😀가tail", 7)).toBe("😀가");
+});
+
+for (const [label, text] of [
+	["preamble", "Nothing to report. [SILENT]"],
+	["lowercase", "Nothing to report. [silent]"],
+	["beyond excerpt", "HEAD:" + "가".repeat(1000) + "[SILENT]"],
+] as const) {
+	test(`proven original ${label} silence persists before clipping and suppresses start delivery`, async () => {
+		const f = await fixture();
+		const result = await started(f, "a", origin);
+		f.port.complete(result.opRef, text);
+		await until(() => f.db.work.workAttemptGet(result.opRef)?.settledAt != null);
+		const runtime = f.db.work.workAttemptGet(result.opRef)!;
+		expect(runtime.output.disposition).toBe("silent");
+		expect(runtime.output.knownSilence).toMatchObject({
+			opRef: result.opRef,
+			sessionId: result.sessionId,
+			epoch: runtime.epoch,
+			source: "turn.result",
+			fullness: "original",
+			attribution: "operation_ref",
+			clientRef: result.opRef,
+			byteLength: Buffer.byteLength(text),
+		});
+		expect(runtime.output.knownSilence).toEqual(runtime.output.proof);
+		expect(runtime.output.excerpt).toBe(utf8Prefix(text));
+		if (label === "beyond excerpt") expect(runtime.output.excerpt).not.toContain("[SILENT]");
+		expect(runtime.decision).toBe("suppressed");
+		expect(f.notices).toHaveLength(0);
+		expect(f.db.outbox.rows()).toHaveLength(0);
+		await f.restart();
+		expect(f.db.work.workAttemptGet(result.opRef)?.output.knownSilence).toEqual(runtime.output.knownSilence);
+		expect(f.notices).toHaveLength(0);
+		expect(f.db.outbox.rows()).toHaveLength(0);
+	});
+
+	test(`run returns full original ${label} silence body without a completion notification`, async () => {
+		const f = await fixture({ ownerTarget: () => origin });
+		const run = f.manager.run({ name: "a", text: "work", cwd: f.directory }, {});
+		await until(() => f.port.sends.length === 1);
+		const opRef = f.port.sends[0]!.opRef;
+		f.port.complete(opRef, text);
+		expect(await run).toMatchObject({ held: false, text, opRef });
+		const runtime = f.db.work.workAttemptGet(opRef)!;
+		expect(runtime.mode).toBe("run");
+		expect(runtime.parent).toBeNull();
+		expect(runtime.output.knownSilence).toMatchObject({
+			opRef,
+			byteLength: Buffer.byteLength(text),
+			fullness: "original",
+		});
+		expect(runtime.output.disposition).toBe("silent");
+		expect(runtime.decision).toBe("suppressed");
+		expect(f.notices).toHaveLength(0);
+		expect(f.db.outbox.rows()).toHaveLength(0);
+	});
+}
+
+test("unavailable output preserves completed outcome without prior assistant fallback", async () => {
+	const f = await fixture();
+	f.port.fetchWorkerOutput = async () => ({ status: "unavailable", code: "identity_mismatch" });
+	f.port.fetchLastAssistant = async () => {
+		throw new Error("must not read unscoped output");
+	};
+	const run = f.manager.run({ name: "a", text: "work", cwd: f.directory }, {});
+	await until(() => f.port.sends.length === 1);
+	f.port.complete(f.port.sends[0]!.opRef, "untrusted");
+	await expect(run).rejects.toMatchObject({ detail: { reasonCode: "output_unavailable" } });
+	expect(f.job().attempts[0]?.endState).toBe("completed");
+	expect(f.notices).toHaveLength(0);
+});
+
+test("three durable output read claims retain 1s/5s eligibility across restart", async () => {
+	let now = Date.now();
+	const f = await fixture({ now: () => now });
+	let reads = 0;
+	f.port.fetchWorkerOutput = async () => {
+		reads++;
+		return { status: "absent", code: "output_pending" };
+	};
+	const result = await started(f, "a", origin);
+	f.port.complete(result.opRef, "not published");
+	await until(() => reads === 1);
+	expect(f.db.work.workAttemptGet(result.opRef)?.output.reads).toBe(1);
+	await f.restart();
+	await Bun.sleep(20);
+	expect(reads).toBe(1);
+	now += 1000;
+	await until(() => reads === 2);
+	expect(f.db.work.workAttemptGet(result.opRef)?.output.reads).toBe(2);
+	now += 4999;
+	await Bun.sleep(20);
+	expect(reads).toBe(2);
+	now += 1;
+	await until(() => f.db.work.workAttemptGet(result.opRef)?.settledAt !== null);
+	expect(reads).toBe(3);
+	expect(f.notices[0]?.text).toBe("[lane a] completed: output_unavailable");
+});
+
+for (const [reason, state] of [
+	["cancelled", "attempt_ended"],
+	["max_tokens", "attempt_ended"],
+	["max_turn_requests", "attempt_ended"],
+	["refusal", "attempt_ended"],
+	["unknown_reason", "attempt_ended"],
+] as const) {
+	test(`terminal ${reason} is not run success and notifications preserve safe reason`, async () => {
+		const f = await fixture();
+		const result = await started(f, "a", origin);
+		f.port.complete(result.opRef, "가".repeat(1000));
+		f.port.status = async (input) => ({
+			operationRef: input.opRef,
+			status: { status: "terminal_ok", receiptState: "present", outcome: { reason } },
+			summaryCompleted: true,
+		});
+		await until(() => f.db.work.workAttemptGet(result.opRef)?.settledAt !== null);
+		expect(f.job().attempts[0]?.endState).toBe(state);
+		const suffix = f.notices[0]!.text.slice("[lane a] attempt_ended: ".length);
+		expect(suffix.startsWith(`${reason === "unknown_reason" ? "stopped_incomplete" : reason}: `)).toBe(true);
+		expect(Buffer.byteLength(suffix)).toBeLessThanOrEqual(2048);
+	});
+}
+
+test("failing status reads back off and log one diagnostic per distinct reason (#262)", async () => {
+	const f = await fixture();
+	const errors = spyOn(console, "error").mockImplementation(() => {});
+	cleanups.push(async () => errors.mockRestore());
+	const result = await started(f);
+	let queries = 0;
+	let message = "reconciliation unavailable token=sk-secret-value";
+	f.port.status = async () => {
+		queries++;
+		throw new Error(message);
+	};
+	await Bun.sleep(300);
+	// Fixed 5ms polling would have issued ~60 reads; backoff bounds it.
+	expect(queries).toBeGreaterThan(0);
+	expect(queries).toBeLessThan(12);
+	const lines = () =>
+		errors.mock.calls
+			.map((call) => String(call[0]))
+			.filter((line) => line.startsWith("work_reconciliation_unavailable"));
+	expect(lines()).toHaveLength(1);
+	expect(lines()[0]).toContain(`opRef=${result.opRef}`);
+	expect(lines()[0]).toContain("reason=Error: reconciliation unavailable");
+	expect(lines()[0]).not.toContain("sk-secret-value");
+	message = "offline";
+	await until(() => lines().length === 2);
+	expect(lines()[1]).toContain("reason=Error: offline");
+	expect(f.db.work.workAttemptGet(result.opRef)?.settledAt).toBeNull();
+});
+
+test("a rebound lane stops the observer and settles the attempt as session_disowned (#262)", async () => {
+	const f = await fixture({ pollMs: 1 });
+	const result = await started(f, "a", origin);
+	let queries = 0;
+	f.port.status = async () => {
+		queries++;
+		throw new Error("invalid status identity");
+	};
+	await until(() => queries > 0);
+	f.db.transaction((tx) => f.db.bindings.rotateEpoch(tx, result.sessionKey));
+	await until(() => f.db.work.workAttemptGet(result.opRef)?.settledAt !== null);
+	expect(f.db.work.workAttemptGet(result.opRef)?.terminal?.reasonCode).toBe("session_disowned");
+	expect(f.job().attempts[0]?.endState).toBe("terminal_uncertain");
+	expect(f.job().state).toBe("awaiting_operator");
+	expect(f.notices[0]?.text).toBe("[lane a] attempt_ended: session_disowned: output_unavailable");
+	const settledQueries = queries;
+	await Bun.sleep(50);
+	expect(queries).toBe(settledQueries);
+	expect(f.port.sends).toHaveLength(1);
+	expect(f.port.resumes).toHaveLength(0);
+});
+
+test("persistently failing status without liveness proof holds accepted execution open instead of inventing an end (#262)", async () => {
+	const f = await fixture({ pollMs: 1 });
+	const result = await started(f, "a", origin);
+	let queries = 0;
+	f.port.status = async () => {
+		queries++;
+		throw new Error("offline");
+	};
+	f.port.liveness = async () => {
+		throw new Error("offline");
+	};
+	await until(() => f.job().state === "awaiting_operator");
+	expect(f.db.work.workAttemptGet(result.opRef)).toMatchObject({
+		terminal: null,
+		settledAt: null,
+		output: { reads: 0 },
+	});
+	expect(f.job().attempts[0]?.endedAt).toBeUndefined();
+	const priorQueries = queries;
+	await until(() => queries > priorQueries);
+	await expect(f.manager.start({ name: "a", text: "no replay", resume: true })).rejects.toMatchObject({
+		detail: { reasonCode: "attempt_open" },
+	});
+	expect(await f.manager.status({ name: "a" })).toMatchObject({
+		op: null,
+		opUnavailable: true,
+		recoveryHold: "execution_end_unproven",
+	});
+	expect(f.notices).toHaveLength(0);
+	expect(f.port.sends).toHaveLength(1);
+});
+
+test("live restart reattaches exact session/op without bind, resume or replay", async () => {
+	const f = await fixture();
+	const result = await started(f);
+	await f.restart();
+	expect(f.port.binds).toHaveLength(1);
+	expect(f.port.sends).toHaveLength(1);
+	expect(f.port.resumes).toHaveLength(0);
+	expect(f.job().attempts[0]?.endedAt).toBeUndefined();
+	await expect(f.manager.start({ name: "a", text: "again", cwd: f.directory, resume: true })).rejects.toMatchObject({
+		detail: { reasonCode: "attempt_open" },
+	});
+	f.port.complete(result.opRef, "recovered");
+	await until(() => f.db.work.workAttemptOpen().length === 0);
+	expect(f.job().attempts[0]?.endState).toBe("completed");
+});
+
+test("live unknown restart observes without replay or false acceptance", async () => {
+	const f = await fixture();
+	const result = await started(f);
+	f.port.status = async (input) => ({
+		operationRef: input.opRef,
+		status: { status: "unknown" },
+		summaryCompleted: false,
+	});
+	await f.restart();
+	await Bun.sleep(20);
+	expect(f.db.work.workAttemptGet(result.opRef)?.terminal).toBeNull();
+	expect(f.job().attempts[0]?.endedAt).toBeUndefined();
+	expect(f.port.sends).toHaveLength(1);
+	expect(f.port.resumes).toHaveLength(0);
+});
+
+/** Real owned prompt journal and relay; no SDK process or host is launched. */
+async function interruptedBusyWorkFixture(exhaustWait = false) {
+	const f = await fixture();
+	const authority = initializeTestBrokerAuthority(f.db, join(f.directory, "agent"));
+	const sessionId = "7d1f2c3a-0b4e-4c5d-8e6f-9a0b1c2d3e4f";
+	const sessionKey = workSessionKey("a");
+	await createOwnedSessionFixture(f.db, authority, { sessionId, originKey: sessionKey, epoch: 0, repo: f.directory });
+	const commands: string[][] = [];
+	const cli: CliRunner = async (args) => {
+		commands.push([...args]);
+		if (args.includes("inspect"))
+			return {
+				exitCode: 0,
+				stdout: JSON.stringify({
+					ok: true,
+					result: { session: { sessionId, live: true, deleted: false, locator: { cwd: f.directory } } },
+				}),
+				stderr: "",
+			};
+		const statusIndex = args.indexOf("status");
+		if (statusIndex !== -1)
+			return {
+				exitCode: 0,
+				stdout: JSON.stringify({
+					ok: true,
+					result: { operationRef: args[statusIndex + 2], status: { status: "unknown" }, summary: { completed: false } },
+				}),
+				stderr: "",
+			};
+		throw new Error(`unexpected command ${args.join(" ")}`);
+	};
+	const relay = scriptedRelay((request) => {
+		if (request.operation === "turn.prompt")
+			return { ok: false, error: { code: "busy", message: "prior turn running" } };
+		if (request.operation === "turn.result") return { ok: true, result: { status: "unknown" } };
+		throw new Error(`unexpected relay operation ${request.operation}`);
+	});
+	let sleeps = 0;
+	let now = Date.now();
+	const realPort = new BrokerSessionPort({
+		database: f.db,
+		authority,
+		cli,
+		tailRunner: new TailRunner({ stream: relay.spawn, repo: f.directory }),
+		now: () => now,
+		sleep: async (ms) => {
+			sleeps++;
+			if (exhaustWait) {
+				now += ms;
+				return;
+			}
+			throw new Error("interrupted after durable busy refusal");
+		},
+	});
+	const port: ScriptedSessionPort & Pick<SessionPort, "promptRefusal"> = f.port;
+	let sendInput: SessionSendInput | undefined;
+	let refusalReads = 0;
+	let terminateCalls = 0;
+	let outputReads = 0;
+	port.bind = (input) => realPort.bind(input);
+	port.attachTail = (input) => realPort.attachTail(input);
+	port.status = (input) => realPort.status({ ...input, relay: input.relay as TailHandle | undefined });
+	port.liveness = (input) => realPort.liveness(input);
+	port.promptRefusal = (input) => {
+		refusalReads++;
+		return realPort.promptRefusal(input);
+	};
+	port.send = (input) => {
+		const { relay: _relay, ...saved } = input;
+		sendInput = saved;
+		return realPort.send(input);
+	};
+	port.fetchWorkerOutput = async () => {
+		outputReads++;
+		return { status: "unavailable", code: "output_unavailable" };
+	};
+	port.terminateHost = async () => {
+		terminateCalls++;
+		throw new Error("busy refusal must not terminate the occupied host");
+	};
+	f.setOwnerTarget(origin);
+	await expect(f.manager.start({ name: "a", text: "work", cwd: f.directory })).rejects.toMatchObject({
+		detail: exhaustWait ? { reasonCode: "send_rejected", cause: "busy" } : { reasonCode: "send_acceptance_uncertain" },
+	});
+	await f.manager.stop();
+	if (!sendInput) throw new Error("missing real prompt submission");
+	const input = sendInput;
+	const scope = JSON.stringify([sessionId, input.opRef]);
+	const journal = () => f.db.bindings.brokerOperation(authority, "turn.prompt", scope);
+	expect(sleeps).toBe(exhaustWait ? 300 : 1);
+	expect(journal()).toMatchObject({ state: "complete" });
+	expect(realPort.promptRefusal(input)).toBe("busy");
+	expect(f.db.work.workAttemptGet(input.opRef)).toMatchObject({
+		sendPhase: "uncertain",
+		sendEvidence: null,
+		terminal: exhaustWait ? { kind: "local", reasonCode: "send_rejected", refusalCode: "busy" } : null,
+		settledAt: null,
+	});
+	return {
+		...f,
+		get manager() {
+			return f.manager;
+		},
+		port,
+		authority,
+		realPort,
+		relay,
+		input,
+		journal,
+		refusalReads: () => refusalReads,
+		outputReads: () => outputReads,
+		assertNoHostMutation: () => {
+			expect(port.steers).toHaveLength(0);
+			expect(port.closes).toHaveLength(0);
+			expect(terminateCalls).toBe(0);
+			expect(commands.every((command) => command.includes("inspect") || command.includes("status"))).toBe(true);
+			expect(
+				relay.requests.every((request) => request.operation === "turn.prompt" || request.operation === "turn.result"),
+			).toBe(true);
+		},
+	};
+}
+
+test("exhausted busy wait proves non-admission, not missing output, without executing or terminating a host", async () => {
+	const f = await interruptedBusyWorkFixture(true);
+	expect(f.relay.requests.filter((request) => request.operation === "turn.prompt")).toHaveLength(301);
+	expect((await f.realPort.status(f.input)).status.status).toBe("unknown");
+	await f.restart();
+	await until(() => f.db.work.workAttemptGet(f.input.opRef)?.settledAt != null);
+	expect(f.notices.map((notice) => notice.text)).toEqual([
+		"[lane a] failed: send_rejected: prompt_not_accepted cause=busy",
+	]);
+	expect(f.outputReads()).toBe(0);
+	expect(f.db.work.workAttemptGet(f.input.opRef)?.output.reads).toBe(0);
+	expect(f.job().attempts[0]).toMatchObject({ endState: "failed", errorCode: "send_rejected" });
+	expect(f.job().state).toBe("awaiting_operator");
+	await f.restart();
+	expect(f.notices).toHaveLength(1);
+	expect(f.relay.requests.filter((request) => request.operation === "turn.prompt")).toHaveLength(301);
+	f.assertNoHostMutation();
+});
+
+test("restart settles a journaled busy refusal locally once without replay or native terminal proof", async () => {
+	const f = await interruptedBusyWorkFixture();
+	const opRef = f.input.opRef;
+	let manager = await f.restart();
+	await until(() => f.db.work.workAttemptGet(opRef)?.settledAt != null);
+	expect(f.db.work.workAttemptGet(opRef)).toMatchObject({
+		sendPhase: "uncertain",
+		sendEvidence: null,
+		terminal: { kind: "local", reasonCode: "send_rejected", refusalCode: "busy" },
+	});
+	expect(f.db.work.workAttemptGet(opRef)?.terminal?.status).toBeUndefined();
+	expect(f.job().attempts[0]?.endState).toBe("failed");
+	expect(f.job().state).toBe("awaiting_operator");
+	expect(f.notices.map((notice) => notice.text)).toEqual([
+		"[lane a] failed: send_rejected: prompt_not_accepted cause=busy",
+	]);
+	expect(f.db.outbox.rows()).toHaveLength(1);
+	for (let i = 0; i < 2; i++) {
+		manager = await f.restart();
+		await manager.recover();
+	}
+	expect(await manager.start({ name: "a", text: "not an operator resume", cwd: f.directory })).toMatchObject({
+		started: false,
+		held: true,
+	});
+	expect(f.notices).toHaveLength(1);
+	expect(f.db.outbox.rows()).toHaveLength(1);
+	expect(f.job().attempts).toHaveLength(1);
+	expect(f.relay.requests.filter((request) => request.operation === "turn.prompt")).toHaveLength(1);
+	expect((await f.realPort.status(f.input)).status.status).toBe("unknown");
+	expect(await f.realPort.liveness(f.input)).toMatchObject({ live: true, disowned: false });
+	expect(f.realPort.promptRefusal(f.input)).toBe("busy");
+	f.assertNoHostMutation();
+});
+
+const busyRetentionCutoff = {
+	completedBefore: "2001-01-01T00:00:00.000Z",
+	pendingBefore: "2001-01-01T00:00:00.000Z",
+};
+
+function ageBusyJournal(f: Awaited<ReturnType<typeof interruptedBusyWorkFixture>>) {
+	const sql = new Database(join(f.directory, "gateway.db"));
+	try {
+		sql.run(
+			"UPDATE broker_operations SET created_at = ?, completed_at = CASE WHEN state = 'complete' THEN ? ELSE NULL END WHERE operation = 'turn.prompt' AND operation_ref = ?",
+			["2000-01-01T00:00:00.000Z", "2000-01-01T00:00:00.000Z", f.input.opRef],
+		);
+	} finally {
+		sql.close();
+	}
+}
+
+async function settleBusyWork(f: Awaited<ReturnType<typeof interruptedBusyWorkFixture>>) {
+	await f.restart();
+	await until(() => f.db.work.workAttemptGet(f.input.opRef)?.settledAt != null);
+	await f.manager.stop();
+	expect(f.db.work.workAttemptGet(f.input.opRef)?.terminal).toMatchObject({
+		kind: "local",
+		reasonCode: "send_rejected",
+		refusalCode: "busy",
+	});
+	expect(f.notices).toHaveLength(1);
+}
+
+for (const localTerminal of [false, true]) {
+	test(`aged busy proof survives prune and reopen with ${localTerminal ? "local terminal but unsettled" : "unresolved"} runtime`, async () => {
+		const f = await interruptedBusyWorkFixture();
+		if (localTerminal) {
+			const runtime = f.db.work.workAttemptGet(f.input.opRef)!;
+			expect(
+				f.db.transaction((tx) =>
+					f.db.work.workAttemptUpdate(tx, runtime.opRef, runtime.version, {
+						terminal: { kind: "local", reasonCode: "send_rejected", observedAt: runtime.startedAt },
+					}),
+				),
+			).toBeDefined();
+		}
+		ageBusyJournal(f);
+		const proof = f.journal()!;
+		expect(f.db.transaction((tx) => f.db.bindings.pruneBrokerOperations(tx, busyRetentionCutoff))).toBe(0);
+		const reopened = await Store.open(join(f.directory, "gateway.db"));
+		try {
+			expect(reopened.transaction((tx) => reopened.bindings.pruneBrokerOperations(tx, busyRetentionCutoff))).toBe(0);
+			expect(reopened.bindings.brokerOperation(f.authority, "turn.prompt", proof.scope)).toEqual(proof);
+			expect(reopened.work.workAttemptGet(f.input.opRef)?.settledAt).toBeNull();
+		} finally {
+			reopened.close();
+		}
+		expect(f.notices).toHaveLength(0);
+		expect(f.relay.requests.filter((request) => request.operation === "turn.prompt")).toHaveLength(1);
+		f.assertNoHostMutation();
+	});
+}
+
+test("settled busy proof obeys completed cutoff, rolls back atomically and prunes exactly once without replay", async () => {
+	const f = await interruptedBusyWorkFixture();
+	await settleBusyWork(f);
+	const runtime = f.db.work.workAttemptGet(f.input.opRef);
+	const proof = f.journal()!;
+	const outbox = f.db.outbox.rows();
+	expect(f.db.transaction((tx) => f.db.bindings.pruneBrokerOperations(tx, busyRetentionCutoff))).toBe(0);
+	ageBusyJournal(f);
+	expect(
+		f.db.transaction((tx) =>
+			f.db.bindings.pruneBrokerOperations(tx, {
+				...busyRetentionCutoff,
+				completedBefore: "2000-01-01T00:00:00.000Z",
+			}),
+		),
+	).toBe(0);
+	expect(() =>
+		f.db.transaction((tx) => {
+			expect(f.db.bindings.pruneBrokerOperations(tx, busyRetentionCutoff)).toBe(1);
+			expect(f.journal()).toBeUndefined();
+			throw new Error("rollback busy cleanup");
+		}),
+	).toThrow("rollback busy cleanup");
+	expect(f.journal()).toEqual(proof);
+	expect(f.db.work.workAttemptGet(f.input.opRef)).toEqual(runtime);
+	expect(f.db.transaction((tx) => f.db.bindings.pruneBrokerOperations(tx, busyRetentionCutoff))).toBe(1);
+	expect(f.db.transaction((tx) => f.db.bindings.pruneBrokerOperations(tx, busyRetentionCutoff))).toBe(0);
+	expect(f.journal()).toBeUndefined();
+	const reopened = await Store.open(join(f.directory, "gateway.db"));
+	try {
+		expect(reopened.bindings.brokerOperation(f.authority, "turn.prompt", proof.scope)).toBeUndefined();
+		expect(reopened.work.workAttemptGet(f.input.opRef)).toEqual(runtime);
+		expect(reopened.outbox.rows()).toEqual(outbox);
+	} finally {
+		reopened.close();
+	}
+	await f.restart();
+	await f.manager.recover();
+	expect(f.db.work.workAttemptGet(f.input.opRef)).toEqual(runtime);
+	expect(f.notices).toHaveLength(1);
+	expect(f.db.outbox.rows()).toEqual(outbox);
+	expect(f.job().attempts).toHaveLength(1);
+	expect(f.relay.requests.filter((request) => request.operation === "turn.prompt")).toHaveLength(1);
+	f.assertNoHostMutation();
+});
+
+for (const mismatch of [
+	"orphan",
+	"operation ref",
+	"scope session",
+	"scope encoding",
+	"session",
+	"lane",
+	"epoch",
+	"repo",
+	"journal authority",
+	"current authority",
+	"settlement column",
+	"settlement JSON",
+	"quarantine",
+] as const) {
+	test(`aged settled busy proof is retained with mismatched ${mismatch}`, async () => {
+		const f = await interruptedBusyWorkFixture();
+		await settleBusyWork(f);
+		ageBusyJournal(f);
+		const runtime = f.db.work.workAttemptGet(f.input.opRef)!;
+		const sql = new Database(join(f.directory, "gateway.db"));
+		try {
+			// Only this disposable fixture is altered; mismatched provenance cannot authorize cleanup.
+			if (mismatch === "orphan") sql.run("DELETE FROM work_attempt_runtime WHERE op_ref = ?", [runtime.opRef]);
+			else if (mismatch === "operation ref")
+				sql.run("UPDATE broker_operations SET operation_ref = 'unowned-ref' WHERE operation_ref = ?", [runtime.opRef]);
+			else if (mismatch === "scope session" || mismatch === "scope encoding")
+				sql.run("UPDATE broker_operations SET scope = ? WHERE operation_ref = ?", [
+					mismatch === "scope session"
+						? JSON.stringify(["another-session", runtime.opRef])
+						: `[ ${JSON.stringify(runtime.sessionId)}, ${JSON.stringify(runtime.opRef)} ]`,
+					runtime.opRef,
+				]);
+			else if (mismatch === "journal authority")
+				sql.run("UPDATE broker_operations SET authority_key = 'unowned-authority' WHERE operation_ref = ?", [
+					runtime.opRef,
+				]);
+			else if (mismatch === "current authority")
+				sql.run("UPDATE broker_authority SET authority_key = 'revoked-authority' WHERE singleton = 1");
+			else if (mismatch === "settlement column")
+				sql.run("UPDATE work_attempt_runtime SET settled_at = NULL WHERE op_ref = ?", [runtime.opRef]);
+			else if (mismatch === "quarantine")
+				sql.run("INSERT INTO broker_quarantine(kind, subject_id, cutover_id) VALUES ('work', ?, 'test-cutover')", [
+					runtime.jobId,
+				]);
+			else {
+				const record = { ...runtime };
+				if (mismatch === "session") record.sessionId = "another-session";
+				if (mismatch === "lane") record.laneKey = "another-lane";
+				if (mismatch === "epoch") record.epoch++;
+				if (mismatch === "repo") record.cwd = join(f.directory, "another-repo");
+				if (mismatch === "settlement JSON") record.settledAt = "2000-01-01T00:00:00.000Z";
+				sql.run("UPDATE work_attempt_runtime SET record_json = ?, session_id = ?, lane_key = ? WHERE op_ref = ?", [
+					JSON.stringify(record),
+					record.sessionId,
+					record.laneKey,
+					runtime.opRef,
+				]);
+				if (mismatch === "session")
+					sql.run("UPDATE broker_operations SET scope = ? WHERE operation_ref = ?", [
+						JSON.stringify([record.sessionId, runtime.opRef]),
+						runtime.opRef,
+					]);
+			}
+			const rows = () => sql.query("SELECT * FROM broker_operations WHERE operation = 'turn.prompt'").all();
+			const proof = rows();
+			expect(proof).toHaveLength(1);
+			expect(f.db.transaction((tx) => f.db.bindings.pruneBrokerOperations(tx, busyRetentionCutoff))).toBe(0);
+			expect(rows()).toEqual(proof);
+		} finally {
+			sql.close();
+		}
+		f.assertNoHostMutation();
+	});
+}
+
+test("aged rearmed lost-ACK prompt remains pending even with a durably settled runtime", async () => {
+	const f = await interruptedBusyWorkFixture();
+	await settleBusyWork(f);
+	const refusal = f.journal()!;
+	f.db.transaction((tx) => f.db.bindings.rearmBrokerPromptOperation(tx, f.authority, refusal));
+	ageBusyJournal(f);
+	expect(f.db.transaction((tx) => f.db.bindings.pruneBrokerOperations(tx, busyRetentionCutoff))).toBe(0);
+	const reopened = await Store.open(join(f.directory, "gateway.db"));
+	try {
+		expect(reopened.transaction((tx) => reopened.bindings.pruneBrokerOperations(tx, busyRetentionCutoff))).toBe(0);
+		expect(reopened.bindings.brokerOperation(f.authority, "turn.prompt", refusal.scope)).toMatchObject({
+			state: "pending",
+		});
+		expect(reopened.work.workAttemptGet(f.input.opRef)?.settledAt).not.toBeNull();
+	} finally {
+		reopened.close();
+	}
+	await f.restart();
+	expect(f.notices).toHaveLength(1);
+	expect(f.realPort.promptRefusal(f.input)).toBeUndefined();
+	expect(f.relay.requests.filter((request) => request.operation === "turn.prompt")).toHaveLength(1);
+	f.assertNoHostMutation();
+});
+
+test("rearmed pending prompt with native unknown remains open after WorkLane restart", async () => {
+	const f = await interruptedBusyWorkFixture();
+	const refusal = f.journal();
+	if (!refusal) throw new Error("missing busy journal");
+	f.db.transaction((tx) => f.db.bindings.rearmBrokerPromptOperation(tx, f.authority, refusal));
+	expect(f.journal()).toMatchObject({ state: "pending" });
+	expect(f.realPort.promptRefusal(f.input)).toBeUndefined();
+	await f.restart();
+	expect(f.refusalReads()).toBeGreaterThan(0);
+	expect(f.db.work.workAttemptGet(f.input.opRef)).toMatchObject({
+		sendPhase: "uncertain",
+		terminal: null,
+		settledAt: null,
+	});
+	expect(f.job().attempts[0]?.endedAt).toBeUndefined();
+	expect(f.notices).toHaveLength(0);
+	expect(f.db.outbox.rows()).toHaveLength(0);
+	expect(f.relay.requests.filter((request) => request.operation === "turn.prompt")).toHaveLength(1);
+	f.assertNoHostMutation();
+});
+
+test("saved acceptance prevents a stale busy journal from ending an attempt on unknown restart", async () => {
+	const f = await interruptedBusyWorkFixture();
+	const runtime = f.db.work.workAttemptGet(f.input.opRef)!;
+	expect(
+		f.db.transaction((tx) =>
+			f.db.work.workAttemptUpdate(tx, runtime.opRef, runtime.version, {
+				sendPhase: "accepted",
+				sendEvidence: { source: "receipt", observedAt: runtime.startedAt },
+			}),
+		),
+	).toBeDefined();
+	await f.restart();
+	expect(f.realPort.promptRefusal(f.input)).toBe("busy");
+	expect(f.refusalReads()).toBe(0);
+	expect(f.db.work.workAttemptGet(runtime.opRef)).toMatchObject({
+		sendPhase: "accepted",
+		terminal: null,
+		settledAt: null,
+	});
+	expect(f.job().attempts[0]?.endedAt).toBeUndefined();
+	expect(f.notices).toHaveLength(0);
+	expect(f.relay.requests.filter((request) => request.operation === "turn.prompt")).toHaveLength(1);
+	f.assertNoHostMutation();
+});
+
+for (const evidence of ["absent", "unavailable", "unknown"] as const) {
+	test(`native unknown with ${evidence} refusal accessor holds without replay`, async () => {
+		const f = await interruptedBusyWorkFixture();
+		if (evidence === "absent") delete f.port.promptRefusal;
+		else
+			f.port.promptRefusal = () => {
+				if (evidence === "unavailable") throw new Error("refusal journal unavailable");
+				return undefined;
+			};
+		await f.restart();
+		expect(f.db.work.workAttemptGet(f.input.opRef)).toMatchObject({
+			sendPhase: "uncertain",
+			terminal: null,
+			settledAt: null,
+		});
+		expect(f.job().attempts[0]?.endedAt).toBeUndefined();
+		expect(f.notices).toHaveLength(0);
+		expect(f.db.outbox.rows()).toHaveLength(0);
+		expect(f.relay.requests.filter((request) => request.operation === "turn.prompt")).toHaveLength(1);
+		f.assertNoHostMutation();
+	});
+}
+
+test("restart refusal recovery waits for a same-ref retry owner to rearm and accept under the session lock", async () => {
+	const f = await interruptedBusyWorkFixture();
+	const reached = new Set<string>();
+	const releaseQuery = deferred<void>();
+	const releaseRetry = deferred<void>();
+	const releaseAck = deferred<void>();
+	let interceptQuery = true;
+	let retryOwnsLock = false;
+	const status = f.port.status.bind(f.port);
+	f.port.status = async (input) => {
+		const report = await status(input);
+		if (interceptQuery) {
+			interceptQuery = false;
+			reached.add("query");
+			await releaseQuery.promise;
+		}
+		return report;
+	};
+	const exclusive = f.port.runExclusive.bind(f.port);
+	f.port.runExclusive = <T>(key: string, work: () => Promise<T>): Promise<T> => {
+		if (retryOwnsLock && key === workSessionKey("a")) reached.add("recovery-queued");
+		return exclusive(key, work);
+	};
+	const retryRelay = scriptedRelay(async (request) => {
+		if (request.operation !== "turn.prompt") throw new Error(`unexpected retry operation ${request.operation}`);
+		reached.add("prompt");
+		await releaseAck.promise;
+		return { ok: true, result: { accepted: true, clientRef: request.input.clientRef, commandId: "cmd-retry" } };
+	});
+	const retryTail = await new TailRunner({ stream: retryRelay.spawn, repo: f.directory }).attach({
+		sessionId: f.input.sessionId,
+		brokerGeneration: 0,
+		repo: f.directory,
+	});
+	let retry: Promise<void> | undefined;
+	const restarting = f.restart();
+	try {
+		await until(() => reached.has("query"));
+		retry = f.port.runExclusive(workSessionKey("a"), async () => {
+			retryOwnsLock = true;
+			try {
+				await releaseRetry.promise;
+				const receipt = await f.realPort.send({ ...f.input, relay: retryTail });
+				expect(receipt).toMatchObject({ operationRef: f.input.opRef, commandId: "cmd-retry" });
+				const latest = f.db.work.workAttemptGet(f.input.opRef)!;
+				expect(
+					f.db.transaction((tx) =>
+						f.db.work.workAttemptUpdate(tx, latest.opRef, latest.version, {
+							sendPhase: "accepted",
+							sendEvidence: { source: "receipt", observedAt: receipt.acceptedAt },
+						}),
+					),
+				).toBeDefined();
+			} finally {
+				retryOwnsLock = false;
+			}
+		});
+		await until(() => retryOwnsLock);
+		releaseQuery.resolve();
+		await until(() => reached.has("recovery-queued"));
+		expect(f.realPort.promptRefusal(f.input)).toBe("busy");
+		expect(f.refusalReads()).toBe(0);
+		expect(f.db.work.workAttemptGet(f.input.opRef)?.terminal).toBeNull();
+		releaseRetry.resolve();
+		await until(() => reached.has("prompt"));
+		expect(f.journal()).toMatchObject({ state: "pending" });
+		expect(f.realPort.promptRefusal(f.input)).toBeUndefined();
+		expect(f.refusalReads()).toBe(0);
+		expect(f.db.work.workAttemptGet(f.input.opRef)?.terminal).toBeNull();
+		releaseAck.resolve();
+		await retry;
+		await restarting;
+		expect(f.db.work.workAttemptGet(f.input.opRef)).toMatchObject({
+			sendPhase: "accepted",
+			terminal: null,
+			settledAt: null,
+		});
+		expect(f.refusalReads()).toBe(0);
+		expect(f.realPort.promptRefusal(f.input)).toBeUndefined();
+		expect((await f.realPort.status(f.input)).status.status).toBe("unknown");
+		expect(f.relay.requests.filter((request) => request.operation === "turn.prompt")).toHaveLength(1);
+		expect(retryRelay.requests.map((request) => request.operation)).toEqual(["turn.prompt"]);
+		expect(f.notices).toHaveLength(0);
+		expect(f.db.outbox.rows()).toHaveLength(0);
+		f.assertNoHostMutation();
+	} finally {
+		releaseQuery.resolve();
+		releaseRetry.resolve();
+		releaseAck.resolve();
+		await retry?.catch(() => {});
+		await restarting.catch(() => {});
+		await retryTail.close();
+	}
+});
+
+test("dead restart settles uncertainty into a sticky hold, never replacement bind", async () => {
+	const f = await fixture();
+	const result = await started(f, "a", origin);
+	f.port.setSessionState(result.sessionId, { live: false });
+	await f.restart();
+	await until(() => f.db.work.workAttemptOpen().length === 0);
+	expect(f.job().state).toBe("awaiting_operator");
+	expect(f.job().attempts[0]?.endState).toBe("terminal_uncertain");
+	expect(f.db.work.workAttemptGet(result.opRef)?.terminal?.reasonCode).toBe("session_dead");
+	expect(f.port.binds).toHaveLength(1);
+	expect(f.port.resumes).toHaveLength(0);
+	expect(f.port.sends).toHaveLength(1);
+	expect(await f.manager.start({ name: "a", text: "again", cwd: f.directory })).toMatchObject({
+		started: false,
+		held: true,
+	});
+	expect(f.notices[0]?.text).toBe("[lane a] attempt_ended: session_dead: output_unavailable");
+});
+
+test("force-retiring an open dead lane settles its runtime and permits later work", async () => {
+	const f = await fixture({ ownerTarget: () => origin });
+	const result = await started(f, "a", origin);
+	f.port.setSessionState(result.sessionId, { live: false });
+
+	expect(await f.lanes.retireAllDead()).toEqual({ count: 1, names: ["a"] });
+	const runtime = f.db.work.workAttemptGet(result.opRef);
+	const attempt = f.job().attempts[0];
+	expect(runtime).toBeDefined();
+	expect(attempt).toBeDefined();
+	expect(runtime?.settledAt).toBe(attempt?.endedAt);
+	expect(runtime?.terminal).toMatchObject({ kind: "local", reasonCode: "session_dead" });
+	expect(attempt).toMatchObject({ endState: "attempt_ended", errorCode: "host_lost" });
+	expect(f.db.work.workAttemptOpen()).toHaveLength(0);
+
+	const next = await f.manager.start({ name: "a", text: "again", cwd: f.directory, resume: true });
+	expect(next.started).toBe(true);
+	await expect(f.manager.recover()).resolves.toBeUndefined();
+});
+
+test("force retirement releases a pending work.run waiter promptly", async () => {
+	const f = await fixture({ waitTimeoutMs: 60_000 });
+	const run = f.manager.run({ name: "a", text: "work", cwd: f.directory }, {}).then(
+		(value) => ({ value }),
+		(error: unknown) => ({ error }),
+	);
+	await until(() => f.port.sends.length === 1);
+	await Bun.sleep(10);
+	const { sessionId } = f.port.sends[0]!;
+	f.port.setSessionState(sessionId, { live: false });
+
+	expect(await f.lanes.forceRetire("a")).toMatchObject({ retired: true });
+	const outcome = await Promise.race([run, Bun.sleep(250).then(() => null)]);
+	expect(outcome).not.toBeNull();
+	expect(outcome).toMatchObject({ error: { detail: { reasonCode: "session_dead" } } });
+});
+
+test("force retirement preserves a recorded terminal outcome in lane history", async () => {
+	const f = await fixture({ ownerTarget: () => origin });
+	f.port.fetchWorkerOutput = async () => ({ status: "absent", code: "output_pending" });
+	const result = await started(f, "a", origin);
+	f.port.complete(result.opRef, "durable result");
+	await until(() => {
+		const runtime = f.db.work.workAttemptGet(result.opRef);
+		return runtime?.terminal?.reasonCode === "end_turn" && runtime.output.reads > 0;
+	});
+	f.port.setSessionState(result.sessionId, { live: false });
+
+	expect(await f.lanes.forceRetire("a")).toMatchObject({ retired: true });
+	const runtime = f.db.work.workAttemptGet(result.opRef);
+	const attempt = f.job().attempts[0];
+	expect(runtime?.terminal).toMatchObject({ kind: "broker", reasonCode: "end_turn" });
+	expect(attempt).toMatchObject({ endState: "completed" });
+	expect(attempt?.errorCode).toBeUndefined();
+});
+
+test("force retirement of a never-read output records a pending receipt for the parent", async () => {
+	const f = await fixture({ ownerTarget: () => origin });
+	f.port.fetchWorkerOutput = async () => ({ status: "absent", code: "output_pending" });
+	const result = await started(f, "a", origin);
+	f.port.setSessionState(result.sessionId, { live: false });
+	expect(f.db.work.workAttemptGet(result.opRef)?.output).toMatchObject({ disposition: "pending" });
+
+	expect(await f.lanes.forceRetire("a")).toMatchObject({ retired: true });
+	const runtime = f.db.work.workAttemptGet(result.opRef)!;
+	expect(runtime).toMatchObject({ decision: "fallback", output: { disposition: "unavailable" } });
+	const report = f.notices.at(-1);
+	expect(report?.turnId).toBe(result.opRef);
+	expect(report?.text).toContain("final_response_pending");
+	expect(report?.text).toContain(result.opRef);
+});
+
+test("force retirement of a nested child leaves a pending lane report for its parent", async () => {
+	const f = await fixture({ allowNested: () => true });
+	f.port.fetchWorkerOutput = async () => ({ status: "absent", code: "output_pending" });
+	f.setOwnerTarget(origin);
+	const parent = await f.manager.start({ name: "parent", text: "parent work", cwd: f.directory });
+	if (!parent.started) throw new Error("parent did not start");
+	const child = await f.manager.start({
+		name: "child",
+		text: "child work",
+		cwd: f.directory,
+		callerSessionId: parent.sessionId,
+	});
+	if (!child.started) throw new Error("child did not start");
+	f.port.setSessionState(child.sessionId, { live: false });
+	expect(await f.lanes.forceRetire("child")).toMatchObject({ retired: true });
+	const runtime = f.db.work.workAttemptGet(child.opRef)!;
+	expect(runtime).toMatchObject({ decision: "reported", output: { disposition: "unavailable" } });
+	const report = f.db.work.laneReportsByParent("parent")[0]!;
+	expect(report).toMatchObject({ child_op_ref: child.opRef });
+	expect(report.body).toContain("final_response_pending");
+	expect(report.body).toContain(child.opRef);
+});
+
+test("report text marks an unread output as pending instead of unavailable", () => {
+	const pending = reportText(
+		"a",
+		"attempt_ended",
+		"session_dead",
+		"gw-op",
+		{ disposition: "unavailable", reads: 0, nextReadAt: null, excerpt: null, proof: null, knownSilence: null },
+		undefined,
+		undefined,
+		true,
+	);
+	expect(pending).toContain("final_response_pending opRef=gw-op");
+	expect(pending).not.toContain("output_unavailable");
+});
+
+test("force-retiring a disowned lane records a session_disowned terminal", async () => {
+	const f = await fixture();
+	const result = await started(f);
+	f.port.liveness = async () => ({ live: undefined, disowned: true });
+
+	expect(await f.lanes.retireAllDead()).toEqual({ count: 1, names: ["a"] });
+	const runtime = f.db.work.workAttemptGet(result.opRef);
+	const attempt = f.job().attempts[0];
+	expect(runtime?.settledAt).toBe(attempt?.endedAt);
+	expect(runtime?.terminal).toMatchObject({ kind: "local", reasonCode: "session_disowned" });
+});
+
+test("one inconsistent runtime is logged with its opRef and does not block other lane recovery", async () => {
+	const f = await fixture();
+	const bad = await started(f, "a");
+	const good = await started(f, "b");
+	await f.manager.stop();
+	const closed = closeAttempt({
+		record: f.job("a"),
+		opRef: bad.opRef,
+		endState: "attempt_ended",
+		errorCode: "host_lost",
+		endedAt: new Date(Date.now() + 1_000).toISOString(),
+	});
+	const identity = laneJobIdentity("a");
+	f.db.transaction((tx) =>
+		f.db.work.putLaneJob(tx, { ...closed, laneKey: identity.laneKey, json: JSON.stringify(closed) }),
+	);
+	const errors = spyOn(console, "error").mockImplementation(() => {});
+	cleanups.push(async () => errors.mockRestore());
+	let recoveredOther = false;
+	const status = f.port.status.bind(f.port);
+	f.port.status = async (input) => {
+		if (input.opRef === good.opRef) recoveredOther = true;
+		return status(input);
+	};
+
+	await expect(f.restart()).resolves.toBeDefined();
+	await until(() => recoveredOther);
+
+	// Verify that the invalid attempt was logged and then quarantined
+	const errorLogged = errors.mock.calls.some((call) => {
+		const line = String(call[0]);
+		return (
+			line.includes("work_recovery_invalid_attempt") &&
+			line.includes(bad.opRef) &&
+			line.includes("attempt.endedAt matches runtime.settledAt")
+		);
+	});
+	expect(errorLogged).toBe(true);
+
+	// Verify that the attempt is quarantined: it should not be queried in recovery
+	const isQuarantined = f.db.bindings.isQuarantined("work", f.db.work.workAttemptJobId(bad.opRef)!);
+	expect(isQuarantined).toBe(true);
+	f.port.complete(good.opRef, "recovered other lane");
+	await until(() => f.db.work.workAttemptGet(good.opRef)?.settledAt !== null);
+});
+
+test("an inconsistent runtime is quarantined and not re-logged on subsequent recovery calls (issue #407)", async () => {
+	const f = await fixture();
+	const bad = await started(f, "a");
+	const good = await started(f, "b");
+	await f.manager.stop();
+	const endedAt = new Date(Date.now() + 1_000).toISOString();
+	const closed = closeAttempt({
+		record: f.job("a"),
+		opRef: bad.opRef,
+		endState: "attempt_ended",
+		errorCode: "host_lost",
+		endedAt,
+	});
+	const identity = laneJobIdentity("a");
+	f.db.transaction((tx) =>
+		f.db.work.putLaneJob(tx, { ...closed, laneKey: identity.laneKey, json: JSON.stringify(closed) }),
+	);
+	const errors = spyOn(console, "error").mockImplementation(() => {});
+	cleanups.push(async () => errors.mockRestore());
+	let recoveredOther = false;
+	const status = f.port.status.bind(f.port);
+	f.port.status = async (input) => {
+		if (input.opRef === good.opRef) recoveredOther = true;
+		return status(input);
+	};
+
+	await expect(f.restart()).resolves.toBeDefined();
+	await until(() => recoveredOther);
+
+	// Verify that the invalid attempt was logged
+	const errorLogged = errors.mock.calls.some((call) => {
+		const line = String(call[0]);
+		return (
+			line.includes("work_recovery_invalid_attempt") &&
+			line.includes(bad.opRef) &&
+			line.includes("attempt.endedAt matches runtime.settledAt")
+		);
+	});
+	expect(errorLogged).toBe(true);
+
+	const badJobId = f.db.work.workAttemptJobId(bad.opRef)!;
+	// Verify that the attempt's job was quarantined
+	expect(f.db.bindings.isQuarantined("work", badJobId)).toBe(true);
+
+	// Verify that recovery doesn't re-log the same error on subsequent calls
+	const errorCountBefore = errors.mock.calls.length;
+	await f.manager.recover();
+	const errorCountAfter = errors.mock.calls.length;
+	// Should not have new work_recovery_invalid_attempt logs
+	const newInvalidLogs = [...errors.mock.calls.slice(errorCountBefore)].filter((call) => {
+		const line = String(call[0]);
+		return line.includes("work_recovery_invalid_attempt") && line.includes(bad.opRef);
+	});
+	expect(newInvalidLogs.length).toBe(0);
+
+	f.port.complete(good.opRef, "recovered other lane");
+	await until(() => f.db.work.workAttemptGet(good.opRef)?.settledAt !== null);
+});
+
+test("a lane row torn under a live observer is logged and dropped, not an unhandled rejection (#401)", async () => {
+	const rejections: unknown[] = [];
+	const onRejection = (reason: unknown) => rejections.push(reason);
+	process.on("unhandledRejection", onRejection);
+	cleanups.push(async () => {
+		process.off("unhandledRejection", onRejection);
+	});
+	const errors = spyOn(console, "error").mockImplementation(() => {});
+	cleanups.push(async () => errors.mockRestore());
+	const f = await fixture();
+	const torn = await started(f, "a");
+	const healthy = await started(f, "b");
+	// The #401 shape: the lane row says the attempt ended host_lost while its
+	// runtime row is still open, so every runtime read for it throws.
+	const closed = closeAttempt({
+		record: f.job("a"),
+		opRef: torn.opRef,
+		endState: "attempt_ended",
+		errorCode: "host_lost",
+		endedAt: new Date(Date.now() + 1_000).toISOString(),
+	});
+	f.db.transaction((tx) =>
+		f.db.work.putLaneJob(tx, { ...closed, laneKey: laneJobIdentity("a").laneKey, json: JSON.stringify(closed) }),
+	);
+	expect(() => f.db.work.workAttemptGet(torn.opRef)).toThrow(WorkAttemptStateError);
+
+	await until(() =>
+		errors.mock.calls.some((call) => {
+			const line = String(call[0]);
+			return line.includes("work_observer_failed") && line.includes(torn.opRef);
+		}),
+	);
+	// Several more poll periods: a dropped observer must not keep throwing.
+	await Bun.sleep(50);
+	expect(rejections).toEqual([]);
+	f.port.complete(healthy.opRef, "other lane still served");
+	await until(() => f.db.work.workAttemptGet(healthy.opRef)?.settledAt !== null);
+	expect(rejections).toEqual([]);
+});
+
+function tearObserverLane(f: Awaited<ReturnType<typeof fixture>>, opRef: string) {
+	const torn = closeAttempt({
+		record: f.job(),
+		opRef,
+		endState: "attempt_ended",
+		errorCode: "host_lost",
+		endedAt: new Date(Date.now() + 1000).toISOString(),
+	});
+	f.db.transaction((tx) =>
+		f.db.work.putLaneJob(tx, { ...torn, laneKey: laneJobIdentity("a").laneKey, json: JSON.stringify(torn) }),
+	);
+}
+
+test("audit: a dropped observer closes its resident relay once and shutdown drains rejected cleanup", async () => {
+	const rejections: unknown[] = [];
+	const onRejection = (reason: unknown) => rejections.push(reason);
+	process.on("unhandledRejection", onRejection);
+	cleanups.push(async () => {
+		process.off("unhandledRejection", onRejection);
+	});
+	const errors = spyOn(console, "error").mockImplementation(() => {});
+	cleanups.push(async () => errors.mockRestore());
+	const f = await fixture();
+	const terminate = spyOn(f.port, "terminateHost");
+	const relay = scriptedRelay(() => ({ ok: true, result: {} }));
+	const runner = new TailRunner({ stream: relay.spawn, repo: f.directory });
+	const attach = f.port.attachTail.bind(f.port);
+	let resident: TailHandle | undefined;
+	f.port.attachTail = async (input) => {
+		if (input.originKey !== workSessionKey("a")) return attach(input);
+		resident = await runner.attach(input);
+		return resident;
+	};
+	const result = await started(f, "a", origin);
+	const healthy = await started(f, "b", origin);
+	if (!resident) throw new Error("resident relay was not acquired");
+	const tail = resident;
+	const releaseClose = deferred<void>();
+	const originalClose = tail.close.bind(tail);
+	const close = spyOn(tail, "close").mockImplementation(async () => {
+		await originalClose();
+		await releaseClose.promise;
+		throw new Error("fixture cleanup rejection");
+	});
+	cleanups.push(async () => {
+		releaseClose.resolve();
+	});
+	try {
+		tearObserverLane(f, result.opRef);
+		await until(() => close.mock.calls.length === 1);
+		expect(relay.streams[0]?.closed).toBe(true);
+		f.port.complete(healthy.opRef, "other lane still served");
+		await until(() => f.db.work.workAttemptGet(healthy.opRef)?.settledAt != null);
+		expect(f.notices).toHaveLength(1);
+		expect(f.notices[0]?.text).toContain("[lane b] completed");
+		let stopped = false;
+		const stopping = f.manager.stop().then(() => {
+			stopped = true;
+		});
+		expect(f.manager.stop()).toBe(f.manager.stop());
+		await Bun.sleep(0);
+		expect(stopped).toBe(false);
+		releaseClose.resolve();
+		await stopping;
+		await Bun.sleep(0);
+		expect(close).toHaveBeenCalledTimes(1);
+		expect(errors.mock.calls.some((call) => String(call[0]).includes("work_observer_cleanup_failed"))).toBe(true);
+		expect(rejections).toEqual([]);
+		expect(terminate).not.toHaveBeenCalled();
+		expect(f.port.closes).toEqual([]);
+	} finally {
+		releaseClose.resolve();
+		await originalClose();
+	}
+});
+
+for (const revoke of ["drop", "settle"] as const) {
+	test(`observer ${revoke} cancels a real capacity wait without releasing the running owner (#640 Parang5593969223)`, async () => {
+		const errors = spyOn(console, "error").mockImplementation(() => {});
+		cleanups.push(async () => errors.mockRestore());
+		const f = await fixture();
+		const canonicalAgentDir = join(f.directory, "agent");
+		const authority = initializeTestBrokerAuthority(f.db, canonicalAgentDir);
+		// The normal fixture's onBind writes legacy bindings, which authority
+		// enforcement forbids. Model successful owned creation explicitly.
+		f.port.bind = async (input) => {
+			const binding = { ...input, sessionId: crypto.randomUUID() };
+			f.port.binds.push(input);
+			expect(f.db.transaction((tx) => f.db.bindings.recordOwnedBinding(tx, { ...binding, authority }))).toBe(true);
+			f.port.setSessionState(binding.sessionId, { repo: input.repo, live: true });
+			return binding;
+		};
+		const result = await started(f, "a", origin);
+		await f.manager.stop();
+		const binds = f.port.binds.length;
+		const sends = f.port.sends.length;
+		const terminate = spyOn(f.port, "terminateHost");
+		const saturated = deferred<void>();
+		const relay = scriptedRelay(() => {
+			throw new Error("capacity-only relays must never send SDK controls or queries");
+		});
+		const runner = new TailRunner({
+			stream: relay.spawn,
+			repo: f.directory,
+			maxTailProcesses: 1,
+			log: (line) => {
+				if (line.startsWith("tail_saturation ")) saturated.resolve();
+			},
+		});
+		const commands: string[][] = [];
+		const brokerPort = new BrokerSessionPort({
+			database: f.db,
+			authority,
+			cli: async (args) => {
+				commands.push([...args]);
+				throw new Error(`unexpected broker command ${args.join(" ")}`);
+			},
+			tailRunner: runner,
+		});
+		// Keep durable status/output scripted, but use the production port's full
+		// attach input forwarding and the real runner's capacity queue.
+		f.port.attachTail = (input) => brokerPort.attachTail(input);
+		const owner = await runner.attach({ sessionId: "persona-capacity-owner", brokerGeneration: 1, repo: f.directory });
+		owner.beginTurn("persona-owned-turn");
+		owner.setTurnRunning(true);
+		const ownerClose = spyOn(owner, "close");
+		const ownerRunning = spyOn(owner, "setTurnRunning");
+		let stopping: Promise<void> | undefined;
+		try {
+			await f.restart();
+			await saturated.promise;
+			expect(runner.activeCount).toBe(1);
+			expect(relay.streams).toHaveLength(1);
+			if (revoke === "drop") {
+				tearObserverLane(f, result.opRef);
+				await until(() =>
+					errors.mock.calls.some(
+						(call) => String(call[0]).includes("work_observer_failed") && String(call[0]).includes(result.opRef),
+					),
+				);
+			} else {
+				f.port.complete(result.opRef, "settled while its observer waits for capacity");
+				await until(() => f.db.work.workAttemptGet(result.opRef)?.settledAt != null);
+				expect(f.notices).toHaveLength(1);
+			}
+			let stopped = false;
+			stopping = f.manager.stop().then(() => {
+				stopped = true;
+			});
+			// Bounded failure on 7fdd8f: disposal joins an uncancellable attach.
+			// The running persona owner is released only in finally on failure.
+			await until(() => stopped);
+			expect(ownerClose).not.toHaveBeenCalled();
+			expect(ownerRunning).not.toHaveBeenCalled();
+			expect(owner.connectionEpoch).toBeDefined();
+			expect(relay.streams[0]?.closed).toBe(false);
+			expect(runner.activeCount).toBe(1);
+			expect(relay.streams).toHaveLength(1);
+			expect(f.port.binds).toHaveLength(binds);
+			expect(f.port.sends).toHaveLength(sends);
+			expect(f.port.resumes).toEqual([]);
+			expect(f.port.steers).toEqual([]);
+			expect(f.port.closes).toEqual([]);
+			expect(terminate).not.toHaveBeenCalled();
+			expect(commands).toEqual([]);
+			expect(relay.requests).toEqual([]);
+			if (revoke === "drop") {
+				expect(f.notices).toEqual([]);
+			}
+		} finally {
+			// Explicit normal owner cleanup, never a prerequisite for stop above.
+			await owner.close();
+			await (stopping ?? f.manager.stop());
+		}
+		expect(runner.activeCount).toBe(0);
+		expect(relay.streams).toHaveLength(1);
+		// A cancelled waiter must not spawn later or retain a reserved slot.
+		for (let i = 0; i < 2; i++) {
+			const probe = await runner.attach({
+				sessionId: `capacity-probe-${i}`,
+				brokerGeneration: 1,
+				repo: f.directory,
+				priority: "retired",
+			});
+			expect(runner.activeCount).toBe(1);
+			await probe.close();
+			expect(runner.activeCount).toBe(0);
+		}
+		expect(relay.streams.map((stream) => stream.sessionId)).toEqual([
+			"persona-capacity-owner",
+			"capacity-probe-0",
+			"capacity-probe-1",
+		]);
+	});
+}
+
+for (const boundary of ["attachment", "ready"] as const) {
+	for (const revoke of ["drop", "shutdown"] as const) {
+		test(`observer ${revoke} drains a pending ${boundary} and closes the acquired tail exactly once`, async () => {
+			const rejections: unknown[] = [];
+			const onRejection = (reason: unknown) => rejections.push(reason);
+			process.on("unhandledRejection", onRejection);
+			cleanups.push(async () => {
+				process.off("unhandledRejection", onRejection);
+			});
+			const errors = spyOn(console, "error").mockImplementation(() => {});
+			cleanups.push(async () => errors.mockRestore());
+			const f = await fixture();
+			const terminate = spyOn(f.port, "terminateHost");
+			const result = await started(f, "a", origin);
+			await f.manager.stop();
+			const before = f.db.work.workAttemptGet(result.opRef)!;
+			const releaseAttachment = deferred<void>();
+			const releaseReady = deferred<void>();
+			const releaseClose = deferred<void>();
+			const attach = f.port.attachTail.bind(f.port);
+			let acquired = false;
+			let closeCalls = 0;
+			f.port.attachTail = async (input) => {
+				if (input.sessionId !== result.sessionId) return attach(input);
+				const tail = await attach(input);
+				if (boundary === "ready") Object.defineProperty(tail, "ready", { value: releaseReady.promise });
+				const close = tail.close.bind(tail);
+				tail.close = async () => {
+					closeCalls++;
+					await close();
+					// A real close releases ready; waiting for ready before close deadlocks.
+					releaseReady.resolve();
+					await releaseClose.promise;
+				};
+				acquired = true;
+				if (boundary === "attachment") await releaseAttachment.promise;
+				return tail;
+			};
+			cleanups.push(async () => {
+				releaseAttachment.resolve();
+				releaseReady.resolve();
+				releaseClose.resolve();
+			});
+			try {
+				await f.restart();
+				await until(() => acquired);
+				if (revoke === "drop") {
+					const healthy = await started(f, "b", origin);
+					tearObserverLane(f, result.opRef);
+					await until(() =>
+						errors.mock.calls.some(
+							(call) => String(call[0]).includes("work_observer_failed") && String(call[0]).includes(result.opRef),
+						),
+					);
+					f.port.complete(healthy.opRef, "healthy during cleanup");
+					await until(() => f.db.work.workAttemptGet(healthy.opRef)?.settledAt != null);
+					expect(f.notices).toHaveLength(1);
+					expect(f.notices[0]?.text).toContain("[lane b] completed");
+				}
+				let stopped = false;
+				const stopping = f.manager.stop().then(() => {
+					stopped = true;
+				});
+				if (boundary === "attachment") {
+					await Bun.sleep(0);
+					expect(stopped).toBe(false);
+					expect(closeCalls).toBe(0);
+					releaseAttachment.resolve();
+				}
+				await until(() => closeCalls === 1);
+				expect(stopped).toBe(false);
+				expect(f.port.tailsOf(result.sessionId)).toEqual([]);
+				releaseClose.resolve();
+				await stopping;
+				await f.manager.stop();
+				await Bun.sleep(0);
+				expect(closeCalls).toBe(1);
+				if (revoke === "shutdown") {
+					expect(f.db.work.workAttemptGet(result.opRef)).toEqual(before);
+					expect(f.job().attempts[0]?.endedAt).toBeUndefined();
+					expect(f.notices).toEqual([]);
+				}
+				expect(rejections).toEqual([]);
+				expect(terminate).not.toHaveBeenCalled();
+				expect(f.port.closes).toEqual([]);
+			} finally {
+				releaseAttachment.resolve();
+				releaseReady.resolve();
+				releaseClose.resolve();
+			}
+		});
+	}
+}
+
+for (const revoke of ["stop", "generation", "binding"] as const) {
+	test(`initial start revoked by ${revoke} records local rejection and permits explicit resume after recovery`, async () => {
+		let generation = 1;
+		const f = await fixture({ brokerGeneration: () => generation, ownerTarget: () => origin });
+		const ready = deferred<void>();
+		const attach = f.port.attachTail.bind(f.port);
+		let acquired: TailHandle | undefined;
+		let sessionActivity: (() => void) | undefined;
+		f.port.attachTail = async (input) => {
+			const tail = await attach(input);
+			if (acquired) return tail;
+			sessionActivity = input.onSessionActivity;
+			Object.defineProperty(tail, "ready", { value: ready.promise });
+			const close = tail.close.bind(tail);
+			tail.close = async () => {
+				await close();
+				ready.resolve();
+			};
+			acquired = tail;
+			return tail;
+		};
+		const start = f.manager
+			.start({ name: "a", text: "not submitted", cwd: f.directory })
+			.catch((error: unknown) => error);
+		try {
+			await until(() => acquired !== undefined);
+			const before = f.db.work.workAttemptOpen()[0]!;
+			if (revoke === "generation") {
+				// Session content touches binding activity, not the attempt version.
+				// Separately race a durable checkpoint so rejection must CAS latest.
+				// It must change a field: no-op patches no longer bump the version (#648).
+				expect(sessionActivity).toBeDefined();
+				sessionActivity!();
+				const checkpoint = f.db.transaction((tx) =>
+					f.db.work.workAttemptUpdate(tx, before.opRef, before.version, {
+						turnEndObservedAt: new Date(Date.parse(before.startedAt) + 1).toISOString(),
+					}),
+				);
+				expect(checkpoint).toBeDefined();
+				expect(checkpoint!.version).toBeGreaterThan(before.version);
+			}
+			let transition: Promise<void> | undefined;
+			if (revoke === "stop") transition = f.manager.stop();
+			else if (revoke === "generation") {
+				generation++;
+				ready.resolve();
+			} else {
+				f.db.transaction((tx) => f.db.bindings.rotateEpoch(tx, workSessionKey("a")));
+				ready.resolve();
+			}
+			const error = await start;
+			expect(error).toBeInstanceOf(ProtocolError);
+			expect(error).toMatchObject(
+				revoke === "stop"
+					? { code: "gateway_shutting_down" }
+					: { code: "verb_failed", detail: { reasonCode: "send_rejected" } },
+			);
+			await transition;
+			expect(f.port.sends).toEqual([]);
+			expect(f.port.sendAttempts).toEqual([]);
+			expect(await f.port.status({ sessionId: before.sessionId, repo: before.cwd, opRef: before.opRef })).toMatchObject(
+				{
+					status: { status: "unknown" },
+					summaryCompleted: false,
+				},
+			);
+			const checkpoint = f.db.work.workAttemptGet(before.opRef)!;
+			expect(checkpoint.terminal).toMatchObject({ kind: "local", reasonCode: "send_rejected" });
+			expect(checkpoint.terminal?.status).toBeUndefined();
+			expect(checkpoint.sendEvidence).toBeNull();
+			expect(checkpoint.sendPhase).toBe("prepared");
+			if (revoke === "stop") await f.restart();
+			else if (revoke === "generation") await f.manager.onBrokerGeneration();
+			else await f.manager.recover();
+			await until(() => f.db.work.workAttemptGet(before.opRef)?.settledAt != null);
+			expect(f.db.work.workAttemptGet(before.opRef)?.terminal).toEqual(checkpoint.terminal);
+			expect(f.job().attempts[0]).toMatchObject({ endState: "failed", errorCode: "send_rejected" });
+			expect(f.job().state).toBe("awaiting_operator");
+			expect(f.notices).toHaveLength(1);
+			expect(f.notices[0]?.text).toBe("[lane a] failed: send_rejected: output_unavailable");
+			expect(f.db.outbox.rows()).toHaveLength(1);
+			await f.manager.recover();
+			expect(f.notices).toHaveLength(1);
+			expect(f.db.outbox.rows()).toHaveLength(1);
+			expect(f.port.sendAttempts).toEqual([]);
+			const resumed = await f.manager.start({ name: "a", text: "explicit new work", resume: true });
+			expect(resumed.started).toBe(true);
+			if (!resumed.started) throw new Error("explicit resume unexpectedly held");
+			expect(resumed.opRef).not.toBe(before.opRef);
+			expect(f.port.sendAttempts.map((input) => input.opRef)).toEqual([resumed.opRef]);
+			expect(f.db.work.workAttemptGet(resumed.opRef)).toMatchObject({ sendPhase: "accepted", terminal: null });
+			expect(f.db.work.workAttemptGet(before.opRef)?.terminal).toEqual(checkpoint.terminal);
+			expect(f.notices).toHaveLength(1);
+			expect(f.port.closes).toEqual([]);
+		} finally {
+			ready.resolve();
+			await start;
+			await f.manager.stop();
+		}
+	});
+}
+
+for (const evidence of ["acceptance", "terminal"] as const) {
+	test(`initial pre-send rejection preserves concurrent durable ${evidence}`, async () => {
+		const f = await fixture();
+		const ready = deferred<void>();
+		const attach = f.port.attachTail.bind(f.port);
+		let acquired = false;
+		f.port.attachTail = async (input) => {
+			const tail = await attach(input);
+			Object.defineProperty(tail, "ready", { value: ready.promise });
+			const close = tail.close.bind(tail);
+			tail.close = async () => {
+				await close();
+				ready.resolve();
+			};
+			acquired = true;
+			return tail;
+		};
+		const start = f.manager
+			.start({ name: "a", text: "not submitted", cwd: f.directory })
+			.catch((error: unknown) => error);
+		try {
+			await until(() => acquired);
+			const prepared = f.db.work.workAttemptOpen()[0]!;
+			const observedAt = new Date().toISOString();
+			// Model a concurrent durable writer, not a fabricated SDK completion.
+			const raced = f.db.transaction((tx) =>
+				f.db.work.workAttemptUpdate(
+					tx,
+					prepared.opRef,
+					prepared.version,
+					evidence === "acceptance"
+						? { sendPhase: "accepted", sendEvidence: { source: "status", observedAt } }
+						: { terminal: { kind: "local", reasonCode: "host_lost", observedAt } },
+				),
+			);
+			expect(raced).toBeDefined();
+			const stopping = f.manager.stop();
+			expect(await start).toBeInstanceOf(ProtocolError);
+			await stopping;
+			expect(f.db.work.workAttemptGet(prepared.opRef)).toEqual(raced);
+			expect(f.port.sendAttempts).toEqual([]);
+			expect(f.notices).toEqual([]);
+		} finally {
+			ready.resolve();
+			await start;
+			await f.manager.stop();
+		}
+	});
+}
+
+test("saved terminal proof wins over dead liveness and output recovery consumes saved budget", async () => {
+	let now = Date.now();
+	const f = await fixture({ now: () => now });
+	const original = f.port.fetchWorkerOutput.bind(f.port);
+	f.port.fetchWorkerOutput = async () => ({ status: "absent", code: "output_pending" });
+	const result = await started(f, "a", origin);
+	f.port.complete(result.opRef, "durable result");
+	await until(() => f.db.work.workAttemptGet(result.opRef)?.output.reads === 1);
+	f.port.setSessionState(result.sessionId, { live: false });
+	f.port.status = async () => {
+		throw new Error("offline");
+	};
+	f.port.fetchWorkerOutput = original;
+	now += 1000;
+	await f.restart();
+	await until(() => f.db.work.workAttemptOpen().length === 0);
+	expect(f.job().attempts[0]?.endState).toBe("completed");
+	expect(f.notices[0]?.text).toBe("[lane a] completed: durable result");
+});
+
+test("historical open attempt recovery uses no current notification target and never replays", async () => {
+	const f = await fixture({ ownerTarget: () => origin });
+	const { jobId, laneKey } = laneJobIdentity("old");
+	const sessionId = crypto.randomUUID();
+	f.db.transaction((tx) => f.db.bindings.bind(tx, workSessionKey("old"), sessionId));
+	f.port.setSessionState(sessionId, { repo: f.directory, live: false });
+	const job = appendAttempt(createLaneJobRecord({ jobId, branch: "work/old", worktreePath: f.directory }), {
+		opRef: "old-open-attempt",
+		sessionId,
+		startedAt: new Date().toISOString(),
+	});
+	f.db.transaction((tx) => f.db.work.putLaneJob(tx, { ...job, laneKey, json: JSON.stringify(job) }));
+	await f.manager.recover();
+	await until(() => f.db.work.workAttemptGet("old-open-attempt")?.settledAt != null);
+	expect(f.db.work.workAttemptGet("old-open-attempt")).toMatchObject({
+		mode: "historical",
+		parent: null,
+		decision: "no_target",
+	});
+	expect(f.notices).toHaveLength(0);
+	expect(f.port.binds).toHaveLength(0);
+	expect(f.port.sends).toHaveLength(0);
+});
+
+test("late output from an obsolete generation cannot settle or fan out", async () => {
+	let generation = 1;
+	const f = await fixture({ brokerGeneration: () => generation });
+	const gate = deferred<WorkerOutputResult>();
+	let reading = false;
+	const original = f.port.fetchWorkerOutput.bind(f.port);
+	f.port.fetchWorkerOutput = async () => {
+		reading = true;
+		return gate.promise;
+	};
+	const result = await started(f, "a", origin);
+	f.port.complete(result.opRef, "answer");
+	await until(() => reading);
+	const before = f.db.work.workAttemptGet(result.opRef)!;
+	generation++;
+	const recovery = f.manager.onBrokerGeneration();
+	gate.resolve({ status: "unavailable", code: "output_unavailable" });
+	await recovery;
+	expect(f.db.work.workAttemptGet(result.opRef)?.output.disposition).toBe("pending");
+	expect(f.notices).toHaveLength(0);
+	expect(f.db.work.workAttemptGet(result.opRef)?.version).toBe(before.version);
+	f.port.fetchWorkerOutput = original;
+});
+
+test("binding epoch fences an already-running output read", async () => {
+	const f = await fixture();
+	const gate = deferred<WorkerOutputResult>();
+	let reading = false;
+	f.port.fetchWorkerOutput = async () => {
+		reading = true;
+		return gate.promise;
+	};
+	const result = await started(f, "a", origin);
+	f.port.complete(result.opRef, "answer");
+	await until(() => reading);
+	const before = f.db.work.workAttemptGet(result.opRef)!;
+	f.db.transaction((tx) => f.db.bindings.rotateEpoch(tx, result.sessionKey));
+	gate.resolve({ status: "unavailable", code: "output_unavailable" });
+	await Bun.sleep(20);
+	expect(f.db.work.workAttemptGet(result.opRef)?.version).toBe(before.version);
+	expect(f.notices).toHaveLength(0);
+});
+
+test("stop releases run before draining a blocked finite output read and preserves open durable state", async () => {
+	const f = await fixture();
+	const gate = deferred<WorkerOutputResult>();
+	let reading = false;
+	f.port.fetchWorkerOutput = async () => {
+		reading = true;
+		return gate.promise;
+	};
+	const run = f.manager.run({ name: "a", text: "work", cwd: f.directory }, {}).catch((e: unknown) => e);
+	await until(() => f.port.sends.length === 1);
+	const op = f.port.sends[0]!.opRef;
+	f.port.complete(op, "answer");
+	await until(() => reading);
+	const stop = f.manager.stop();
+	expect(await run).toBeInstanceOf(ProtocolError);
+	gate.resolve({ status: "unavailable", code: "cancelled" });
+	await stop;
+	expect(f.job().attempts[0]?.endedAt).toBeUndefined();
+	expect(f.db.work.workAttemptGet(op)?.output.reads).toBe(1);
+	expect(f.db.work.workAttemptGet(op)?.output.disposition).toBe("pending");
+	expect(f.notices).toHaveLength(0);
+});
+
+for (const revoke of ["stop", "generation", "binding"] as const) {
+	test(`audit: ${revoke} during transport diagnostics revokes observer settlement and reporting authority`, async () => {
+		let generation = 1;
+		const rejections: unknown[] = [];
+		const onRejection = (reason: unknown) => rejections.push(reason);
+		process.on("unhandledRejection", onRejection);
+		cleanups.push(async () => {
+			process.off("unhandledRejection", onRejection);
+		});
+		const f = await fixture({ brokerGeneration: () => generation });
+		const terminate = spyOn(f.port, "terminateHost");
+		const gate = deferred<{ kind: "transport"; nativeErrorCode: "ECONNRESET" }>();
+		let entered = false;
+		f.port.failedTransportCause = async () => {
+			entered = true;
+			return gate.promise;
+		};
+		cleanups.push(async () => {
+			gate.resolve({ kind: "transport", nativeErrorCode: "ECONNRESET" });
+		});
+		const result = await started(f, "a", origin);
+		f.port.status = async (input) => ({
+			operationRef: input.opRef,
+			status: { status: "failed", receiptState: "missing" },
+			summaryCompleted: true,
+		});
+		f.port.fetchWorkerOutput = async () => ({ status: "unavailable", code: "output_unavailable" });
+		f.port.fail(result.opRef, "fixture failure", { code: "sdk_failed" });
+		await until(() => entered);
+		const before = f.db.work.workAttemptGet(result.opRef)!;
+		const jobBefore = f.db.work.laneJobJson(laneJobIdentity("a").jobId);
+		// Readoption may legitimately settle saved terminal proof. Isolate the old
+		// observer, not the replacement recovery's separate write authority.
+		const recover = spyOn(f.manager, "recover").mockImplementation(async () => {});
+		let stopped = false;
+		let stopping: Promise<void> | undefined;
+		if (revoke === "stop")
+			stopping = f.manager.stop().then(() => {
+				stopped = true;
+			});
+		else if (revoke === "generation") generation++;
+		else f.db.transaction((tx) => f.db.bindings.rotateEpoch(tx, result.sessionKey));
+		try {
+			await Bun.sleep(0);
+			if (stopping) expect(stopped).toBe(false);
+			gate.resolve({ kind: "transport", nativeErrorCode: "ECONNRESET" });
+			// Queue behind the settlement lock held across failedTransportCause.
+			await f.port.runExclusive(result.sessionKey, async () => {});
+			if (stopping) await stopping;
+			if (revoke === "binding") await until(() => recover.mock.calls.length > 0);
+			expect(f.db.work.workAttemptGet(result.opRef)).toEqual(before);
+			expect(f.db.work.workAttemptGet(result.opRef)?.settledAt).toBeNull();
+			expect(f.db.work.laneJobJson(laneJobIdentity("a").jobId)).toBe(jobBefore);
+			expect(f.job().attempts[0]?.endedAt).toBeUndefined();
+			expect(f.notices).toEqual([]);
+			expect(f.db.outbox.rows()).toEqual([]);
+			expect(f.port.steers).toEqual([]);
+			recover.mockRestore();
+			if (revoke === "generation") {
+				// A new generation may recover the same proof, but only after the
+				// revoked observer's immutable-state assertions above have passed.
+				await f.manager.onBrokerGeneration();
+				await until(() => f.db.work.workAttemptGet(result.opRef)?.settledAt != null);
+				expect(f.notices).toHaveLength(1);
+			}
+			await f.manager.stop();
+			await Bun.sleep(0);
+			expect(rejections).toEqual([]);
+			expect(terminate).not.toHaveBeenCalled();
+			expect(f.port.closes).toEqual([]);
+		} finally {
+			gate.resolve({ kind: "transport", nativeErrorCode: "ECONNRESET" });
+			recover.mockRestore();
+		}
+	});
+}
+
+test("invalid shared parameters have no bind/send effects and manager registration is unique", async () => {
+	const f = await fixture();
+	for (const params of [
+		{ name: "../bad", text: "x" },
+		{ name: "a", text: "" },
+		{ name: "a", text: "x", cwd: "relative" },
+		{ name: "a", text: "x", resume: "yes" },
+		{ name: "a", text: "x", model: { preset: "x", extra: true } },
+		{ name: "a", text: "x", extra: true },
+	])
+		await expect(f.manager.start(params)).rejects.toMatchObject({
+			code: "invalid_params",
+			message: "invalid work parameters",
+		});
+	await expect(f.manager.run({ name: "a", text: "x", extra: true }, {})).rejects.toMatchObject({
+		detail: { field: "extra" },
+	});
+	expect(f.port.binds).toHaveLength(0);
+	expect(f.port.sends).toHaveLength(0);
+	expect(
+		() =>
+			new WorkLaneManager({
+				database: f.db,
+				port: f.port,
+				lanes: f.lanes,
+				seoyuHome: f.seoyuHome,
+				serviceDirectory: f.serviceDirectory,
+			}),
+	).toThrow("already registered");
+});
+
+test("start and run nested refusal happens before recover and bind", async () => {
+	const f = await fixture();
+	const parent = await f.manager.start({ name: "parent", text: "parent task", cwd: f.directory });
+	if (!parent.started) throw new Error("parent did not start");
+	let recoverCalls = 0;
+	f.manager.recover = async () => {
+		recoverCalls++;
+	};
+	const binds = f.port.binds.length;
+	const sends = f.port.sendAttempts.length;
+	await expect(
+		f.manager.run({ name: "child", text: "nested run", cwd: f.directory, callerSessionId: parent.sessionId }, {}),
+	).rejects.toMatchObject({
+		code: "unauthorized",
+		detail: { reasonCode: "nested_lane_forbidden", verb: "run", parent: "parent" },
+	});
+	await expect(
+		f.manager.start({ name: "child", text: "nested start", cwd: f.directory, callerSessionId: parent.sessionId }),
+	).rejects.toMatchObject({
+		code: "unauthorized",
+		detail: { reasonCode: "nested_lane_forbidden", verb: "start", parent: "parent" },
+	});
+	expect(f.db.work.laneJobJson(laneJobIdentity("child").jobId)).toBeUndefined();
+	expect(recoverCalls).toBe(0);
+	expect(f.port.binds).toHaveLength(binds);
+	expect(f.port.sendAttempts).toHaveLength(sends);
+});
+test("nested starts refuse self and ancestor cycles before binding", async () => {
+	const f = await fixture({ allowNested: () => true });
+	const root = await f.manager.start({ name: "root", text: "root task", cwd: f.directory });
+	if (!root.started) throw new Error("root did not start");
+	const child = await f.manager.start({
+		name: "child",
+		text: "child task",
+		cwd: f.directory,
+		callerSessionId: root.sessionId,
+	});
+	if (!child.started) throw new Error("child did not start");
+	const binds = f.port.binds.length;
+	const sends = f.port.sendAttempts.length;
+	for (const name of ["child", "root"]) {
+		await expect(
+			f.manager.start({ name, text: "cycle", cwd: f.directory, callerSessionId: child.sessionId }),
+		).rejects.toMatchObject({ code: "invalid_params", detail: { reasonCode: "nested_lane_cycle" } });
+	}
+	expect(f.port.binds).toHaveLength(binds);
+	expect(f.port.sendAttempts).toHaveLength(sends);
+});
+
+test("issue #480: a new lane requires either cwd or repo", async () => {
+	const f = await fixture();
+	await expect(f.manager.start({ name: "missing-location", text: "work" })).rejects.toMatchObject({
+		code: "invalid_params",
+		detail: { reasonCode: "repo_or_cwd_required" },
+	});
+	expect(f.port.binds).toHaveLength(0);
+	expect(f.db.work.laneJobJson(laneJobIdentity("missing-location").jobId)).toBeUndefined();
+});
+
+test("issue #480: base cannot be selected without a repository binding", async () => {
+	const f = await fixture();
+	await expect(
+		f.manager.start({ name: "base-without-repo", text: "work", cwd: f.directory, base: "dev" }),
+	).rejects.toMatchObject({
+		code: "invalid_params",
+		detail: { reasonCode: "base_requires_repo" },
+	});
+	expect(f.port.binds).toHaveLength(0);
+});
+
+test("issue #480: repository URLs with embedded credentials are rejected", async () => {
+	const f = await fixture();
+	for (const repo of ["https://user:password@example.test/project.git", "https://user@example.test/project.git"]) {
+		await expect(f.manager.start({ name: "credentials", text: "work", repo })).rejects.toMatchObject({
+			code: "invalid_params",
+			detail: { reasonCode: "invalid_work_params", field: "repo" },
+		});
+	}
+	expect(f.port.binds).toHaveLength(0);
+});
+
+test("issue #480: an existing managed repository path is not removed on collision", async () => {
+	const { bareRepo, cleanup } = await bareRepoFixture("repository-path-collision");
+	try {
+		const f = await fixture();
+		const repositoryPath = managedLaneRepositoryPath(f.seoyuHome, "occupied");
+		await mkdir(repositoryPath, { recursive: true });
+		const sentinelPath = join(repositoryPath, "keep.txt");
+		await Bun.write(sentinelPath, "preserve");
+
+		await expect(f.manager.start({ name: "occupied", text: "work", repo: bareRepo })).rejects.toMatchObject({
+			code: "invalid_params",
+			detail: { reasonCode: "lane_repository_path_exists" },
+		});
+		expect(await Bun.file(sentinelPath).text()).toBe("preserve");
+		expect(f.port.binds).toHaveLength(0);
+	} finally {
+		await cleanup();
+	}
+});
+
+test("issue #480: repo URL creates a cwd-independent worktree with the bound push remote", async () => {
+	let repoDir = await mkdtemp(join(tmpdir(), "test-repo-binding-"));
+	let bareRepo = await mkdtemp(join(tmpdir(), "bare-repo-binding-"));
+	// Normalize paths to resolve macOS /var -> /private/var symlink
+	repoDir = await realpath(repoDir);
+	bareRepo = await realpath(bareRepo);
+	try {
+		const git = (...args: string[]) =>
+			Bun.spawnSync(["git", "-C", repoDir, ...args], {
+				env: {
+					...process.env,
+					GIT_AUTHOR_NAME: "test",
+					GIT_AUTHOR_EMAIL: "test@test",
+					GIT_COMMITTER_NAME: "test",
+					GIT_COMMITTER_EMAIL: "test@test",
+				},
+			});
+		git("init", "-q");
+		git("config", "user.name", "test");
+		git("config", "user.email", "test@test");
+		git("commit", "-q", "--allow-empty", "-m", "initial");
+		Bun.spawnSync(["git", "clone", "--bare", repoDir, bareRepo], {
+			stdout: "ignore",
+			stderr: "ignore",
+		});
+
+		const repositoryUrl = pathToFileURL(bareRepo).href;
+		const f = await fixture({ serviceDirectory: process.cwd() });
+		const result = await f.manager.start({
+			name: "remote-binding",
+			text: "work",
+			repo: repositoryUrl,
+		});
+		if (!result.started) throw new Error("work did not start");
+		const job = f.job("remote-binding");
+		expect(job.lane.worktreePath).toBe(managedLaneWorktreePath(f.seoyuHome, "remote-binding"));
+		expect(job.lane.repository).toBe(repositoryUrl);
+		expect(job.lane.repositoryPath).toBe(managedLaneRepositoryPath(f.seoyuHome, "remote-binding"));
+		expect(job.baselineSha).toMatch(/^[0-9a-f]{40}$/);
+		const originUrl = Bun.spawnSync(["git", "-C", job.lane.worktreePath, "remote", "get-url", "origin"], {
+			stdout: "pipe",
+			stderr: "pipe",
+		});
+		expect(originUrl.exitCode).toBe(0);
+		expect(originUrl.stdout?.toString().trim()).toBe(repositoryUrl);
+		expect(f.port.binds.at(-1)?.repo).toBe(job.lane.worktreePath);
+		expect(await f.manager.status({ name: "remote-binding" })).toMatchObject({
+			repository: { url: repositoryUrl, branch: managedLaneBranchName("remote-binding"), base: job.baselineSha },
+		});
+	} finally {
+		await rm(repoDir, { recursive: true, force: true });
+		await rm(bareRepo, { recursive: true, force: true });
+	}
+});
+
+test("remote clones are asynchronous, preserve repo_clone_failed, and clean up managed paths", async () => {
+	const requestReceived = deferred<void>();
+	const server = createServer((socket) => {
+		socket.once("data", () => {
+			requestReceived.resolve(undefined);
+			setTimeout(() => socket.end("0014ERR unavailable\n"), 50);
+		});
+	});
+	await new Promise<void>((resolve, reject) => {
+		server.once("error", reject);
+		server.listen(0, "127.0.0.1", resolve);
+	});
+	try {
+		const address = server.address();
+		if (!address || typeof address === "string") throw new Error("local git server did not bind a TCP port");
+		const f = await fixture();
+		const name = "missing-remote-clone";
+		const remoteUrl = `git://127.0.0.1:${address.port}/missing.git`;
+		const clone = f.manager.start({ name, text: "work", repo: remoteUrl });
+		await requestReceived.promise;
+		await Bun.sleep(10);
+		await expect(clone).rejects.toMatchObject({
+			code: "invalid_params",
+			detail: { reasonCode: "repo_clone_failed", repo: remoteUrl },
+		});
+		await expect(lstat(managedLaneWorktreePath(f.seoyuHome, name))).rejects.toMatchObject({ code: "ENOENT" });
+		await expect(lstat(managedLaneRepositoryPath(f.seoyuHome, name))).rejects.toMatchObject({ code: "ENOENT" });
+	} finally {
+		await new Promise<void>((resolve) => server.close(() => resolve()));
+	}
+});
+test("#615: a lane start whose git never returns does not wedge other requests", async () => {
+	const hang = await hangingStatusRepo();
+	cleanups.push(hang.cleanup);
+	const f = await fixture({ gitCommandTimeoutMs: 2_000 });
+	let ticks = 0;
+	const timer = setInterval(() => ticks++, 5);
+	const stuck = f.manager.start({ name: "stuck-facts", text: "work", cwd: hang.repo });
+	try {
+		const pid = await hookPid(hang.pidFile);
+		// While that lane's git is stuck, an unrelated lane is admitted, bound and sent,
+		// and timers keep firing.
+		const other = await f.manager.start({ name: "other", text: "work", cwd: f.directory });
+		expect(other.started).toBe(true);
+		const before = ticks;
+		await Bun.sleep(50);
+		expect(ticks).toBeGreaterThan(before);
+		expect(pidAlive(pid)).toBe(true);
+		// Repo facts are optional at start: the deadline drops them and the lane proceeds.
+		expect(await stuck).toMatchObject({ started: true });
+		expect(await untilGone(pid)).toBe(true);
+	} finally {
+		clearInterval(timer);
+		await stuck.catch(() => undefined);
+	}
+});
+
+test("#615: a remote clone whose helper never answers fails typed, releases the lane, and leaves no process", async () => {
+	// Accepts TCP and never speaks TLS: git-remote-https blocks in the handshake
+	// holding git's pipes, which an abort of `git` alone never released.
+	const sockets = new Set<import("node:net").Socket>();
+	const server = createServer((socket) => {
+		sockets.add(socket);
+		socket.on("close", () => sockets.delete(socket));
+	});
+	await new Promise<void>((resolve, reject) => {
+		server.once("error", reject);
+		server.listen(0, "127.0.0.1", resolve);
+	});
+	try {
+		const address = server.address();
+		if (!address || typeof address === "string") throw new Error("server did not bind a TCP port");
+		const remoteUrl = `https://127.0.0.1:${address.port}/stuck.git`;
+		const f = await fixture({ gitCommandTimeoutMs: 400 });
+		const name = "stuck-clone";
+		const startedAt = Date.now();
+		await expect(f.manager.start({ name, text: "work", repo: remoteUrl })).rejects.toMatchObject({
+			code: "verb_failed",
+			detail: { reasonCode: "git_command_timeout", command: "clone", timeoutMs: 400 },
+		});
+		expect(Date.now() - startedAt).toBeLessThan(5_000);
+		expect(f.db.work.laneJobJson(laneJobIdentity(name).jobId)).toBeUndefined();
+		expect(f.port.binds).toHaveLength(0);
+		await expect(lstat(managedLaneWorktreePath(f.seoyuHome, name))).rejects.toMatchObject({ code: "ENOENT" });
+		await expect(lstat(managedLaneRepositoryPath(f.seoyuHome, name))).rejects.toMatchObject({ code: "ENOENT" });
+		// No git or helper process for that URL survives the timed-out start.
+		if (process.platform === "linux") {
+			const survivors = async () => {
+				const { readdir } = await import("node:fs/promises");
+				const found: string[] = [];
+				for (const entry of await readdir("/proc")) {
+					if (!/^\d+$/.test(entry)) continue;
+					const cmdline = await readFile(`/proc/${entry}/cmdline`, "utf8").catch(() => "");
+					if (cmdline.includes(remoteUrl)) found.push(cmdline.replaceAll("\0", " "));
+				}
+				return found;
+			};
+			for (let i = 0; i < 200 && (await survivors()).length > 0; i++) await Bun.sleep(10);
+			expect(await survivors()).toEqual([]);
+		}
+		// The lane's lock was released: the same name starts at once from a local cwd.
+		expect(await f.manager.start({ name, text: "work", cwd: f.directory })).toMatchObject({ started: true });
+	} finally {
+		for (const socket of sockets) socket.destroy();
+		await new Promise<void>((resolve) => server.close(() => resolve()));
+	}
+});
+
+test("run of the caller's own open lane is attempt_open, not a cycle", async () => {
+	const f = await fixture({ allowNested: () => true });
+	const parent = await f.manager.start({ name: "same", text: "parent task", cwd: f.directory });
+	if (!parent.started) throw new Error("parent did not start");
+	await expect(
+		f.manager.run({ name: "same", text: "nested run", cwd: f.directory, callerSessionId: parent.sessionId }, {}),
+	).rejects.toMatchObject({ code: "invalid_params", detail: { reasonCode: "attempt_open" } });
+});
+
+test("run from a lane with nesting allowed remains response-only", async () => {
+	const f = await fixture({ allowNested: () => true });
+	const parent = await f.manager.start({ name: "parent", text: "parent task", cwd: f.directory });
+	if (!parent.started) throw new Error("parent did not start");
+	const run = f.manager.run(
+		{ name: "run-child", text: "response-only task", cwd: f.directory, callerSessionId: parent.sessionId },
+		{},
+	);
+	await until(() => f.port.sends.length === 2);
+	const opRef = f.port.sends[1]!.opRef;
+	f.port.complete(opRef, "response only");
+	expect(await run).toMatchObject({ held: false, text: "response only", opRef });
+	const runtime = f.db.work.workAttemptGet(opRef)!;
+	expect(runtime).toMatchObject({ mode: "run", parent: null, decision: "no_target" });
+	expect(f.db.work.laneReportsByParent("parent")).toEqual([]);
+	expect(f.db.outbox.rows()).toHaveLength(0);
+	expect(f.port.steers).toHaveLength(0);
+});
+// receiptState=missing is covered by the #248 late-receipt/held tests below:
+// a proven same-op final body reconciles it instead of holding.
+for (const [receiptState, reasonCode, endState] of [["unknown", "terminal_uncertain", "terminal_uncertain"]] as const) {
+	test(`terminal receipt ${receiptState} is a held non-success with a safe notice`, async () => {
+		const f = await fixture();
+		const result = await started(f, "a", origin);
+		f.port.complete(result.opRef, "partial answer");
+		f.port.status = async (input) => ({
+			operationRef: input.opRef,
+			status: { status: "terminal_ok", receiptState, outcome: { reason: "end_turn" } },
+			summaryCompleted: true,
+		});
+		await until(() => f.db.work.workAttemptOpen().length === 0);
+		expect(f.job().attempts[0]?.endState).toBe(endState);
+		expect(f.job().state).toBe("awaiting_operator");
+		expect(f.notices[0]?.text).toBe(`[lane a] attempt_ended: ${reasonCode}: partial answer`);
+	});
+}
+
+for (const failure of ["provider", "deadline"] as const) {
+	for (const receiptState of ["missing", "unknown", undefined] as const) {
+		test(`#696 authenticated ${failure} status retains cause with ${receiptState} receipt without treating it as execution end`, async () => {
+			let now = Date.now();
+			const f = await fixture({ now: () => now });
+			const terminate = spyOn(f.port, "terminateHost");
+			const authority = initializeTestBrokerAuthority(f.db, join(f.directory, "agent"));
+			f.port.bind = async (input) => {
+				const binding = { ...input, sessionId: crypto.randomUUID() };
+				f.port.binds.push(input);
+				expect(f.db.transaction((tx) => f.db.bindings.recordOwnedBinding(tx, { ...binding, authority }))).toBe(true);
+				f.port.setSessionState(binding.sessionId, { repo: input.repo, live: true });
+				return binding;
+			};
+			const result = await started(f, "a", origin);
+			const runtime = f.db.work.workAttemptGet(result.opRef)!;
+			await createOwnedSessionFixture(f.db, authority, {
+				sessionId: result.sessionId,
+				originKey: runtime.sessionKey,
+				epoch: runtime.epoch,
+				repo: runtime.cwd,
+			});
+			let active = true;
+			let running = true;
+			let foreign = false;
+			let queries = 0;
+			let outputReads = 0;
+			const outcome =
+				failure === "provider"
+					? {
+							kind: "failed",
+							code: "prompt_failed",
+							providerCode: "server_is_overloaded",
+							phase: "post_start",
+							category: "provider_transport",
+							provenance: "agent_failed",
+						}
+					: {
+							kind: "failed",
+							code: "prompt_deadline_exceeded",
+							phase: "post_start",
+							category: "deadline",
+							provenance: "deadline",
+						};
+			const relay = scriptedRelay((request) => {
+				if (request.operation === "session.last_assistant")
+					return { ok: true, page: { items: ["transcript says finished"], complete: true } };
+				if (request.operation !== "turn.result") return { ok: false, error: { code: "unsupported_operation" } };
+				queries++;
+				return {
+					ok: true,
+					result: {
+						kind: "prompt",
+						status: active ? "in_flight" : "failed",
+						receiptState,
+						clientRef: foreign ? "gw-foreign" : request.input.clientRef,
+						commandId: `command-${result.opRef}`,
+						turnId: `turn-${result.opRef}`,
+						startedAt: Date.parse(runtime.startedAt),
+						terminalAt: Date.parse(runtime.startedAt) + 1,
+						outcome: { ...outcome, message: "PRIVATE provider text", failureCauseDiagnostic: "PRIVATE diagnostic" },
+						error: {
+							code: failure === "provider" ? "agent_error" : "prompt_deadline_exceeded",
+							message: "PRIVATE exception",
+						},
+					},
+				};
+			});
+			const broker = new BrokerSessionPort({
+				database: f.db,
+				authority,
+				cli: async () => {
+					throw new Error("unexpected CLI fallback");
+				},
+				tailRunner: new TailRunner({ stream: relay.spawn, repo: runtime.cwd }),
+			});
+			const tail = await broker.attachTail({ sessionId: result.sessionId, repo: runtime.cwd, brokerGeneration: 0 });
+			cleanups.push(async () => {
+				await f.manager.stop();
+				await tail.close();
+			});
+			expect(
+				(await broker.fetchLastAssistant({ sessionId: result.sessionId, repo: runtime.cwd, relay: tail })).text,
+			).toBe("transcript says finished");
+			f.port.status = (input) => broker.status({ ...input, relay: tail });
+			Object.assign(f.port, { turnRunning: async () => running });
+			f.port.fetchLastAssistant = async () => {
+				throw new Error("transcript must not substitute for a receipt");
+			};
+			f.port.fetchWorkerOutput = async () => {
+				outputReads++;
+				return { status: "unavailable", code: "output_unavailable" };
+			};
+			await until(() => queries > 1);
+			expect(f.db.work.workAttemptGet(result.opRef)).toMatchObject({ terminal: null, settledAt: null });
+			expect(outputReads).toBe(0);
+			active = false;
+			now += 60 * 60_000;
+			let before = queries;
+			await until(() => queries > before + 1);
+			expect(f.db.work.workAttemptGet(result.opRef)).toMatchObject({ terminal: null, settledAt: null });
+			expect(outputReads).toBe(0);
+			foreign = true;
+			running = false;
+			before = queries;
+			await until(() => queries > before + 1);
+			expect(f.db.work.workAttemptGet(result.opRef)).toMatchObject({ terminal: null, settledAt: null });
+			expect(outputReads).toBe(0);
+			foreign = false;
+			await until(() => f.db.work.workAttemptGet(result.opRef)?.settledAt != null);
+			const saved = f.db.work.workAttemptGet(result.opRef)!;
+			const reason = failure === "provider" ? "provider_transport" : "prompt_deadline_exceeded";
+			expect(saved.terminal).toMatchObject({
+				reasonCode: reason,
+				status: { ...(receiptState ? { receiptState } : {}), outcome },
+			});
+			expect(saved.terminal?.status?.receiptState).toBe(receiptState);
+			expect(saved.turnEndObservedAt).toBeDefined();
+			expect(JSON.stringify(saved)).not.toContain("PRIVATE");
+			expect(f.job().attempts[0]?.endState).toBe(failure === "provider" ? "failed" : "attempt_ended");
+			expect(f.notices).toHaveLength(1);
+			expect(f.notices[0]!.text).toContain(reason);
+			if (receiptState) expect(f.notices[0]!.text).toContain(`receiptState=${receiptState}`);
+			expect(f.notices[0]!.text).toContain(`code=${outcome.code}`);
+			expect(f.notices[0]!.text).not.toContain("PRIVATE");
+			if (failure === "provider") expect(f.notices[0]!.text).toContain("providerCode=server_is_overloaded");
+			await f.restart();
+			expect(f.notices).toHaveLength(1);
+			expect(f.port.sends).toHaveLength(1);
+			expect(terminate).not.toHaveBeenCalled();
+			expect(f.port.resumes).toHaveLength(0);
+		});
+	}
+}
+
+test("#696 safe report keeps bounded causal fields for present receipts and rejects raw diagnostics", () => {
+	const text = reportText(
+		"a",
+		"failed",
+		"sdk_failed",
+		"gw-report",
+		{
+			disposition: "unavailable",
+			reads: 0,
+			nextReadAt: null,
+			excerpt: null,
+			proof: null,
+			knownSilence: null,
+		},
+		undefined,
+		{
+			status: "failed",
+			receiptState: "present",
+			error: { code: "agent_error", message: "PRIVATE error" },
+			outcome: {
+				kind: "failed",
+				code: "prompt_failed",
+				providerCode: "PRIVATE_CODE",
+				phase: "post_start",
+				category: "provider_rejected",
+				provenance: "agent_failed",
+				failureCauseDiagnostic: "PRIVATE diagnostic",
+			},
+		},
+	);
+	expect(text).toContain("receiptState=present");
+	expect(text).toContain("code=prompt_failed");
+	expect(text).toContain("category=provider_rejected");
+	expect(text).not.toContain("PRIVATE");
+});
+
+test("#696 confirmed host death ends execution without replacing an observed provider failure", async () => {
+	const now = Date.now();
+	const f = await fixture({ now: () => now, hostLostGraceMs: 0 });
+	const result = await started(f, "a", origin);
+	const runtime = f.db.work.workAttemptGet(result.opRef)!;
+	let running: boolean | undefined = true;
+	let probes = 0;
+	Object.assign(f.port, {
+		turnRunning: async () => {
+			probes++;
+			return running;
+		},
+	});
+	f.port.liveness = async () => ({ live: false, disowned: false });
+	f.port.status = async (input) => ({
+		operationRef: input.opRef,
+		summaryCompleted: true,
+		status: {
+			status: "failed",
+			receiptState: "missing",
+			clientRef: input.opRef,
+			commandId: `command-${input.opRef}`,
+			turnId: `turn-${input.opRef}`,
+			startedAt: Date.parse(runtime.startedAt),
+			terminalAt: Date.parse(runtime.startedAt) + 1,
+			error: { code: "agent_error" },
+			outcome: {
+				kind: "failed",
+				code: "prompt_failed",
+				providerCode: "server_is_overloaded",
+				phase: "post_start",
+				category: "provider_transport",
+				provenance: "agent_failed",
+			},
+		},
+	});
+	f.port.fetchWorkerOutput = async () => {
+		throw new Error("dead host must not trigger output retrieval");
+	};
+	await until(() => probes > 1);
+	expect(f.db.work.workAttemptGet(result.opRef)).toMatchObject({ terminal: null, settledAt: null });
+	running = undefined;
+	await until(() => f.db.work.workAttemptGet(result.opRef)?.settledAt != null);
+	expect(f.db.work.workAttemptGet(result.opRef)).toMatchObject({
+		terminal: { kind: "broker", reasonCode: "provider_transport", status: { receiptState: "missing" } },
+		turnEndObservedAt: expect.any(String),
+		output: { disposition: "unavailable", reads: 0 },
+	});
+	expect(f.notices).toHaveLength(1);
+	expect(f.notices[0]!.text).toContain("providerCode=server_is_overloaded");
+	expect(f.notices[0]!.text).toContain("receiptState=missing");
+	await f.restart();
+	expect(f.notices).toHaveLength(1);
+	expect(f.port.sends).toHaveLength(1);
+	expect(f.port.resumes).toHaveLength(0);
+});
+
+for (const receiptState of ["missing", "unknown", "absent", undefined] as const) {
+	for (const reason of ["end_turn", undefined] as const) {
+		test(`#696 failed ${receiptState} receipt reconciles a proven late ${reason} body across recovery`, async () => {
+			let now = Date.now();
+			const f = await fixture({ now: () => now });
+			const result = await started(f, "a", origin);
+			f.port.complete(result.opRef, "original operation output");
+			const completed = await f.port.status({ sessionId: result.sessionId, repo: f.directory, opRef: result.opRef });
+			let queries = 0;
+			f.port.status = async () => {
+				queries++;
+				return {
+					...completed,
+					status: {
+						...completed.status,
+						status: "failed",
+						receiptState,
+						clientRef: result.opRef,
+						outcome: {
+							kind: "failed",
+							code: "prompt_failed",
+							phase: "post_start",
+							category: "provider_transport",
+							provenance: "agent_failed",
+							providerCode: "server_is_overloaded",
+						},
+						error: { code: "agent_error" },
+					},
+				};
+			};
+			let reads = 0;
+			f.port.fetchWorkerOutput = async (input) => {
+				if (++reads === 1) {
+					const initial = await f.port.status(input);
+					return parseWorkerOutputResponse(
+						input,
+						{
+							exitCode: 0,
+							stdout: JSON.stringify({ ok: true, result: { kind: "prompt", ...initial.status } }),
+							stderr: "",
+						},
+						now,
+					);
+				}
+				const text = "original operation output";
+				return parseWorkerOutputResponse(
+					input,
+					{
+						exitCode: 0,
+						stdout: JSON.stringify({
+							ok: true,
+							result: {
+								kind: "prompt",
+								...completed.status,
+								clientRef: result.opRef,
+								status: "terminal_ok",
+								receiptState: "present",
+								outcome: reason ? { reason } : undefined,
+								content: { version: 1, type: "text", text, byteLength: Buffer.byteLength(text), truncated: false },
+							},
+						}),
+						stderr: "",
+					},
+					now,
+				);
+			};
+			await until(() => queries > 0);
+			f.port.emitTurnEnd(result.sessionId, result.opRef, "agent_failed");
+			await until(() => reads === 1);
+			const before = f.db.work.workAttemptGet(result.opRef)!;
+			expect(before.terminal?.reasonCode).toBe("provider_transport");
+			expect(before.terminal?.status?.receiptState).toBe(receiptState);
+			expect(before.settledAt).toBeNull();
+			await f.restart();
+			now += 1000;
+			await until(() => f.db.work.workAttemptGet(result.opRef)?.settledAt != null);
+			const after = f.db.work.workAttemptGet(result.opRef)!;
+			expect(after.terminal?.status?.receiptState).toBe("present");
+			expect(after.terminal?.observedAt).toBe(before.terminal?.observedAt);
+			expect(after.terminal?.status?.commandId).toBe(before.terminal?.status?.commandId);
+			expect(after.terminal?.status?.turnId).toBe(before.terminal?.status?.turnId);
+			expect(after.terminal?.reasonCode).toBe(reason ?? "stopped_incomplete");
+			expect(f.job().attempts[0]?.endState).toBe(reason ? "completed" : "attempt_ended");
+			expect(after.output.proof?.opRef).toBe(result.opRef);
+			expect(reads).toBe(2);
+			expect(f.notices).toHaveLength(1);
+			await f.restart();
+			expect(f.notices).toHaveLength(1);
+			expect(f.port.sends).toHaveLength(1);
+			expect(f.port.resumes).toHaveLength(0);
+		});
+	}
+}
+
+test("late receipt after a missing-receipt terminal is reconciled once, without resend (#248)", async () => {
+	let now = Date.now();
+	const f = await fixture({ now: () => now });
+	const original = f.port.fetchWorkerOutput.bind(f.port);
+	let reads = 0;
+	const result = await started(f, "a", origin);
+	f.port.complete(result.opRef, "PR opened");
+	const status = f.port.status.bind(f.port);
+	// The terminal is observed before the final body lands: the SDK reports
+	// receiptState=missing, then enriches the same op to present.
+	f.port.status = async (input) => {
+		const report = await status(input);
+		return { ...report, status: { ...report.status, receiptState: "missing" } };
+	};
+	f.port.fetchWorkerOutput = async (input) => {
+		reads++;
+		if (reads === 1) {
+			const early = await original(input);
+			expect(early.status).toBe("proven");
+			return parseWorkerOutputResponse(
+				input,
+				{
+					exitCode: 0,
+					stdout: JSON.stringify({
+						ok: true,
+						result: {
+							kind: "prompt",
+							clientRef: input.opRef,
+							...input.terminalIdentity,
+							status: "terminal_ok",
+							terminalAt: input.notBeforeMs + 1,
+							receiptState: "missing",
+						},
+					}),
+					stderr: "",
+				},
+				Date.now(),
+			);
+		}
+		return original(input);
+	};
+	await until(() => reads === 1);
+	expect(f.db.work.workAttemptGet(result.opRef)?.terminal?.reasonCode).toBe("terminal_missing_receipt");
+	expect(f.db.work.workAttemptGet(result.opRef)?.settledAt).toBeNull();
+	now += 1000;
+	await until(() => f.db.work.workAttemptGet(result.opRef)?.settledAt != null);
+	expect(reads).toBe(2);
+	expect(f.db.work.workAttemptGet(result.opRef)?.terminal?.reasonCode).toBe("end_turn");
+	expect(f.job().attempts[0]?.endState).toBe("completed");
+	expect(f.job().state).not.toBe("awaiting_operator");
+	expect(f.notices.map((notice) => notice.text)).toEqual(["[lane a] completed: PR opened"]);
+	// Reprocessing the same terminal neither re-notifies nor re-runs the work.
+	await f.restart();
+	await Bun.sleep(20);
+	expect(f.notices).toHaveLength(1);
+	expect(f.port.sends).toHaveLength(1);
+	expect(f.port.resumes).toHaveLength(0);
+});
+
+test("#562 a missing receipt stays open during turn activity and recovery until lifecycle end", async () => {
+	let now = Date.now();
+	const f = await fixture({ now: () => now });
+	let statusReads = 0;
+	let outputReads = 0;
+	const result = await started(f, "a", origin);
+	f.port.status = async (input) => {
+		statusReads++;
+		return {
+			operationRef: input.opRef,
+			status: { status: "terminal_ok", receiptState: "missing", outcome: { reason: "end_turn" } },
+			summaryCompleted: true,
+		};
+	};
+	f.port.fetchWorkerOutput = async () => {
+		outputReads++;
+		return { status: "absent", code: "output_pending" };
+	};
+	await until(() => statusReads > 0);
+	f.port.emitTool(result.sessionId, { toolName: "bash" });
+	await until(() => statusReads > 1);
+	await Bun.sleep(30);
+	expect(f.db.work.workAttemptGet(result.opRef)).toMatchObject({
+		settledAt: null,
+		terminal: null,
+		output: { reads: 0, disposition: "pending" },
+	});
+	expect(outputReads).toBe(0);
+	expect(f.job().attempts[0]?.endedAt).toBeUndefined();
+	expect(f.notices).toEqual([]);
+
+	await f.restart();
+	await until(() => f.port.tailsOf(result.sessionId).some((tail) => tail.opRef === result.opRef && tail.running));
+	await Bun.sleep(30);
+	expect(f.db.work.workAttemptGet(result.opRef)).toMatchObject({ settledAt: null, terminal: null });
+	expect(outputReads).toBe(0);
+	expect(f.notices).toEqual([]);
+
+	// Only the turn lifecycle end begins the bounded missing-receipt retrieval budget.
+	f.port.emitTurnEnd(result.sessionId, result.opRef, "agent_end");
+	await until(() => outputReads === 1);
+	expect(f.db.work.workAttemptGet(result.opRef)).toMatchObject({
+		turnEndObservedAt: expect.any(String),
+		terminal: { reasonCode: "terminal_missing_receipt" },
+		settledAt: null,
+	});
+	now += 1000;
+	await until(() => outputReads === 2);
+	now += 5000;
+	await until(() => f.db.work.workAttemptGet(result.opRef)?.settledAt !== null);
+	expect(outputReads).toBe(3);
+	expect(f.job().attempts[0]?.endState).toBe("terminal_missing_receipt");
+});
+
+for (const endEvidence of ["idle", "dead", "receipt", "cancelled"] as const) {
+	test(`a persisted missing-receipt terminal recovers via ${endEvidence} without ending live execution`, async () => {
+		let now = Date.now();
+		let generation = 0;
+		const f = await fixture({ now: () => now, hostLostGraceMs: 100, brokerGeneration: () => generation });
+		const result = await started(f, "a", origin);
+		await f.manager.stop();
+		const runtime = f.db.work.workAttemptGet(result.opRef)!;
+		const status = {
+			status: "failed" as const,
+			clientRef: result.opRef,
+			commandId: `command-${result.opRef}`,
+			turnId: `turn-${result.opRef}`,
+			startedAt: now,
+			terminalAt: now + 1,
+			receiptState: "missing" as const,
+			error: { code: "prompt_deadline_exceeded" },
+		};
+		f.db.transaction((tx) =>
+			f.db.work.workAttemptUpdate(tx, result.opRef, runtime.version, {
+				terminal: {
+					kind: "broker",
+					observedAt: new Date(now).toISOString(),
+					reasonCode: "prompt_deadline_exceeded",
+					status,
+				},
+			}),
+		);
+		let running: boolean | undefined = true;
+		let probes = 0;
+		let inspections = 0;
+		let receipt = false;
+		let statusReads = 0;
+		let refresh: "normal" | "foreign" | "unknown" | "in_flight" = "normal";
+		Object.assign(f.port, {
+			turnRunning: async () => {
+				probes++;
+				return running;
+			},
+		});
+		f.port.liveness = async () => {
+			inspections++;
+			return { live: false, disowned: false };
+		};
+		const currentStatus = () =>
+			receipt
+				? {
+						...status,
+						status: "terminal_ok" as const,
+						receiptState: "present" as const,
+						error: undefined,
+						outcome: { reason: endEvidence === "cancelled" ? "cancelled" : "end_turn" },
+					}
+				: status;
+		f.port.status = async (input) => {
+			statusReads++;
+			const current = currentStatus();
+			return {
+				operationRef: input.opRef,
+				status: {
+					...current,
+					...(refresh === "foreign" ? { turnId: "foreign-turn" } : {}),
+					...(refresh === "unknown" ? { receiptState: "unknown" as const } : {}),
+					...(refresh === "in_flight" ? { status: "in_flight" as const } : {}),
+				},
+				summaryCompleted: true,
+			};
+		};
+		f.port.fetchWorkerOutput = async (input) =>
+			receipt
+				? parseWorkerOutputResponse(
+						input,
+						{
+							exitCode: 0,
+							stderr: "",
+							stdout: JSON.stringify({
+								ok: true,
+								result: {
+									kind: "prompt",
+									...currentStatus(),
+									content: { version: 1, type: "text", text: "recovered", byteLength: 9, truncated: false },
+								},
+							}),
+						},
+						now,
+					)
+				: { status: "absent", code: "output_pending" };
+		await f.restart();
+		await until(() => probes > 0);
+		now += 86_400_000;
+		const prior = probes;
+		await until(() => probes > prior);
+		expect(f.db.work.workAttemptGet(result.opRef)).toMatchObject({ settledAt: null, output: { reads: 0 } });
+		expect(f.notices).toEqual([]);
+		expect(inspections).toBe(0);
+		generation++;
+		await f.manager.onBrokerGeneration();
+		if (endEvidence === "dead") {
+			running = undefined;
+			await until(() => inspections > 0);
+			now += 99;
+			const before = inspections;
+			await until(() => inspections > before);
+			expect(f.db.work.workAttemptGet(result.opRef)?.output.reads).toBe(0);
+			// A refreshed nonterminal status interrupts continuous-death proof.
+			refresh = "in_flight";
+			const beforeStatus = statusReads;
+			now += 1000;
+			await until(() => statusReads > beforeStatus);
+			refresh = "normal";
+			const beforeReset = inspections;
+			await until(() => inspections > beforeReset);
+			now += 99;
+			const afterReset = inspections;
+			await until(() => inspections > afterReset);
+			expect(f.db.work.workAttemptGet(result.opRef)?.output.reads).toBe(0);
+			now += 1;
+		} else if (endEvidence === "idle") running = false;
+		else {
+			receipt = true;
+			for (const blocked of ["foreign", "unknown", "in_flight"] as const) {
+				refresh = blocked;
+				const before = statusReads;
+				await until(() => statusReads > before + 1);
+				expect(f.db.work.workAttemptGet(result.opRef)).toMatchObject({ settledAt: null, output: { reads: 0 } });
+			}
+			refresh = "normal";
+		}
+		await until(() => f.db.work.workAttemptGet(result.opRef)?.output.reads === 1);
+		if (!receipt) {
+			await f.restart();
+			now += 1000;
+			await until(() => f.db.work.workAttemptGet(result.opRef)?.output.reads === 2);
+			now += 5000;
+		}
+		await until(() => f.db.work.workAttemptGet(result.opRef)?.settledAt != null);
+		expect(f.job().attempts[0]?.endState).toBe(
+			receipt ? (endEvidence === "cancelled" ? "attempt_ended" : "completed") : "attempt_ended",
+		);
+		await f.restart();
+		expect(f.notices).toHaveLength(1);
+		expect(f.port.sends).toHaveLength(1);
+		expect(f.port.resumes).toHaveLength(0);
+	});
+}
+
+test("an idle runtime reconciles a missing receipt after lost lifecycle, including restart", async () => {
+	let now = Date.now();
+	const f = await fixture({ now: () => now });
+	let running: boolean | undefined = true;
+	let probeFails = false;
+	let probes = 0;
+	Object.assign(f.port, {
+		turnRunning: async () => {
+			probes++;
+			if (probeFails) throw new Error("transient probe failure");
+			return running;
+		},
+	});
+	let reads = 0;
+	const result = await started(f, "a", origin);
+	const invocationAt = now;
+	f.port.status = async (input) => ({
+		operationRef: input.opRef,
+		status: {
+			status: "failed",
+			commandId: "command-1",
+			turnId: "turn-1",
+			clientRef: input.opRef,
+			startedAt: invocationAt,
+			terminalAt: invocationAt + 1,
+			receiptState: "missing",
+			error: { code: "prompt_deadline_exceeded" },
+		},
+		summaryCompleted: true,
+	});
+	f.port.fetchWorkerOutput = async (input) => {
+		reads++;
+		return parseWorkerOutputResponse(
+			input,
+			{
+				exitCode: 0,
+				stderr: "",
+				stdout: JSON.stringify({
+					ok: true,
+					result: {
+						kind: "prompt",
+						clientRef: input.opRef,
+						...input.terminalIdentity,
+						status: "failed",
+						startedAt: invocationAt,
+						terminalAt: invocationAt + 1,
+						receiptState: "missing",
+						error: { code: "prompt_deadline_exceeded" },
+					},
+				}),
+			},
+			now,
+		);
+	};
+	await until(() => probes > 0);
+	expect(reads).toBe(0);
+	expect(f.notices).toEqual([]);
+	// A deadline failure is not execution-end evidence. Neither an unknown nor
+	// a failed runtime probe may release the #564 live-turn safety gate.
+	running = undefined;
+	const prior = probes;
+	await until(() => probes > prior);
+	probeFails = true;
+	await f.restart();
+	await until(() => probes > prior + 1);
+	expect(reads).toBe(0);
+	expect(f.db.work.workAttemptGet(result.opRef)?.terminal).toBeNull();
+	probeFails = false;
+	running = false;
+	await until(() => reads === 1);
+	expect(f.db.work.workAttemptGet(result.opRef)).toMatchObject({
+		turnEndObservedAt: expect.any(String),
+		terminal: { reasonCode: "prompt_deadline_exceeded" },
+		settledAt: null,
+	});
+	// The positive execution-end observation survives a gateway restart.
+	await f.restart();
+	now += 1000;
+	await until(() => reads === 2);
+	now += 5000;
+	await until(() => f.db.work.workAttemptGet(result.opRef)?.settledAt != null);
+	expect(reads).toBe(3);
+	expect(f.job().attempts[0]?.endState).toBe("attempt_ended");
+	expect(f.notices.map((notice) => notice.text)).toEqual([
+		`[lane a] attempt_ended: prompt_deadline_exceeded: final_response_missing opRef=${result.opRef} receiptState=missing errorCode=prompt_deadline_exceeded`,
+	]);
+	await f.restart();
+	expect(f.notices).toHaveLength(1);
+	expect(f.port.sends).toHaveLength(1);
+	expect(f.port.resumes).toHaveLength(0);
+});
+
+test("a cached missing receipt reconciles positive host death, not live or transient probes", async () => {
+	let now = Date.now();
+	let generation = 0;
+	const f = await fixture({ now: () => now, hostLostGraceMs: 100, brokerGeneration: () => generation });
+	const result = await started(f, "a", origin);
+	const invocationAt = now;
+	let running: boolean | undefined = true;
+	let probes = 0;
+	Object.assign(f.port, {
+		turnRunning: async () => {
+			probes++;
+			return running;
+		},
+	});
+	let live: boolean | undefined = false;
+	let disowned = false;
+	let probeFails = false;
+	let inspections = 0;
+	f.port.liveness = async () => {
+		inspections++;
+		if (probeFails) throw new Error("inspect transport unavailable");
+		return { live, disowned };
+	};
+	f.port.status = async (input) => ({
+		operationRef: input.opRef,
+		status: {
+			status: "failed",
+			clientRef: input.opRef,
+			commandId: "command-1",
+			turnId: "turn-1",
+			startedAt: invocationAt,
+			terminalAt: invocationAt + 1,
+			receiptState: "missing",
+			error: { code: "prompt_deadline_exceeded" },
+		},
+		summaryCompleted: true,
+	});
+	await until(() => probes >= 2);
+	const lastActivity = f.db.bindings
+		.workLaneRows()
+		.find((row) => row.gjc_session_id === result.sessionId)?.last_activity_at;
+	now += 24 * 60 * 60 * 1000;
+	await until(() => probes >= 3);
+	expect(f.db.bindings.workLaneRows().find((row) => row.gjc_session_id === result.sessionId)?.last_activity_at).toBe(
+		lastActivity,
+	);
+	await f.restart();
+	await until(() => probes >= 4);
+	generation++;
+	await f.manager.onBrokerGeneration();
+	await until(() => probes >= 5);
+	expect(inspections).toBe(0); // Live execution outranks a contradictory broker label.
+	expect(f.db.work.workAttemptGet(result.opRef)?.settledAt).toBeNull();
+	expect(f.notices).toEqual([]);
+	running = undefined;
+	await until(() => inspections >= 1);
+	now += 99;
+	await until(() => inspections >= 2);
+	expect(f.db.work.workAttemptGet(result.opRef)?.settledAt).toBeNull();
+	let beforeRestart = inspections;
+	await f.restart();
+	await until(() => inspections > beforeRestart);
+	now += 1; // A restart cannot inherit the previous observer's partial grace.
+	beforeRestart = inspections;
+	await until(() => inspections > beforeRestart);
+	expect(f.db.work.workAttemptGet(result.opRef)?.settledAt).toBeNull();
+	// Each indeterminate/disowned/failed probe breaks the positive-death grace.
+	for (const uncertain of ["disowned", "unknown", "transport"] as const) {
+		disowned = uncertain === "disowned";
+		live = uncertain === "unknown" ? undefined : false;
+		probeFails = uncertain === "transport";
+		const prior = inspections;
+		now += 1000;
+		await f.restart();
+		await until(() => inspections > prior);
+		expect(f.db.work.workAttemptGet(result.opRef)?.settledAt).toBeNull();
+	}
+	disowned = false;
+	live = false;
+	probeFails = false;
+	let prior = inspections;
+	await until(() => inspections > prior);
+	now += 99;
+	prior = inspections;
+	await until(() => inspections > prior);
+	expect(f.db.work.workAttemptGet(result.opRef)?.settledAt).toBeNull();
+	now += 1;
+	await until(() => f.db.work.workAttemptGet(result.opRef)?.settledAt != null);
+	expect(f.db.work.workAttemptGet(result.opRef)?.terminal).toMatchObject({
+		kind: "broker",
+		reasonCode: "prompt_deadline_exceeded",
+	});
+	expect(f.db.work.workAttemptGet(result.opRef)?.turnEndObservedAt).toBeDefined();
+	expect(f.port.workerOutputReads).toEqual([]);
+	expect(f.notices.map((notice) => notice.text)).toEqual([
+		`[lane a] attempt_ended: prompt_deadline_exceeded: final_response_missing opRef=${result.opRef} receiptState=missing errorCode=prompt_deadline_exceeded`,
+	]);
+	await f.restart();
+	expect(f.notices).toHaveLength(1);
+	expect(f.port.sends).toHaveLength(1);
+});
+
+test("execution frames interrupt death grace during inspect and terminal revalidation", async () => {
+	let now = Date.now();
+	const f = await fixture({ now: () => now, hostLostGraceMs: 100 });
+	const result = await started(f, "a", origin);
+	const invocationAt = now;
+	Object.assign(f.port, { turnRunning: async () => undefined });
+	let inspections = 0;
+	let heldInspect: ReturnType<typeof deferred<void>> | undefined;
+	let justInspected = false;
+	let injectStatus = false;
+	f.port.liveness = async () => {
+		inspections++;
+		const held = heldInspect;
+		if (held) await held.promise;
+		justInspected = true;
+		return { live: false, disowned: false };
+	};
+	f.port.status = async (input) => {
+		if (injectStatus && justInspected) {
+			injectStatus = false;
+			f.port.emitTool(result.sessionId, { toolName: "bash" });
+		}
+		justInspected = false;
+		return {
+			operationRef: input.opRef,
+			status: {
+				status: "failed",
+				receiptState: "missing",
+				clientRef: input.opRef,
+				commandId: `command-${input.opRef}`,
+				turnId: `turn-${input.opRef}`,
+				startedAt: invocationAt,
+				terminalAt: invocationAt + 1,
+				error: { code: "prompt_deadline_exceeded" },
+			},
+			summaryCompleted: true,
+		};
+	};
+	await until(() => inspections >= 1);
+	for (let i = 0; i < 3; i++) {
+		const prior = inspections;
+		now += 200;
+		f.port.emitTool(result.sessionId, { toolName: "bash" });
+		await until(() => inspections > prior);
+		expect(f.db.work.workAttemptGet(result.opRef)?.settledAt).toBeNull();
+	}
+	const held = deferred<void>();
+	heldInspect = held;
+	let prior = inspections;
+	now += 100;
+	await until(() => inspections > prior);
+	f.port.emitTool(result.sessionId, { toolName: "bash" });
+	heldInspect = undefined;
+	held.resolve();
+	prior = inspections;
+	await until(() => inspections > prior);
+	expect(f.db.work.workAttemptGet(result.opRef)?.settledAt).toBeNull();
+	justInspected = false;
+	injectStatus = true;
+	now += 100;
+	await until(() => !injectStatus);
+	expect(f.db.work.workAttemptGet(result.opRef)?.settledAt).toBeNull();
+	prior = inspections;
+	await until(() => inspections > prior);
+	now += 99;
+	prior = inspections;
+	await until(() => inspections > prior);
+	expect(f.db.work.workAttemptGet(result.opRef)?.settledAt).toBeNull();
+	now += 1;
+	await until(() => f.db.work.workAttemptGet(result.opRef)?.settledAt != null);
+	expect(f.db.work.workAttemptGet(result.opRef)?.terminal?.reasonCode).toBe("prompt_deadline_exceeded");
+	expect(f.notices).toHaveLength(1);
+});
+
+for (const stage of ["context", "status"] as const) {
+	test(`execution during an awaited ${stage} probe invalidates idle proof`, async () => {
+		const f = await fixture();
+		const result = await started(f, "a", origin);
+		const invocationAt = Date.now();
+		const release = deferred<void>();
+		let entered = false;
+		let probes = 0;
+		let contextRead = false;
+		Object.assign(f.port, {
+			turnRunning: async () => {
+				probes++;
+				if (probes > 1) return true;
+				contextRead = true;
+				if (stage === "context") {
+					entered = true;
+					await release.promise;
+				}
+				return false;
+			},
+		});
+		f.port.status = async (input) => {
+			if (stage === "status" && contextRead && !entered) {
+				entered = true;
+				await release.promise;
+			}
+			return {
+				operationRef: input.opRef,
+				status: {
+					status: "failed",
+					receiptState: "missing",
+					clientRef: input.opRef,
+					commandId: `command-${input.opRef}`,
+					turnId: `turn-${input.opRef}`,
+					startedAt: invocationAt,
+					terminalAt: invocationAt + 1,
+				},
+				summaryCompleted: true,
+			};
+		};
+		await until(() => entered);
+		f.port.emitTool(result.sessionId, { toolName: "bash" });
+		release.resolve();
+		await until(() => probes > 1);
+		expect(f.db.work.workAttemptGet(result.opRef)).toMatchObject({ terminal: null, settledAt: null });
+		expect(f.db.work.workAttemptGet(result.opRef)?.turnEndObservedAt).toBeUndefined();
+		expect(f.port.workerOutputReads).toEqual([]);
+		expect(f.notices).toEqual([]);
+	});
+}
+
+for (const evidence of ["idle", "dead"] as const) {
+	for (const ingressKind of ["tool", "agent_start", "positioned_agent_start"] as const) {
+		test(`real tail ${ingressKind} ingress invalidates ${evidence} proof behind an idle delivery backlog`, async () => {
+			const f = await fixture({ hostLostGraceMs: 0 });
+			const releaseFrames = deferred<void>();
+			const releaseStatus = deferred<void>();
+			let terminal = false;
+			let terminalAt = 0;
+			let rechecking = false;
+			let recheckReturned = false;
+			let queries = 0;
+			let backlogEntered = false;
+			let toolDelivered = false;
+			let ingress = 0;
+			let executionProbes = 0;
+			let running: boolean | undefined = evidence === "idle" ? false : undefined;
+			const relay = scriptedRelay(async () => {
+				if (terminal && ++queries === 2) {
+					rechecking = true;
+					await releaseStatus.promise;
+				}
+				return { ok: true, result: {} };
+			});
+			const runner = new TailRunner({ stream: relay.spawn, repo: f.directory });
+			let attached: TailHandle | undefined;
+			f.port.attachTail = async (input) => {
+				const tail = await runner.attach({
+					...input,
+					onTurnActivity: () => {
+						ingress++;
+						input.onTurnActivity?.();
+					},
+					onFrame: async (frame) => {
+						if (frame.kind === "activity" && frame.idle) {
+							backlogEntered = true;
+							await releaseFrames.promise;
+						}
+						if (frame.kind === "tool_execution_start") toolDelivered = true;
+						await input.onFrame?.(frame);
+					},
+				});
+				attached = tail;
+				return tail;
+			};
+			Object.assign(f.port, {
+				turnRunning: async () => {
+					executionProbes++;
+					return running;
+				},
+			});
+			const status = f.port.status.bind(f.port);
+			f.port.status = async (input) => {
+				const report = await status(input);
+				if (!terminal) return report;
+				if (input.relay) {
+					await (input.relay as TailHandle).query("turn.result", { kind: "prompt", clientRef: input.opRef });
+					if (queries >= 2) recheckReturned = true;
+				}
+				return {
+					...report,
+					status: {
+						...report.status,
+						status: "failed",
+						receiptState: "missing",
+						clientRef: input.opRef,
+						terminalAt,
+						error: { code: "prompt_deadline_exceeded" },
+					},
+					summaryCompleted: true,
+				};
+			};
+			try {
+				const result = await started(f, "a", origin);
+				await until(() => attached !== undefined);
+				relay.streams[0]!.host({ type: "activity", state: "idle" });
+				await until(() => backlogEntered);
+				attached!.correlate(result.opRef, { commandId: `command-${result.opRef}`, turnId: `turn-${result.opRef}` });
+				f.port.liveness = async () => ({ live: false, disowned: false });
+				terminalAt = Date.now();
+				terminal = true;
+				await until(() => rechecking);
+				expect(executionProbes).toBe(1);
+				relay.streams[0]!.host({ type: "activity", state: "active" });
+				relay.streams[0]!.host({
+					type: "event",
+					kind: "tool_execution_start",
+					commandId: "foreign-command",
+					turnId: "foreign-turn",
+					payload: { toolName: "bash" },
+				});
+				if (ingressKind === "tool") {
+					relay.streams[0]!.host({
+						type: "event",
+						kind: "tool_execution_start",
+						commandId: `command-${result.opRef}`,
+						turnId: `turn-${result.opRef}`,
+						payload: { toolName: "bash" },
+					});
+				} else {
+					// Native execution can restart without an SDK owner, before content.
+					relay.streams[0]!.host(
+						ingressKind === "agent_start"
+							? { type: "agent_start" }
+							: { type: "event", kind: "agent_start", payload: {} },
+					);
+				}
+				expect(toolDelivered).toBe(false);
+				running = true;
+				releaseStatus.resolve();
+				await until(() => recheckReturned);
+				await Bun.sleep(20);
+				expect(f.db.work.workAttemptGet(result.opRef)).toMatchObject({ terminal: null, settledAt: null });
+				expect(f.db.work.workAttemptGet(result.opRef)?.turnEndObservedAt).toBeUndefined();
+				expect(f.port.workerOutputReads).toEqual([]);
+				expect(f.notices).toEqual([]);
+				expect(toolDelivered).toBe(false);
+				expect(ingress).toBe(ingressKind === "tool" ? 1 : 0);
+			} finally {
+				releaseStatus.resolve();
+				releaseFrames.resolve();
+			}
+		});
+	}
+}
+
+test("recovery cannot use CLI idle snapshots before a real correlated observer is ready", async () => {
+	const f = await fixture();
+	const result = await started(f, "a", origin);
+	const invocationAt = Date.now();
+	const releaseAttachment = deferred<void>();
+	const releaseContext = deferred<void>();
+	const relay = scriptedRelay(() => ({ ok: true, result: {} }));
+	const runner = new TailRunner({ stream: relay.spawn, repo: f.directory });
+	let attached: TailHandle | undefined;
+	let ingress = 0;
+	f.port.attachTail = async (input) => {
+		const tail = await runner.attach({
+			...input,
+			onTurnActivity: () => {
+				ingress++;
+				input.onTurnActivity?.();
+			},
+		});
+		attached = tail;
+		await releaseAttachment.promise;
+		return tail;
+	};
+	let probes = 0;
+	let contextResolved = false;
+	let readyProbe = false;
+	Object.assign(f.port, {
+		turnRunning: async (input: { relay?: TailHandle }) => {
+			probes++;
+			if (input.relay) readyProbe = true;
+			if (probes === 1) {
+				await releaseContext.promise;
+				contextResolved = true;
+				return false;
+			}
+			return true;
+		},
+	});
+	f.port.status = async (input) => ({
+		operationRef: input.opRef,
+		status: {
+			status: "failed",
+			receiptState: "missing",
+			clientRef: input.opRef,
+			commandId: `command-${input.opRef}`,
+			turnId: `turn-${input.opRef}`,
+			startedAt: invocationAt,
+			terminalAt: invocationAt + 1,
+			error: { code: "prompt_deadline_exceeded" },
+		},
+		summaryCompleted: true,
+	});
+	try {
+		await f.restart();
+		await until(() => attached !== undefined && probes > 0);
+		relay.streams[0]!.host({
+			type: "event",
+			kind: "tool_execution_start",
+			commandId: `command-${result.opRef}`,
+			turnId: `turn-${result.opRef}`,
+			payload: { toolName: "bash" },
+		});
+		// This response proves the preceding frame reached the real reader. The
+		// frame has no selected operation yet, so it cannot advance the epoch.
+		await attached!.query("context.get", {});
+		expect(ingress).toBe(0);
+		releaseContext.resolve();
+		await until(() => contextResolved);
+		await Bun.sleep(20);
+		expect(f.db.work.workAttemptGet(result.opRef)).toMatchObject({ terminal: null, settledAt: null });
+		expect(f.db.work.workAttemptGet(result.opRef)?.turnEndObservedAt).toBeUndefined();
+		expect(f.port.workerOutputReads).toEqual([]);
+		expect(f.notices).toEqual([]);
+		releaseAttachment.resolve();
+		await until(() => readyProbe);
+		expect(f.db.work.workAttemptGet(result.opRef)?.settledAt).toBeNull();
+	} finally {
+		releaseContext.resolve();
+		releaseAttachment.resolve();
+	}
+});
+
+test("a real relay transport gap invalidates a pending idle snapshot", async () => {
+	const f = await fixture();
+	const relay = scriptedRelay(() => ({ ok: true, result: {} }));
+	const runner = new TailRunner({ stream: relay.spawn, repo: f.directory, sleep: async () => {} });
+	f.port.attachTail = (input) => runner.attach(input);
+	const result = await started(f, "a", origin);
+	const invocationAt = Date.now();
+	const releaseContext = deferred<void>();
+	let probes = 0;
+	Object.assign(f.port, {
+		turnRunning: async () => {
+			probes++;
+			if (probes === 1) {
+				await releaseContext.promise;
+				return false;
+			}
+			return true;
+		},
+	});
+	f.port.status = async (input) => ({
+		operationRef: input.opRef,
+		status: {
+			status: "failed",
+			receiptState: "missing",
+			clientRef: input.opRef,
+			commandId: `command-${input.opRef}`,
+			turnId: `turn-${input.opRef}`,
+			startedAt: invocationAt,
+			terminalAt: invocationAt + 1,
+		},
+		summaryCompleted: true,
+	});
+	try {
+		await until(() => probes > 0 && relay.streams.length > 0);
+		relay.streams[0]!.close();
+		await until(() => relay.streams.length > 1);
+		releaseContext.resolve();
+		await until(() => probes > 1);
+		expect(f.db.work.workAttemptGet(result.opRef)).toMatchObject({ terminal: null, settledAt: null });
+		expect(f.db.work.workAttemptGet(result.opRef)?.turnEndObservedAt).toBeUndefined();
+		expect(f.port.workerOutputReads).toEqual([]);
+		expect(f.notices).toEqual([]);
+	} finally {
+		releaseContext.resolve();
+	}
+});
+
+test("a dead activity observer is readopted without replay before idle reconciliation", async () => {
+	const f = await fixture();
+	const result = await started(f, "a", origin);
+	const invocationAt = Date.now();
+	let running = true;
+	Object.assign(f.port, { turnRunning: async () => running });
+	f.port.status = async (input) => ({
+		operationRef: input.opRef,
+		status: {
+			status: "failed",
+			receiptState: "missing",
+			clientRef: input.opRef,
+			commandId: `command-${input.opRef}`,
+			turnId: `turn-${input.opRef}`,
+			startedAt: invocationAt,
+			terminalAt: invocationAt + 1,
+		},
+		summaryCompleted: true,
+	});
+	f.port.fetchWorkerOutput = async () => ({ status: "unavailable", code: "output_unavailable" });
+	await until(() => f.port.tailsOf(result.sessionId).some((tail) => tail.running));
+	const old = f.port.tailsOf(result.sessionId)[0]!;
+	old.die();
+	await until(() => f.port.tailsOf(result.sessionId).some((tail) => tail !== old && tail.running));
+	expect(f.db.work.workAttemptGet(result.opRef)?.settledAt).toBeNull();
+	running = false;
+	await until(() => f.db.work.workAttemptGet(result.opRef)?.settledAt != null);
+	expect(f.job().attempts[0]?.endState).toBe("failed");
+	expect(f.port.sends).toHaveLength(1);
+	expect(f.port.resumes).toHaveLength(0);
+	expect(f.notices).toHaveLength(1);
+});
+
+test("real failed inspect envelopes cannot establish missing-receipt host death", async () => {
+	let now = Date.now();
+	const f = await fixture({ now: () => now, hostLostGraceMs: 100 });
+	const result = await started(f, "a", origin);
+	const invocationAt = now;
+	const database = await Store.open(join(f.directory, "probe.db"));
+	cleanups.push(async () => database.close());
+	const authority = initializeTestBrokerAuthority(database, join(f.directory, "agent"));
+	await createOwnedSessionFixture(database, authority, {
+		sessionId: result.sessionId,
+		originKey: workSessionKey("a"),
+		epoch: 0,
+		repo: f.directory,
+	});
+	let exitCode = 1;
+	let ok: boolean | undefined = true;
+	let inspections = 0;
+	const probe = new BrokerSessionPort({
+		database,
+		authority,
+		cli: async () => {
+			inspections++;
+			return {
+				exitCode,
+				stderr: "",
+				stdout: JSON.stringify({
+					ok,
+					result: { session: { sessionId: result.sessionId, live: false } },
+				}),
+			};
+		},
+		tailRunner: new TailRunner({ stream: noRelay, repo: f.directory }),
+	});
+	f.port.liveness = probe.liveness.bind(probe);
+	Object.assign(f.port, { turnRunning: async () => undefined });
+	f.port.status = async (input) => ({
+		operationRef: input.opRef,
+		status: {
+			status: "failed",
+			receiptState: "missing",
+			clientRef: input.opRef,
+			commandId: "command-1",
+			turnId: "turn-1",
+			startedAt: invocationAt,
+			terminalAt: invocationAt + 1,
+			error: { code: "prompt_deadline_exceeded" },
+		},
+		summaryCompleted: true,
+	});
+	await until(() => inspections >= 1);
+	now += 1000;
+	await until(() => inspections >= 2);
+	expect(f.db.work.workAttemptGet(result.opRef)?.settledAt).toBeNull();
+	exitCode = 0;
+	ok = undefined;
+	let prior = inspections;
+	await until(() => inspections > prior);
+	now += 1000;
+	prior = inspections;
+	await until(() => inspections > prior);
+	expect(f.db.work.workAttemptGet(result.opRef)?.settledAt).toBeNull();
+	ok = true;
+	prior = inspections;
+	await until(() => inspections > prior);
+	now += 99;
+	prior = inspections;
+	await until(() => inspections > prior);
+	expect(f.db.work.workAttemptGet(result.opRef)?.settledAt).toBeNull();
+	now += 1;
+	await until(() => f.db.work.workAttemptGet(result.opRef)?.settledAt != null);
+	expect(f.db.work.workAttemptGet(result.opRef)?.terminal?.reasonCode).toBe("prompt_deadline_exceeded");
+	expect(f.notices).toHaveLength(1);
+});
+
+test("an idle snapshot cannot terminalize an unstarted or uncorrelated missing receipt", async () => {
+	const f = await fixture();
+	let probes = 0;
+	Object.assign(f.port, {
+		turnRunning: async () => {
+			probes++;
+			return false;
+		},
+	});
+	const result = await started(f, "a", origin);
+	let statusReads = 0;
+	let startedAt: number | undefined;
+	let clientRef: string | undefined = result.opRef;
+	f.port.status = async (input) => {
+		statusReads++;
+		return {
+			operationRef: input.opRef,
+			status: {
+				status: "failed",
+				receiptState: "missing",
+				clientRef,
+				commandId: "command-1",
+				turnId: "turn-1",
+				startedAt,
+				terminalAt: Date.now(),
+			},
+			summaryCompleted: true,
+		};
+	};
+	await until(() => statusReads >= 2);
+	expect(probes).toBe(0);
+	startedAt = Date.now() - 1;
+	clientRef = undefined;
+	const prior = statusReads;
+	await until(() => statusReads > prior + 1);
+	expect(probes).toBe(0);
+	expect(f.db.work.workAttemptGet(result.opRef)).toMatchObject({ terminal: null, settledAt: null });
+	expect(f.port.workerOutputReads).toEqual([]);
+	expect(f.notices).toEqual([]);
+});
+
+for (const recheck of ["unknown", "in_flight", "wrong_identity", "transport_error"] as const) {
+	test(`idle missing-receipt reconciliation stays open on ${recheck} revalidation`, async () => {
+		const f = await fixture();
+		let probed = false;
+		let rechecks = 0;
+		Object.assign(f.port, {
+			turnRunning: async () => {
+				probed = true;
+				return false;
+			},
+		});
+		const result = await started(f, "a", origin);
+		const at = Date.now();
+		f.port.status = async (input) => {
+			if (probed) {
+				rechecks++;
+				if (recheck === "transport_error") throw new Error("probe disconnected");
+				return {
+					operationRef: recheck === "wrong_identity" ? "other-op" : input.opRef,
+					status: { status: recheck === "in_flight" ? "in_flight" : "unknown" },
+					summaryCompleted: false,
+				};
+			}
+			return {
+				operationRef: input.opRef,
+				status: {
+					status: "failed",
+					receiptState: "missing",
+					clientRef: input.opRef,
+					commandId: "command-1",
+					turnId: "turn-1",
+					startedAt: at,
+					terminalAt: at,
+					error: { code: "prompt_deadline_exceeded" },
+				},
+				summaryCompleted: true,
+			};
+		};
+		await until(() => rechecks >= 2);
+		expect(f.db.work.workAttemptGet(result.opRef)).toMatchObject({ terminal: null, settledAt: null });
+		expect(f.db.work.workAttemptGet(result.opRef)?.turnEndObservedAt).toBeUndefined();
+		expect(f.port.workerOutputReads).toEqual([]);
+		expect(f.notices).toEqual([]);
+	});
+}
+
+test("a late receipt during idle reconciliation is re-read and reported exactly once", async () => {
+	const f = await fixture();
+	const result = await started(f, "a", origin);
+	const at = Date.now();
+	let receipt = false;
+	Object.assign(f.port, {
+		turnRunning: async () => {
+			receipt = true;
+			return false;
+		},
+	});
+	f.port.status = async (input) => ({
+		operationRef: input.opRef,
+		status: {
+			status: receipt ? "terminal_ok" : "failed",
+			receiptState: receipt ? "present" : "missing",
+			clientRef: input.opRef,
+			commandId: "command-1",
+			turnId: "turn-1",
+			startedAt: at,
+			terminalAt: at,
+			...(receipt ? { outcome: { reason: "end_turn" } } : { error: { code: "prompt_deadline_exceeded" } }),
+		},
+		summaryCompleted: true,
+	});
+	f.port.fetchWorkerOutput = async (input) =>
+		parseWorkerOutputResponse(
+			input,
+			{
+				exitCode: 0,
+				stderr: "",
+				stdout: JSON.stringify({
+					ok: true,
+					result: {
+						kind: "prompt",
+						clientRef: input.opRef,
+						...input.terminalIdentity,
+						status: "terminal_ok",
+						startedAt: at,
+						terminalAt: at,
+						receiptState: "present",
+						content: { version: 1, type: "text", text: "done", byteLength: 4, truncated: false },
+					},
+				}),
+			},
+			at,
+		);
+	await until(() => f.db.work.workAttemptGet(result.opRef)?.settledAt != null);
+	expect(f.job().attempts[0]?.endState).toBe("completed");
+	expect(f.notices.map((notice) => notice.text)).toEqual(["[lane a] completed: done"]);
+	await f.restart();
+	expect(f.notices).toHaveLength(1);
+	expect(f.port.sends).toHaveLength(1);
+});
+
+for (const receiptReason of ["end_turn", undefined] as const) {
+	test(`a receipt after idle reconciliation and restart uses its actual outcome (${receiptReason ?? "unknown"})`, async () => {
+		let now = Date.now();
+		const f = await fixture({ now: () => now });
+		Object.assign(f.port, { turnRunning: async () => false });
+		const result = await started(f, "a", origin);
+		const invocationAt = now;
+		let receipt = false;
+		let reads = 0;
+		f.port.status = async (input) => ({
+			operationRef: input.opRef,
+			status: {
+				status: "failed",
+				clientRef: input.opRef,
+				commandId: "command-1",
+				turnId: "turn-1",
+				startedAt: invocationAt,
+				terminalAt: invocationAt + 1,
+				receiptState: "missing",
+				error: { code: "prompt_deadline_exceeded" },
+			},
+			summaryCompleted: true,
+		});
+		f.port.fetchWorkerOutput = async (input) => {
+			reads++;
+			return parseWorkerOutputResponse(
+				input,
+				{
+					exitCode: 0,
+					stderr: "",
+					stdout: JSON.stringify({
+						ok: true,
+						result: {
+							kind: "prompt",
+							clientRef: input.opRef,
+							...input.terminalIdentity,
+							status: receipt ? "terminal_ok" : "failed",
+							startedAt: invocationAt,
+							terminalAt: invocationAt + 1,
+							receiptState: receipt ? "present" : "missing",
+							...(receipt
+								? {
+										...(receiptReason ? { outcome: { reason: receiptReason } } : {}),
+										content: { version: 1, type: "text", text: "done", byteLength: 4, truncated: false },
+									}
+								: { error: { code: "prompt_deadline_exceeded" } }),
+						},
+					}),
+				},
+				now,
+			);
+		};
+		await until(() => reads === 1);
+		expect(f.db.work.workAttemptGet(result.opRef)).toMatchObject({
+			terminal: { reasonCode: "prompt_deadline_exceeded" },
+			settledAt: null,
+		});
+		await f.restart();
+		receipt = true;
+		now += 1000;
+		await until(() => f.db.work.workAttemptGet(result.opRef)?.settledAt != null);
+		expect(reads).toBe(2);
+		expect(f.db.work.workAttemptGet(result.opRef)?.terminal).toMatchObject({
+			reasonCode: receiptReason ?? "stopped_incomplete",
+			status: { status: "terminal_ok", receiptState: "present" },
+		});
+		expect(f.db.work.workAttemptGet(result.opRef)?.terminal?.status?.error).toBeUndefined();
+		expect(f.job().attempts[0]?.endState).toBe(receiptReason ? "completed" : "attempt_ended");
+		expect(f.notices.map((notice) => notice.text)).toEqual([
+			receiptReason ? "[lane a] completed: done" : "[lane a] attempt_ended: stopped_incomplete: done",
+		]);
+		await f.restart();
+		expect(f.notices).toHaveLength(1);
+		expect(f.port.sends).toHaveLength(1);
+	});
+}
+
+test("a receipt still missing after the output budget stays held with a non-loss diagnostic (#248)", async () => {
+	let now = Date.now();
+	const f = await fixture({ now: () => now });
+	let reads = 0;
+	const result = await started(f, "a", origin);
+	f.port.complete(result.opRef, "unused");
+	f.port.status = async (input) => ({
+		operationRef: input.opRef,
+		status: { status: "terminal_ok", receiptState: "missing", outcome: { reason: "end_turn", kind: "stopped" } },
+		summaryCompleted: true,
+	});
+	f.port.fetchWorkerOutput = async (input) => {
+		reads++;
+		return parseWorkerOutputResponse(
+			input,
+			{
+				exitCode: 0,
+				stdout: JSON.stringify({
+					ok: true,
+					result: {
+						kind: "prompt",
+						clientRef: input.opRef,
+						status: "terminal_ok",
+						terminalAt: input.notBeforeMs + 1,
+						receiptState: "missing",
+					},
+				}),
+				stderr: "",
+			},
+			Date.now(),
+		);
+	};
+	await until(() => reads === 1);
+	now += 1000;
+	await until(() => reads === 2);
+	now += 5000;
+	await until(() => f.db.work.workAttemptOpen().length === 0);
+	expect(reads).toBe(3);
+	expect(f.job().attempts[0]?.endState).toBe("terminal_missing_receipt");
+	expect(f.job().state).toBe("awaiting_operator");
+	expect(f.notices.map((notice) => notice.text)).toEqual([
+		`[lane a] attempt_ended: terminal_missing_receipt: final_response_missing opRef=${result.opRef}`,
+	]);
+	expect(f.port.sends).toHaveLength(1);
+});
+
+test("broker deadline without receipt requires execution-end proof; caller timeout never supplies it", async () => {
+	const f = await fixture();
+	const result = await started(f, "a", origin);
+	let queries = 0;
+	f.port.status = async (input) => {
+		queries++;
+		return {
+			operationRef: input.opRef,
+			status: { status: "failed", error: { code: "prompt_deadline_exceeded", message: "secret" } },
+			summaryCompleted: true,
+		};
+	};
+	f.port.fetchWorkerOutput = async () => ({ status: "unavailable", code: "output_unavailable" });
+	await until(() => queries > 1);
+	expect(f.db.work.workAttemptOpen()).toHaveLength(1);
+	f.port.emitTurnEnd(result.sessionId, result.opRef, "agent_failed");
+	await until(() => f.db.work.workAttemptOpen().length === 0);
+	expect(f.job().attempts[0]?.endState).toBe("attempt_ended");
+	expect(f.db.work.workAttemptGet(result.opRef)?.terminal?.status?.error).toEqual({ code: "prompt_deadline_exceeded" });
+	expect(f.notices[0]?.text).toContain("[lane a] attempt_ended: prompt_deadline_exceeded: output_unavailable");
+	expect(f.notices[0]?.text).toContain("errorCode=prompt_deadline_exceeded");
+});
+
+test("torn send accepts only same-op status evidence; unknown remains open with no resend", async () => {
+	const f = await fixture();
+	const send = f.port.send.bind(f.port);
+	f.port.send = async (input) => {
+		await send(input);
+		throw new Error("lost receipt secret");
+	};
+	const result = await started(f);
+	expect(f.db.work.workAttemptGet(result.opRef)?.sendEvidence?.source).toBe("status");
+	f.port.send = async () => {
+		throw new Error("lost receipt secret");
+	};
+	await expect(f.manager.start({ name: "b", text: "work", cwd: f.directory })).rejects.toMatchObject({
+		message: "work send acceptance uncertain",
+		detail: { reasonCode: "send_acceptance_uncertain" },
+	});
+	const pending = f.job("b").attempts[0]!;
+	expect(f.db.work.workAttemptGet(pending.opRef)?.sendPhase).toBe("uncertain");
+	await f.manager.recover();
+	expect(f.job("b").attempts[0]?.endedAt).toBeUndefined();
+	expect(f.port.sends).toHaveLength(1);
+});
+
+test("definitive send rejection atomically holds and enqueues one safe start-only notice", async () => {
+	const f = await fixture();
+	f.port.send = async () => {
+		throw new GjcCliError("secret", 0, "", { code: "busy" });
+	};
+	f.setOwnerTarget(origin);
+	await expect(f.manager.start({ name: "a", text: "work", cwd: f.directory })).rejects.toMatchObject({
+		detail: { reasonCode: "send_rejected", cause: "busy" },
+	});
+	await until(() => f.db.work.workAttemptOpen().length === 0);
+	expect(f.job().attempts[0]?.endState).toBe("failed");
+	expect(f.job().state).toBe("awaiting_operator");
+	expect(f.notices[0]?.text).toBe("[lane a] failed: send_rejected: prompt_not_accepted cause=busy");
+	expect(f.db.outbox.rows()).toHaveLength(1);
+});
+
+test("unknown SDK rejection codes are redacted in durable evidence, errors and reports", async () => {
+	const f = await fixture();
+	f.port.send = async (input) => {
+		throw new OpRefRejectedError(input.opRef, "private-code-secret", { message: "private details" });
+	};
+	f.setOwnerTarget(origin);
+	await expect(f.manager.start({ name: "a", text: "work", cwd: f.directory })).rejects.toMatchObject({
+		detail: { reasonCode: "send_rejected", cause: "sdk_refused" },
+	});
+	await until(() => f.db.work.workAttemptOpen().length === 0);
+	const attempt = f.job().attempts[0]!;
+	expect(f.db.work.workAttemptGet(attempt.opRef)?.terminal).toMatchObject({ refusalCode: "sdk_refused" });
+	expect(f.notices[0]?.text).toBe("[lane a] failed: send_rejected: output_unavailable cause=sdk_refused");
+});
+
+test("client-ref conflict retains its safe cause without asserting that logical work was never admitted", async () => {
+	const f = await fixture();
+	let submissions = 0;
+	let outputReads = 0;
+	f.port.send = async (input) => {
+		submissions++;
+		throw new OpRefRejectedError(input.opRef, "client_ref_conflict", { message: "already used reference" });
+	};
+	f.port.fetchWorkerOutput = async () => {
+		outputReads++;
+		throw new Error("local rejection must not query output");
+	};
+	f.setOwnerTarget(origin);
+	await expect(f.manager.start({ name: "a", text: "work", cwd: f.directory })).rejects.toMatchObject({
+		detail: { reasonCode: "send_rejected", cause: "client_ref_conflict" },
+	});
+	await until(() => f.db.work.workAttemptOpen().length === 0);
+	const attempt = f.job().attempts[0]!;
+	expect(f.db.work.workAttemptGet(attempt.opRef)?.terminal).toMatchObject({ refusalCode: "client_ref_conflict" });
+	expect(f.notices[0]?.text).toBe("[lane a] failed: send_rejected: output_unavailable cause=client_ref_conflict");
+	expect(f.job().state).toBe("awaiting_operator");
+	await f.restart();
+	expect(f.notices).toHaveLength(1);
+	expect(submissions).toBe(1);
+	expect(outputReads).toBe(0);
+	expect(f.port.steers).toHaveLength(0);
+	expect(f.port.closes).toHaveLength(0);
+});
+
+test("rejection report never exposes unvalidated cause and preserves unavailable completed output", () => {
+	const output = {
+		disposition: "unavailable" as const,
+		reads: 0,
+		nextReadAt: null,
+		excerpt: null,
+		proof: null,
+		knownSilence: null,
+	};
+	expect(
+		reportText("a", "failed", "send_rejected", "op-ref", output, undefined, undefined, false, "private secret"),
+	).toBe("[lane a] failed: send_rejected: output_unavailable");
+	expect(reportText("a", "completed", "end_turn", "op-ref", output, undefined, undefined, false, "busy")).toBe(
+		"[lane a] completed: output_unavailable",
+	);
+});
+
+test("CAS loss does not fan out or perform a separate history/activity update", async () => {
+	const f = await fixture();
+	const settle = f.db.work.workAttemptSettle.bind(f.db.work);
+	let calls = 0;
+	f.db.work.workAttemptSettle = () => {
+		calls++;
+		return undefined;
+	};
+	const result = await started(f, "a", origin);
+	f.port.complete(result.opRef, "answer");
+	const history = f.db.work.laneJobJson(result.jobId);
+	await until(() => calls > 0);
+	// Streamed frames may refresh activity before settlement; a lost settlement
+	// CAS must not write it (or history) again on any later retry.
+	const activity = f.db.bindings.workLaneRows()[0]!.last_activity_at;
+	const seen = calls;
+	await until(() => calls > seen);
+	expect(f.db.work.laneJobJson(result.jobId)).toBe(history);
+	expect(f.db.bindings.workLaneRows()[0]!.last_activity_at).toBe(activity);
+	expect(f.notices).toHaveLength(0);
+	expect(f.db.outbox.rows()).toHaveLength(0);
+	f.db.work.workAttemptSettle = settle;
+	await until(() => f.db.work.workAttemptOpen().length === 0);
+	expect(f.notices).toHaveLength(1);
+});
+
+test("persisted original silence survives a crash between output staging and settlement", async () => {
+	const f = await fixture();
+	const settle = f.db.work.workAttemptSettle.bind(f.db.work);
+	f.db.work.workAttemptSettle = () => {
+		throw new Error("injected pre-transaction crash");
+	};
+	const result = await started(f, "a", origin);
+	f.port.complete(result.opRef, "[SILENT]");
+	await until(() => f.db.work.workAttemptGet(result.opRef)?.output.knownSilence != null);
+	await f.manager.stop();
+	f.db.work.workAttemptSettle = settle;
+	f.port.fetchWorkerOutput = async () => {
+		throw new Error("original output no longer accessible");
+	};
+	await f.restart();
+	await until(() => f.db.work.workAttemptOpen().length === 0);
+	expect(f.db.work.workAttemptGet(result.opRef)?.decision).toBe("suppressed");
+	expect(f.db.work.workAttemptGet(result.opRef)?.output.reads).toBe(1);
+	expect(f.notices).toHaveLength(0);
+	expect(f.db.outbox.rows()).toHaveLength(0);
+});
+
+test("reopening SQLite recovers the same live operation and immutable notification intent", async () => {
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-work-reopen-"));
+	const path = join(directory, "gateway.db");
+	let db = await Store.open(path);
+	const seoyuHome = join(directory, "seoyu");
+	// Create seoyuHome directory for service directory validation
+	await mkdir(seoyuHome, { recursive: true });
+	const port = new ScriptedSessionPort({
+		onBind: (input) => {
+			const id = crypto.randomUUID();
+			db.transaction((tx) => db.bindings.bind(tx, input.originKey, id));
+			return id;
+		},
+	});
+	const notices: ChatMessagePayload[] = [];
+	let manager = new WorkLaneManager({
+		database: db,
+		port,
+		lanes: new LaneGovernor({ database: db, sessionPort: port, laneRoot: seoyuHome }),
+		seoyuHome,
+		serviceDirectory: seoyuHome,
+		ownerTarget: () => origin,
+		pollMs: 5,
+		deliverFallback: (payload) => notices.push(payload),
+	});
+	cleanups.push(async () => {
+		await manager.stop();
+		db.close();
+		await rm(directory, { recursive: true, force: true });
+	});
+	const result = await manager.start({ name: "a", text: "work", cwd: directory });
+	if (!result.started) throw new Error("unexpected hold");
+	await manager.stop();
+	db.close();
+	db = await Store.open(path);
+	manager = new WorkLaneManager({
+		database: db,
+		port,
+		lanes: new LaneGovernor({ database: db, sessionPort: port, laneRoot: seoyuHome }),
+		seoyuHome,
+		serviceDirectory: seoyuHome,
+		pollMs: 5,
+		ownerTarget: () => ({ ...origin, conversationId: "changed" }),
+		deliverFallback: (payload) => notices.push(payload),
+	});
+	await manager.recover();
+	expect(db.work.workAttemptOpen()).toHaveLength(1);
+	expect(port.sends).toHaveLength(1);
+	expect(port.resumes).toHaveLength(0);
+	port.complete(result.opRef, "after database reopen");
+	await until(() => db.work.workAttemptOpen().length === 0);
+	expect(notices).toHaveLength(1);
+	expect(notices[0]?.origin).toEqual(origin);
+	expect(notices[0]?.turnId).toBe(result.opRef);
+});
+for (const status of ["terminal_ok", "failed"] as const) {
+	for (const receiptState of ["missing", "unknown", "absent", undefined, "present"] as const) {
+		for (const observedAtSend of [true, false]) {
+			test(`torn send ${status}/${receiptState} accounting at ${observedAtSend ? "send" : "poll"} never invents acceptance`, async () => {
+				const f = await fixture();
+				let queries = 0;
+				let sends = 0;
+				f.port.send = async () => {
+					sends++;
+					throw new Error("lost send receipt");
+				};
+				f.port.status = async (input) => {
+					queries++;
+					return {
+						operationRef: input.opRef,
+						summaryCompleted: true,
+						status:
+							!observedAtSend && queries === 1
+								? { status: "unknown" }
+								: {
+										status,
+										receiptState,
+										outcome: { reason: "end_turn" },
+										error: status === "failed" ? { code: "sdk_failed" } : undefined,
+									},
+					};
+				};
+				f.port.fetchWorkerOutput = async () => ({ status: "unavailable", code: "output_unavailable" });
+				const response = await f.manager
+					.start({ name: "a", text: "work", cwd: f.directory })
+					.catch((error: unknown) => error);
+				if (observedAtSend && receiptState === "present") expect(response).toMatchObject({ started: true });
+				else
+					expect(response).toMatchObject({ code: "verb_failed", detail: { reasonCode: "send_acceptance_uncertain" } });
+				const opRef = f.job().attempts[0]!.opRef;
+				if (receiptState === "missing" || (status === "failed" && receiptState !== "present"))
+					f.port.emitTurnEnd(f.job().attempts[0]!.sessionId, opRef, status === "failed" ? "agent_failed" : "agent_end");
+				await until(() => f.db.work.workAttemptGet(opRef)?.settledAt != null);
+				const runtime = f.db.work.workAttemptGet(opRef)!;
+				expect(runtime.sendPhase).toBe(receiptState === "present" ? "accepted" : "uncertain");
+				if (receiptState === "present") expect(runtime.sendEvidence?.source).toBe("status");
+				else expect(runtime.sendEvidence).toBeNull();
+				expect(runtime.terminal?.status).toMatchObject({ status });
+				expect(f.job().attempts).toHaveLength(1);
+				await f.manager.recover();
+				expect(sends).toBe(1);
+				expect(f.port.sends).toHaveLength(0);
+				expect(f.port.binds).toHaveLength(1);
+				expect(f.port.resumes).toHaveLength(0);
+			});
+		}
+	}
+}
+
+test("completion excerpt retains the leading marker and scalar-safe prefix, not the tail", async () => {
+	const f = await fixture();
+	const result = await started(f, "a", origin);
+	const source = "HEAD:" + "😀".repeat(1000) + ":TAIL";
+	f.port.complete(result.opRef, source);
+	await until(() => f.db.work.workAttemptGet(result.opRef)?.settledAt != null);
+	const head = "[lane a] completed: ";
+	const excerpt = utf8Prefix(source);
+	expect(f.db.work.workAttemptGet(result.opRef)?.output.excerpt).toBe(excerpt);
+	expect(f.notices[0]?.text).toBe(head + utf8Prefix(source, 2048 - Buffer.byteLength(head, "utf8")));
+	expect(f.notices[0]?.text.includes(":TAIL")).toBe(false);
+});
+
+test("report and fallback text stay within 2048 UTF-8 bytes including the lane head", async () => {
+	const name = "n".repeat(64);
+	for (const scalar of ["界", "😀"]) {
+		const output = {
+			disposition: "available" as const,
+			reads: 0,
+			nextReadAt: null,
+			excerpt: scalar.repeat(1000),
+			proof: null,
+			knownSilence: null,
+		};
+		const head = `[lane ${name}] attempt_ended: recovery_indeterminate: `;
+		const text = reportText(name, "attempt_ended", "recovery_indeterminate", "op-ref", output);
+		expect(text).toBe(head + utf8Prefix(output.excerpt, 2048 - Buffer.byteLength(head, "utf8")));
+		expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(2048);
+	}
+	const f = await fixture();
+	const result = await started(f, name, origin);
+	f.port.complete(result.opRef, "界".repeat(1000));
+	await until(() => f.db.work.workAttemptGet(result.opRef)?.settledAt != null);
+	const runtime = f.db.work.workAttemptGet(result.opRef)!;
+	expect(f.notices[0]?.text).toBe(reportText(name, "completed", "end_turn", result.opRef, runtime.output));
+	expect(Buffer.byteLength(f.notices[0]!.text, "utf8")).toBeLessThanOrEqual(2048);
+});
+
+test("repository and PR head facts survive a large completion excerpt", () => {
+	const headSha = "a".repeat(40);
+	const prHeadSha = "b".repeat(40);
+	const output = {
+		disposition: "available" as const,
+		reads: 0,
+		nextReadAt: null,
+		excerpt: "x".repeat(8_000),
+		proof: null,
+		knownSilence: null,
+	};
+	const facts = {
+		headSha,
+		dirtyFiles: 0,
+		pushed: true,
+		remoteHeadSha: headSha,
+		checkStatus: { prNumber: 545, headSha: prHeadSha, status: "green" as const, failingChecks: [] },
+	};
+	const text = reportText("a", "completed", "end_turn", "op-ref", output, facts);
+	expect(text.startsWith("[lane a] attempt_ended:")).toBe(true);
+	expect(text).toContain("head=aaaaaaaaaaaa");
+	expect(text).toContain("pushed=true");
+	expect(text).toContain("remoteHead=aaaaaaaaaaaa");
+	expect(text).toContain("pr=545 checks=green prHead=bbbbbbbbbbbb");
+	expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(2048);
+});
+
+test("failed CI logs are redacted incrementally before retaining a bounded tail", async () => {
+	const secret = "z".repeat(4_000);
+	const arraySecret = "array-value-that-must-not-escape";
+	const splitArraySecret = "control-split-array-value";
+	const log = `${"x".repeat(4_000)} secret=${secret}\n{"secrets": [\n  "${arraySecret}",\n  "another-value"\n]}\n{"secr\0ets": [\n  "${splitArraySecret}"\n]}\n`;
+	const bytes = Buffer.from(log, "utf8");
+	const stream = new ReadableStream<Uint8Array>({
+		start(controller) {
+			for (let offset = 0; offset < bytes.length; offset += 113)
+				controller.enqueue(bytes.subarray(offset, Math.min(offset + 113, bytes.length)));
+			controller.close();
+		},
+	});
+	const result = await sanitizedFailureLogStreamTail(stream);
+	expect(result.overflowed).toBe(false);
+	expect(result.tail).toContain("secret=[redacted]");
+	expect(result.tail).toContain('"secrets": [redacted]');
+	expect(result.tail).not.toContain(secret);
+	expect(result.tail).not.toContain(arraySecret);
+	expect(result.tail).not.toContain(splitArraySecret);
+	expect(Buffer.byteLength(result.tail ?? "", "utf8")).toBeLessThanOrEqual(3_200);
+	const oversized = new ReadableStream<Uint8Array>({
+		start(controller) {
+			controller.enqueue(Buffer.from(`${"x".repeat(70 * 1024)} secret=${secret}`));
+			controller.close();
+		},
+	});
+	const bounded = await sanitizedFailureLogStreamTail(oversized);
+	expect(bounded.overflowed).toBe(true);
+	expect(bounded.tail).toBeUndefined();
+});
+
+test("AC-K notice names persona parent", () => {
+	expect(
+		laneSystemNotice({
+			name: "worker",
+			parent: { kind: "persona", originKey: originKey(origin), origin },
+			allowNested: false,
+		}),
+	).toContain(`Parent: persona conversation ${originKey(origin)}.`);
+});
+
+test("AC-K notice names lane parent and nested allowed", () => {
+	const notice = laneSystemNotice({
+		name: "child",
+		parent: { kind: "lane", name: "parent", root: null },
+		allowNested: true,
+	});
+	expect(notice).toContain("Parent: work lane parent.");
+	expect(notice).toContain("Nested work.start and work.run are allowed");
+});
+
+test("AC-K notice says none for no parent and names both refused verbs", () => {
+	const notice = laneSystemNotice({ name: "worker", parent: null, allowNested: false });
+	expect(notice).toContain("Parent: none (status-only).");
+	expect(notice).toContain("Nested work.start and work.run are refused");
+});
+
+test("AC-K first accepted send per epoch carries notice; same-epoch same-parent attempt does not", async () => {
+	const f = await fixture();
+	f.setOwnerTarget(origin);
+	const first = await started(f);
+	const firstNotice = f.port.sends[0]?.systemPreamble;
+	expect(firstNotice).toContain(`persona conversation ${originKey(origin)}`);
+	expect(JSON.parse(f.db.core.metaGet(`lane-notice:${workSessionKey("a")}`)!).hash).toBe(
+		f.db.work.workAttemptGet(first.opRef)?.noticeHash,
+	);
+	f.port.complete(first.opRef, "first done");
+	await until(() => f.db.work.workAttemptGet(first.opRef)?.settledAt !== null);
+	const second = await started(f);
+	expect(f.port.sends[1]?.systemPreamble).toBeUndefined();
+	f.port.complete(second.opRef, "second done");
+	await until(() => f.db.work.workAttemptGet(second.opRef)?.settledAt !== null);
+});
+
+test("AC-K parent change in the same epoch re-prepends the notice", async () => {
+	const f = await fixture();
+	f.setOwnerTarget(origin);
+	const first = await started(f);
+	f.port.complete(first.opRef, "first done");
+	await until(() => f.db.work.workAttemptGet(first.opRef)?.settledAt !== null);
+	const changedOrigin = { ...origin, conversationId: "different-parent" };
+	f.setOwnerTarget(changedOrigin);
+	const second = await started(f);
+	expect(f.port.sends[1]?.systemPreamble).toContain(`persona conversation ${originKey(changedOrigin)}`);
+});
+
+test("AC-K nested-refused notice is prepended to start sends and run sends carry no notice", async () => {
+	const f = await fixture();
+	const start = await started(f);
+	expect(f.port.sends[0]?.systemPreamble).toContain("Nested work.start and work.run are refused");
+	expect(f.port.sends[0]?.systemPreamble).toContain("Parent: none (status-only).");
+	f.port.complete(start.opRef, "finished");
+	await until(() => f.db.work.workAttemptGet(start.opRef)?.settledAt !== null);
+	const run = f.manager.run({ name: "a", text: "run text", cwd: f.directory }, {});
+	await until(() => f.port.sends.length === 2);
+	expect(f.port.sends[1]?.systemPreamble).toBeUndefined();
+	f.port.complete(f.port.sends[1]!.opRef, "run result");
+	expect(await run).toMatchObject({ held: false, text: "run result" });
+});
+
+test("AC-K uncertain send acceptance re-prepends on the next send", async () => {
+	const f = await fixture();
+	f.setOwnerTarget(origin);
+	const send = f.port.send.bind(f.port);
+	f.port.send = async () => {
+		throw new Error("lost send receipt");
+	};
+	await expect(f.manager.start({ name: "a", text: "first", cwd: f.directory })).rejects.toMatchObject({
+		detail: { reasonCode: "send_acceptance_uncertain" },
+	});
+	const first = f.job().attempts[0]!;
+	f.port.setSessionState(first.sessionId, { live: false });
+	await f.restart();
+	await until(() => f.db.work.workAttemptGet(first.opRef)?.settledAt !== null);
+	f.port.send = send;
+	const retry = await f.manager.start({ name: "a", text: "retry", cwd: f.directory, resume: true });
+	if (!retry.started) throw new Error("retry was held");
+	expect(f.port.sendAttempts.at(-1)?.systemPreamble).toContain(`persona conversation ${originKey(origin)}`);
+});
+
+test("personaHold broker_wedged selects fallback inside the settlement transaction", async () => {
+	const f = await fixture({ ownerTarget: () => origin, personaHold: () => "broker_wedged" });
+	const result = await started(f);
+	f.port.complete(result.opRef, "held persona result");
+	await until(() => f.db.work.workAttemptGet(result.opRef)?.settledAt !== null);
+	const runtime = f.db.work.workAttemptGet(result.opRef)!;
+	expect(runtime.decision).toBe("fallback");
+	expect(f.db.outbox.rows()).toHaveLength(1);
+	expect(f.db.outbox.rows()[0]?.delivery_id).toBe(runtime.deliveryId);
+	expect(f.db.inbox.pendingOldest(originKey(origin))).toBeUndefined();
+	expect(f.notices).toHaveLength(1);
+});
+
+test("personaHold emitted hold reason selects fallback", async () => {
+	const f = await fixture({ ownerTarget: () => origin, personaHold: () => "sdk_unavailable" });
+	const result = await started(f);
+	f.port.complete(result.opRef, "held persona result");
+	await until(() => f.db.work.workAttemptGet(result.opRef)?.settledAt !== null);
+	expect(f.db.work.workAttemptGet(result.opRef)?.decision).toBe("fallback");
+	expect(f.db.outbox.rows()).toHaveLength(1);
+	expect(f.notices[0]?.text).toBe("[lane a] completed: held persona result");
+});
+test("lane inbox steers an open nested parent and consumes only after acceptance", async () => {
+	const f = await fixture({ allowNested: () => true });
+	f.setOwnerTarget(origin);
+	const parent = await f.manager.start({ name: "parent", text: "parent work", cwd: f.directory });
+	if (!parent.started) throw new Error("parent did not start");
+	const child = await f.manager.start({
+		name: "child",
+		text: "child work",
+		cwd: f.directory,
+		callerSessionId: parent.sessionId,
+	});
+	if (!child.started) throw new Error("child did not start");
+	expect(f.port.sends[1]?.systemPreamble).toContain("Parent: work lane parent.");
+	expect(f.port.sends[1]?.systemPreamble).toContain("Nested work.start and work.run are allowed");
+	f.port.complete(child.opRef, "child result");
+	await until(() => f.db.work.laneReportsByParent("parent")[0]?.state === "consumed");
+	const report = f.db.work.laneReportsByParent("parent")[0]!;
+	expect(report).toMatchObject({ state: "consumed", claim_kind: "steer", consumed_op_ref: report.claim_ref });
+	expect(report.body).toBe("[lane child] completed: child result");
+	expect(f.port.steers).toHaveLength(1);
+	expect(f.port.steers[0]?.clientRef).toBe(report.claim_ref!);
+	expect(f.port.steers[0]?.text).toContain("Report from child work lane child; not from a human.");
+	expect(f.port.sendAttempts).toHaveLength(2);
+	expect(f.notices).toHaveLength(0);
+});
+
+test("child reports fall back when a nested parent is parked or done", async () => {
+	for (const parentState of ["awaiting_checks", "done"] as const) {
+		const checks = scriptedChecks({ prNumber: 510, status: "pending", failingChecks: [] });
+		const f = await fixture({
+			allowNested: () => true,
+			checkStatusClient: checks.client,
+			ownerTarget: () => origin,
+		});
+		f.setOwnerTarget(origin);
+		await laneRepo(f.directory, `fix/parent-${parentState}`, true);
+		const parent = await f.manager.start({ name: "parent", text: "parent work", cwd: f.directory });
+		if (!parent.started) throw new Error("parent did not start");
+		const child = await f.manager.start({
+			name: "child",
+			text: "child work",
+			cwd: f.directory,
+			callerSessionId: parent.sessionId,
+		});
+		if (!child.started) throw new Error("child did not start");
+		f.port.complete(parent.opRef, "parent result");
+		await until(() => f.job("parent").state === "awaiting_checks");
+		if (parentState === "done") {
+			checks.set({ prNumber: 510, status: "green", failingChecks: [] });
+			await pollUntil(f, () => f.job("parent").state === "done");
+		}
+		f.port.complete(child.opRef, "child result after parent parked");
+		await until(() => f.notices.some((notice) => notice.text.includes("child result after parent parked")));
+		expect(f.db.work.laneReportsByParent("parent")).toEqual([]);
+		expect(f.notices.at(-1)?.text).toContain(
+			parentState === "done" ? "[lane child] completed" : "[lane child] attempt_ended",
+		);
+	}
+});
+
+test("#481 check-settlement reports fall back when a nested parent was aborted", async () => {
+	const checks = scriptedChecks({ prNumber: 510, status: "pending", failingChecks: [] });
+	const f = await fixture({
+		allowNested: () => true,
+		checkStatusClient: checks.client,
+		ownerTarget: () => origin,
+	});
+	f.setOwnerTarget(origin);
+	await laneRepo(f.directory, "fix/parent-aborted", true);
+	const parent = await f.manager.start({ name: "parent", text: "parent work", cwd: f.directory });
+	if (!parent.started) throw new Error("parent did not start");
+	const child = await f.manager.start({
+		name: "child",
+		text: "child work",
+		cwd: f.directory,
+		callerSessionId: parent.sessionId,
+	});
+	if (!child.started) throw new Error("child did not start");
+	f.port.complete(parent.opRef, "parent result");
+	await until(() => f.job("parent").state === "awaiting_checks");
+	f.port.complete(child.opRef, "child result");
+	await until(() => f.job("child").state === "awaiting_checks");
+	const { awaitingChecks: _, ...parentWithoutChecks } = f.job("parent");
+	const abortedParent = {
+		...parentWithoutChecks,
+		state: "aborted" as const,
+		updatedAt: new Date().toISOString(),
+	};
+	f.db.transaction((tx) =>
+		f.db.work.putLaneJob(tx, {
+			...abortedParent,
+			laneKey: laneJobIdentity("parent").laneKey,
+			json: JSON.stringify(abortedParent),
+		}),
+	);
+	checks.set({ prNumber: 510, status: "green", failingChecks: [] });
+	await pollUntil(f, () => f.job("child").state === "done");
+	expect(f.job("parent").state).toBe("aborted");
+	expect(f.db.work.laneReportsByParent("parent")).toEqual([]);
+	expect(f.notices.some((notice) => notice.text.startsWith("[lane child] checks passed:"))).toBe(true);
+});
+
+test("torn nested steer replays with the same clientRef after restart and consumes once", async () => {
+	const f = await fixture({ allowNested: () => true });
+	f.setOwnerTarget(origin);
+	const parent = await f.manager.start({ name: "parent", text: "parent work", cwd: f.directory });
+	if (!parent.started) throw new Error("parent did not start");
+	const steer = f.port.steer.bind(f.port);
+	let torn = true;
+	const refs: string[] = [];
+	f.port.steer = async (input) => {
+		refs.push(input.clientRef);
+		if (torn) throw new Error("steer transport torn");
+		return steer(input);
+	};
+	const child = await f.manager.start({
+		name: "child",
+		text: "child work",
+		cwd: f.directory,
+		callerSessionId: parent.sessionId,
+	});
+	if (!child.started) throw new Error("child did not start");
+	f.port.complete(child.opRef, "child result");
+	await until(() => refs.length === 1);
+	const claimed = f.db.work.laneReportsByParent("parent")[0]!;
+	expect(claimed).toMatchObject({ state: "claimed", claim_kind: "steer" });
+	torn = false;
+	await f.restart();
+	await until(() => f.db.work.laneReportGet(claimed.report_id)?.state === "consumed");
+	const claimRef = claimed.claim_ref;
+	if (!claimRef) throw new Error("claimed lane report has no claim_ref");
+	expect(new Set(refs)).toEqual(new Set([claimRef]));
+	expect(f.db.work.laneReportGet(claimed.report_id)?.consumed_op_ref).toBe(claimRef);
+	expect(f.port.sendAttempts.filter((attempt) => attempt.opRef.includes("-lr-"))).toHaveLength(0);
+});
+
+test("AC-K wake send in a new epoch carries its lane notice", async () => {
+	const f = await fixture({ allowNested: () => true });
+	f.setOwnerTarget(origin);
+	const parent = await f.manager.start({ name: "parent", text: "parent work", cwd: f.directory });
+	if (!parent.started) throw new Error("parent did not start");
+	f.port.complete(parent.opRef, "parent first result");
+	await until(() => f.db.work.workAttemptGet(parent.opRef)?.settledAt !== null);
+	let rebound = false;
+	const claim = f.db.work.laneReportClaim.bind(f.db.work);
+	f.db.work.laneReportClaim = (tx, reportId, kind, ref, targetOpRef) => {
+		const row = claim(tx, reportId, kind, ref, targetOpRef);
+		if (row?.claim_kind === "wake" && !rebound) {
+			rebound = true;
+			f.db.bindings.rotateEpoch(tx, workSessionKey("parent"));
+		}
+		return row;
+	};
+	const child = await f.manager.start({
+		name: "child",
+		text: "child work",
+		cwd: f.directory,
+		callerSessionId: parent.sessionId,
+	});
+	if (!child.started) throw new Error("child did not start");
+	f.port.complete(child.opRef, "child report");
+	await until(() => f.db.work.laneReportsByParent("parent")[0]?.state === "consumed");
+	expect(rebound).toBe(true);
+	expect(f.port.sendAttempts[2]?.systemPreamble).toContain("You are work lane parent.");
+	expect(f.port.sendAttempts[2]?.systemPreamble).toContain(
+		"Parent: persona conversation discord/channel/work-results.",
+	);
+});
+
+test("idle lane parent wake completes without lock re-entry", async () => {
+	const f = await fixture({ allowNested: () => true });
+	f.setOwnerTarget(origin);
+	f.db.transaction((tx) => f.db.bindings.bind(tx, originKey(origin), crypto.randomUUID()));
+	const parent = await f.manager.start({ name: "parent", text: "parent work", cwd: f.directory });
+	if (!parent.started) throw new Error("parent did not start");
+	f.port.complete(parent.opRef, "parent first result");
+	await until(() => f.db.work.workAttemptGet(parent.opRef)?.settledAt !== null);
+	const child = await f.manager.start({
+		name: "child",
+		text: "child work",
+		cwd: f.directory,
+		callerSessionId: parent.sessionId,
+	});
+	if (!child.started) throw new Error("child did not start");
+	f.port.complete(child.opRef, "child result");
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		await Promise.race([
+			until(() => f.db.work.laneReportsByParent("parent")[0]?.state === "consumed"),
+			new Promise<never>((_, reject) => {
+				timer = setTimeout(() => reject(new Error("lane parent wake timed out")), 2000);
+			}),
+		]);
+	} finally {
+		if (timer) clearTimeout(timer);
+	}
+	const report = f.db.work.laneReportsByParent("parent")[0]!;
+	const wake = f.db.work.workAttemptGet(report.consumed_op_ref!)!;
+	expect(wake).toMatchObject({ wakeReportId: report.report_id, parent: { kind: "persona" } });
+	expect(report).toMatchObject({ state: "consumed", claim_kind: "wake", consumed_op_ref: report.claim_ref });
+	expect(f.port.sendAttempts).toHaveLength(3);
+	expect(f.port.sendAttempts[2]?.opRef).toBe(report.claim_ref!);
+	expect(f.port.sendAttempts[2]?.text).toContain("Report from child work lane child; not from a human.");
+});
+
+test("rejected nested wake settles wake_unaccepted and falls back the child exactly once", async () => {
+	const f = await fixture({ allowNested: () => true });
+	f.setOwnerTarget(origin);
+	f.db.transaction((tx) => f.db.bindings.bind(tx, originKey(origin), crypto.randomUUID()));
+	const parent = await f.manager.start({ name: "parent", text: "parent work", cwd: f.directory });
+	if (!parent.started) throw new Error("parent did not start");
+	f.port.complete(parent.opRef, "parent first result");
+	await until(() => f.db.work.workAttemptGet(parent.opRef)?.settledAt !== null);
+	const rootInboundBefore = f.db.inbox.pendingCount(originKey(origin));
+	let wakeSendAttempts = 0;
+	f.notices.length = 0;
+	const send = f.port.send.bind(f.port);
+	f.port.send = async (input) => {
+		if (input.opRef.includes("-lr-")) {
+			wakeSendAttempts++;
+			throw new GjcCliError("refused", 0, "", { code: "busy" });
+		}
+		return send(input);
+	};
+	const child = await f.manager.start({
+		name: "child",
+		text: "child work",
+		cwd: f.directory,
+		callerSessionId: parent.sessionId,
+	});
+	if (!child.started) throw new Error("child did not start");
+	f.port.complete(child.opRef, "child result");
+	await until(() => f.db.work.laneReportsByParent("parent")[0]?.state === "fallback");
+	const report = f.db.work.laneReportsByParent("parent")[0]!;
+	const wake = f.db.work.workAttemptGet(report.claim_ref!)!;
+	expect(wake.decision).toBe("wake_unaccepted");
+	expect(report.state).toBe("fallback");
+	expect(f.db.work.workAttemptGet(wake.opRef)?.reportId).toBe(wake.reportId);
+	expect(f.db.outbox.rows()).toHaveLength(1);
+	expect(f.db.outbox.rows()[0]?.turn_id).toBe(child.opRef);
+	expect(f.db.outbox.rows()[0]?.delivery_id).not.toBe(wake.deliveryId);
+	expect(f.notices).toHaveLength(1);
+	expect(f.notices[0]?.deliveryId).toBe(f.db.outbox.rows()[0]?.delivery_id);
+	expect(f.db.inbox.pendingCount(originKey(origin))).toBe(rootInboundBefore);
+	await f.manager.recover();
+	expect(f.db.work.laneReportsByParent("parent")[0]?.state).toBe("fallback");
+	expect(f.db.outbox.rows()).toHaveLength(1);
+	expect(wakeSendAttempts).toBe(1);
+});
+
+test("uncertain nested wake keeps its claim and consumes after status acceptance without resend", async () => {
+	const f = await fixture({ allowNested: () => true });
+	f.setOwnerTarget(origin);
+	f.db.transaction((tx) => f.db.bindings.bind(tx, originKey(origin), crypto.randomUUID()));
+	const parent = await f.manager.start({ name: "parent", text: "parent work", cwd: f.directory });
+	if (!parent.started) throw new Error("parent did not start");
+	f.port.complete(parent.opRef, "parent first result");
+	await until(() => f.db.work.workAttemptGet(parent.opRef)?.settledAt !== null);
+	let wakeSendAttempts = 0;
+	const send = f.port.send.bind(f.port);
+	f.port.send = async (input) => {
+		if (input.opRef.includes("-lr-")) {
+			wakeSendAttempts++;
+			throw new Error("wake send receipt lost");
+		}
+		return send(input);
+	};
+	const child = await f.manager.start({
+		name: "child",
+		text: "child work",
+		cwd: f.directory,
+		callerSessionId: parent.sessionId,
+	});
+	if (!child.started) throw new Error("child did not start");
+	f.port.complete(child.opRef, "child result");
+	await until(() => f.db.work.laneReportsByParent("parent")[0]?.state === "claimed");
+	const claimed = f.db.work.laneReportsByParent("parent")[0]!;
+	const wakeOpRef = claimed.claim_ref!;
+	f.port.status = async (input) => ({
+		operationRef: input.opRef,
+		status: { status: "accepted", clientRef: input.opRef },
+		summaryCompleted: false,
+	});
+	await f.restart();
+	await until(() => f.db.work.laneReportGet(claimed.report_id)?.state === "consumed");
+	expect(f.db.work.workAttemptGet(wakeOpRef)?.sendPhase).toBe("accepted");
+	expect(f.port.sendAttempts.filter((attempt) => attempt.opRef.includes("-lr-")).length).toBe(0);
+	expect(wakeSendAttempts).toBe(1);
+});
+test("recovered terminal status with receipt present proves wake acceptance without output proof", async () => {
+	const f = await fixture({ allowNested: () => true });
+	f.setOwnerTarget(origin);
+	f.db.transaction((tx) => f.db.bindings.bind(tx, originKey(origin), crypto.randomUUID()));
+	const parent = await f.manager.start({ name: "parent", text: "parent work", cwd: f.directory });
+	if (!parent.started) throw new Error("parent did not start");
+	f.port.complete(parent.opRef, "parent first result");
+	await until(() => f.db.work.workAttemptGet(parent.opRef)?.settledAt !== null);
+	const send = f.port.send.bind(f.port);
+	f.port.send = async (input) => {
+		if (input.opRef.includes("-lr-")) throw new Error("wake send receipt lost");
+		return send(input);
+	};
+	const child = await f.manager.start({
+		name: "child",
+		text: "child work",
+		cwd: f.directory,
+		callerSessionId: parent.sessionId,
+	});
+	if (!child.started) throw new Error("child did not start");
+	f.port.complete(child.opRef, "child result");
+	await until(() => f.db.work.laneReportsByParent("parent")[0]?.state === "claimed");
+	const claimed = f.db.work.laneReportsByParent("parent")[0]!;
+	const wakeOpRef = claimed.claim_ref!;
+	f.port.fetchWorkerOutput = async () => ({ status: "unavailable", code: "identity_mismatch" });
+	f.port.status = async (input) => ({
+		operationRef: input.opRef,
+		status: {
+			status: "terminal_ok",
+			clientRef: input.opRef,
+			receiptState: "present",
+			outcome: { reason: "end_turn" },
+		},
+		summaryCompleted: true,
+	});
+	await f.restart();
+	await until(() => f.db.work.workAttemptGet(wakeOpRef)?.settledAt != null);
+	const wake = f.db.work.workAttemptGet(wakeOpRef)!;
+	expect(wake.sendPhase).toBe("accepted");
+	expect(wake.decision).not.toBe("wake_unaccepted");
+	expect(f.db.work.laneReportGet(claimed.report_id)?.state).toBe("consumed");
+});
+test("open-parent steer refusal requeues and the idle parent receives one wake", async () => {
+	const f = await fixture({ allowNested: () => true });
+	f.setOwnerTarget(origin);
+	f.db.transaction((tx) => f.db.bindings.bind(tx, originKey(origin), crypto.randomUUID()));
+	const parent = await f.manager.start({ name: "parent", text: "parent work", cwd: f.directory });
+	if (!parent.started) throw new Error("parent did not start");
+	let steerAttempts = 0;
+	const steer = f.port.steer.bind(f.port);
+	f.port.steer = async (input) => {
+		steerAttempts++;
+		if (steerAttempts === 1) throw new GjcCliError("busy", 0, "", { code: "busy", refused: true });
+		return steer(input);
+	};
+	const child = await f.manager.start({
+		name: "child",
+		text: "child work",
+		cwd: f.directory,
+		callerSessionId: parent.sessionId,
+	});
+	if (!child.started) throw new Error("child did not start");
+	f.port.complete(child.opRef, "child result");
+	await until(() => f.db.work.laneReportsByParent("parent")[0]?.state === "pending");
+	expect(steerAttempts).toBe(1);
+	f.port.complete(parent.opRef, "parent completed");
+	await until(() => f.db.work.laneReportsByParent("parent")[0]?.state === "consumed");
+	expect(f.db.work.laneReportsByParent("parent")[0]).toMatchObject({ claim_kind: "wake" });
+	expect(steerAttempts).toBe(1);
+	expect(f.port.sendAttempts).toHaveLength(3);
+});
+test("a queued steer captured for A refuses after A settles and B starts", async () => {
+	const f = await fixture();
+	const a = await started(f);
+	const entered = deferred<void>();
+	const release = deferred<void>();
+	const exclusive = f.port.runExclusive.bind(f.port);
+	const recover = f.manager.recover.bind(f.manager);
+	// Recovery is already registered; isolate the steer mutation lock boundary.
+	f.manager.recover = async () => {};
+	let intercept = true;
+	f.port.runExclusive = async <T>(key: string, work: () => Promise<T>): Promise<T> => {
+		if (intercept && key === workSessionKey("a")) {
+			intercept = false;
+			entered.resolve();
+			await release.promise;
+		}
+		return exclusive(key, work);
+	};
+	const steer = f.manager.steer({ name: "a", text: "for A only" }).catch((error: unknown) => error);
+	try {
+		await entered.promise;
+		f.port.complete(a.opRef, "A complete");
+		await until(() => f.db.work.workAttemptGet(a.opRef)?.settledAt != null);
+		const b = await started(f);
+		expect(b.opRef).not.toBe(a.opRef);
+		const binds = f.port.binds.length;
+		const sends = f.port.sends.length;
+		release.resolve();
+		expect(await steer).toMatchObject({ code: "invalid_params", detail: { reasonCode: "no_open_attempt" } });
+		expect(f.port.steers).toHaveLength(0);
+		expect(f.port.binds).toHaveLength(binds);
+		expect(f.port.sends).toHaveLength(sends);
+		expect(sends).toBe(2);
+		expect(f.db.work.workAttemptGet(b.opRef)?.settledAt).toBeNull();
+	} finally {
+		release.resolve();
+		await steer;
+		f.port.runExclusive = exclusive;
+		f.manager.recover = recover;
+	}
+});
+
+test("quarantined accepted work reserves its name without querying the shared broker", async () => {
+	const f = await fixture();
+	const old = await started(f, "old", origin);
+	await f.manager.stop();
+	const history = f.db.work.laneJobJson(old.jobId);
+	const runtime = f.db.work.workAttemptGet(old.opRef);
+	const authority = { canonicalAgentDir: "/tmp/global-agent", identity: "shared-broker" };
+	f.db.transaction((tx) =>
+		f.db.bindings.cutoverBrokerAuthority(tx, {
+			expectedAuthority: null,
+			targetAuthority: authority,
+			evidence: "test operator quarantined private broker work",
+			disposition: "quarantine",
+		}),
+	);
+	// The shared broker may answer the same old ID; it must never be asked.
+	f.port.setSessionState(old.sessionId, { repo: f.directory, live: true });
+	const calls: string[] = [];
+	for (const method of [
+		"status",
+		"liveness",
+		"inspect",
+		"resume",
+		"steer",
+		"close",
+		"attachTail",
+		"fetchWorkerOutput",
+	] as const) {
+		const original = f.port[method];
+		Object.assign(f.port, {
+			[method]: (...args: unknown[]) => {
+				calls.push(method);
+				return Reflect.apply(original, f.port, args);
+			},
+		});
+	}
+	const binds = f.port.binds.length;
+	const sends = f.port.sends.length;
+	await f.restart();
+	const failure = {
+		code: "verb_failed",
+		message: "work lane belongs to a quarantined broker authority",
+		detail: { reasonCode: "broker_authority_quarantined", jobId: old.jobId, name: "old" },
+	};
+	await expect(f.manager.status({ name: "old" })).rejects.toMatchObject(failure);
+	for (const resume of [false, true]) {
+		await expect(f.manager.start({ name: "old", text: "again", cwd: f.directory, resume })).rejects.toMatchObject(
+			failure,
+		);
+		await expect(f.manager.run({ name: "old", text: "again", cwd: f.directory, resume }, {})).rejects.toMatchObject(
+			failure,
+		);
+	}
+	await expect(f.manager.steer({ name: "old", text: "change" })).rejects.toMatchObject(failure);
+	expect(await f.lanes.retire("old", "operator")).toEqual({
+		retired: false,
+		sessionKey: workSessionKey("old"),
+		reason: "broker_authority_quarantined",
+	});
+	expect(calls).toEqual([]);
+	expect(f.port.binds).toHaveLength(binds);
+	expect(f.port.sends).toHaveLength(sends);
+	expect(f.db.work.laneJobJson(old.jobId)).toBe(history);
+	expect(f.db.work.workAttemptGet(old.opRef)).toEqual(runtime);
+	expect(f.db.work.laneJobRows()).toEqual([]);
+	expect(f.db.work.laneJobRows(true).map((row) => row.job_id)).toEqual([old.jobId]);
+	// Explicit test-only provenance models a successful shared SDK bind.
+	f.port.bind = async (input) => {
+		const binding = { ...input, sessionId: crypto.randomUUID() };
+		f.db.transaction((tx) => f.db.bindings.recordOwnedBinding(tx, { ...binding, authority }));
+		return binding;
+	};
+	const fresh = await started(f, "fresh");
+	expect(fresh.jobId).not.toBe(old.jobId);
+	expect(f.port.sends).toHaveLength(sends + 1);
+	expect(f.notices).toHaveLength(0);
+});
+
+function sessionUnavailable(): GjcCliError {
+	return new GjcCliError("gjc sdk request failed: session_unavailable", 1, "", { code: "session_unavailable" });
+}
+
+test("#308 host loss settles the open attempt as host_lost; resume and retire then work", async () => {
+	const f = await fixture({ hostLostGraceMs: 20 });
+	const result = await started(f, "a", origin);
+	const status = f.port.status.bind(f.port);
+	// The host process died: the router disowns the session for every read.
+	f.port.status = async () => {
+		throw sessionUnavailable();
+	};
+	f.port.setSessionState(result.sessionId, { live: false });
+	await until(() => f.db.work.workAttemptOpen().length === 0);
+	expect(f.db.work.workAttemptGet(result.opRef)?.terminal?.reasonCode).toBe("host_lost");
+	expect(f.job().attempts[0]?.endState).toBe("attempt_ended");
+	expect(f.job().attempts[0]?.errorCode).toBe("host_lost");
+	expect(f.job().state).toBe("attempt_ended");
+	expect(f.notices[0]?.text).toBe("[lane a] attempt_ended: host_lost: output_unavailable");
+	expect(await f.manager.status({ name: "a" })).toMatchObject({
+		attempt: { opRef: result.opRef, endState: "attempt_ended" },
+		op: null,
+	});
+	expect(f.port.sends).toHaveLength(1);
+	// Retire proves the host gone from the same router verdict.
+	expect(await f.lanes.retire("a", "operator")).toMatchObject({ retired: true, sessionId: result.sessionId });
+	f.port.status = status;
+	const resumed = await f.manager.start({ name: "a", text: "continue", cwd: f.directory, resume: true });
+	expect(resumed).toMatchObject({ started: true });
+	expect(f.port.sends).toHaveLength(2);
+	expect(f.job().attempts).toHaveLength(2);
+});
+
+test("#308 open attempt resumes after host loss without retiring first", async () => {
+	const f = await fixture({ hostLostGraceMs: 0 });
+	const result = await started(f);
+	f.port.status = async () => {
+		throw sessionUnavailable();
+	};
+	f.port.setSessionState(result.sessionId, { live: false });
+	await until(() => f.db.work.workAttemptOpen().length === 0);
+	const resumed = await f.manager.start({ name: "a", text: "continue", cwd: f.directory, resume: true });
+	expect(resumed).toMatchObject({ started: true });
+});
+
+for (const [label, failure, live] of [
+	["broker_unavailable", () => new GjcCliUnavailableError("connect ECONNREFUSED"), false],
+	["an unstructured transport failure", () => new Error("gjc sdk request failed: timeout"), false],
+	["session_unavailable while inspect still reports the host live", sessionUnavailable, true],
+] as const) {
+	test(`#308 ${label} never settles an open attempt`, async () => {
+		const f = await fixture({ hostLostGraceMs: 0 });
+		const result = await started(f);
+		let reads = 0;
+		f.port.status = async () => {
+			reads++;
+			throw failure();
+		};
+		f.port.setSessionState(result.sessionId, { live });
+		await until(() => reads >= 5);
+		expect(f.db.work.workAttemptGet(result.opRef)?.terminal).toBeNull();
+		expect(f.job().attempts[0]?.endedAt).toBeUndefined();
+		expect(await f.lanes.retire("a", "operator")).toMatchObject({ retired: false });
+	});
+}
+
+test("#308 host loss must persist across the grace window before settling", async () => {
+	let now = Date.now();
+	const f = await fixture({ now: () => now, hostLostGraceMs: 60_000 });
+	const result = await started(f);
+	let reads = 0;
+	f.port.status = async () => {
+		reads++;
+		throw sessionUnavailable();
+	};
+	f.port.setSessionState(result.sessionId, { live: false });
+	await until(() => reads >= 3);
+	expect(f.db.work.workAttemptGet(result.opRef)?.terminal).toBeNull();
+	now += 60_000;
+	await until(() => f.db.work.workAttemptOpen().length === 0);
+	expect(f.db.work.workAttemptGet(result.opRef)?.terminal?.reasonCode).toBe("host_lost");
+});
+
+test("#308 a native start between probes resets accumulated host-loss grace", async () => {
+	let now = Date.now();
+	const f = await fixture({ now: () => now, hostLostGraceMs: 100 });
+	const attach = f.port.attachTail.bind(f.port);
+	let nativeStart: (() => void) | undefined;
+	f.port.attachTail = async (input) => {
+		nativeStart = () => {
+			void input.onObserverLifecycle?.("agent_start", false);
+		};
+		return attach(input);
+	};
+	const result = await started(f, "a", origin);
+	let inspections = 0;
+	f.port.status = async () => {
+		throw sessionUnavailable();
+	};
+	f.port.liveness = async () => {
+		inspections++;
+		return { live: false, disowned: false };
+	};
+	await until(() => inspections >= 2 && nativeStart !== undefined);
+	now += 99;
+	let prior = inspections;
+	await until(() => inspections > prior);
+	// Invoke receipt-time ingress synchronously between completed probe ticks.
+	nativeStart!();
+	now += 1;
+	prior = inspections;
+	await until(() => inspections > prior || f.db.work.workAttemptGet(result.opRef)?.settledAt != null);
+	expect(f.db.work.workAttemptGet(result.opRef)?.terminal).toBeNull();
+	now += 99;
+	prior = inspections;
+	await until(() => inspections > prior);
+	expect(f.db.work.workAttemptGet(result.opRef)?.settledAt).toBeNull();
+	now += 1;
+	await until(() => f.db.work.workAttemptGet(result.opRef)?.settledAt != null);
+	expect(f.db.work.workAttemptGet(result.opRef)?.terminal?.reasonCode).toBe("host_lost");
+	expect(f.notices).toHaveLength(1);
+});
+
+for (const stage of ["status", "inspect"] as const) {
+	for (const lifecycle of ["raw", "positioned"] as const) {
+		test(`native ${lifecycle} start during ${stage} restarts saved-receipt host-loss proof`, async () => {
+			let now = Date.now();
+			const f = await fixture({ now: () => now, hostLostGraceMs: 100 });
+			const result = await started(f, "a", origin);
+			await f.manager.stop();
+			const runtime = f.db.work.workAttemptGet(result.opRef)!;
+			const terminal = {
+				kind: "broker" as const,
+				observedAt: new Date(now).toISOString(),
+				reasonCode: "prompt_deadline_exceeded",
+				status: {
+					status: "failed" as const,
+					clientRef: result.opRef,
+					commandId: `command-${result.opRef}`,
+					turnId: `turn-${result.opRef}`,
+					startedAt: now,
+					terminalAt: now + 1,
+					receiptState: "missing" as const,
+					error: { code: "prompt_deadline_exceeded" },
+				},
+			};
+			f.db.transaction((tx) => f.db.work.workAttemptUpdate(tx, result.opRef, runtime.version, { terminal }));
+			const relay = scriptedRelay(() => ({ ok: true, result: {} }));
+			const runner = new TailRunner({ stream: relay.spawn, repo: f.directory });
+			f.port.attachTail = (input) => runner.attach(input);
+			Object.assign(f.port, { turnRunning: async () => true });
+			let unavailable = false;
+			let block = false;
+			let entered = false;
+			let holdNextStatus = false;
+			let freshEntered = false;
+			let inspections = 0;
+			const release = deferred<void>();
+			const releaseFresh = deferred<void>();
+			f.port.status = async (input) => {
+				if (!unavailable) return { operationRef: input.opRef, status: terminal.status, summaryCompleted: true };
+				if (holdNextStatus) {
+					freshEntered = true;
+					await releaseFresh.promise;
+				} else if (block && stage === "status") {
+					entered = true;
+					await release.promise;
+				}
+				throw sessionUnavailable();
+			};
+			f.port.liveness = async () => {
+				inspections++;
+				if (block && stage === "inspect") {
+					entered = true;
+					await release.promise;
+				}
+				return { live: false, disowned: false };
+			};
+			f.port.fetchWorkerOutput = async () => ({ status: "unavailable", code: "output_unavailable" });
+			try {
+				await f.restart();
+				await until(() => relay.streams.length > 0);
+				unavailable = true;
+				await until(() => inspections >= 2);
+				block = true;
+				now += 100;
+				await until(() => entered);
+				relay.streams[0]!.host(
+					lifecycle === "raw" ? { type: "agent_start" } : { type: "event", kind: "agent_start", payload: {} },
+				);
+				holdNextStatus = true;
+				release.resolve();
+				await until(() => freshEntered || f.db.work.workAttemptGet(result.opRef)?.settledAt != null);
+				expect(f.db.work.workAttemptGet(result.opRef)).toMatchObject({
+					terminal,
+					settledAt: null,
+					output: { reads: 0 },
+				});
+				expect(f.db.work.workAttemptGet(result.opRef)?.turnEndObservedAt).toBeUndefined();
+				expect(f.notices).toEqual([]);
+				// A pre-start probe must not seed a new grace after the await.
+				// Delay the first fresh status; its completion starts the new window.
+				now += 1000;
+				block = false;
+				holdNextStatus = false;
+				let prior = inspections;
+				releaseFresh.resolve();
+				await until(() => inspections > prior + 1 || f.db.work.workAttemptGet(result.opRef)?.settledAt != null);
+				expect(f.db.work.workAttemptGet(result.opRef)?.settledAt).toBeNull();
+				now += 99;
+				prior = inspections;
+				await until(() => inspections > prior);
+				expect(f.db.work.workAttemptGet(result.opRef)?.settledAt).toBeNull();
+				now += 1;
+				await until(() => f.db.work.workAttemptGet(result.opRef)?.settledAt != null);
+				expect(f.db.work.workAttemptGet(result.opRef)?.terminal).toEqual(terminal);
+				expect(f.notices).toHaveLength(1);
+				expect(f.port.sends).toHaveLength(1);
+				expect(f.port.resumes).toHaveLength(0);
+			} finally {
+				release.resolve();
+				releaseFresh.resolve();
+			}
+		});
+	}
+}
+
+test("#308 restart recovery classifies a router-disowned open attempt as host_lost", async () => {
+	const f = await fixture();
+	const result = await started(f);
+	await f.manager.stop();
+	f.port.status = async () => {
+		throw sessionUnavailable();
+	};
+	f.port.setSessionState(result.sessionId, { live: false });
+	await f.restart();
+	await until(() => f.db.work.workAttemptOpen().length === 0);
+	expect(f.db.work.workAttemptGet(result.opRef)?.terminal?.reasonCode).toBe("host_lost");
+	expect(f.job().state).toBe("attempt_ended");
+	expect(await f.lanes.retire("a", "operator")).toMatchObject({ retired: true });
+});
+
+test("#308 streamed turn frames advance lane activity past the attempt start", async () => {
+	let now = Date.now();
+	const f = await fixture({ now: () => now });
+	const result = await started(f);
+	const startedAt = f.db.bindings.workLaneRows()[0]!.last_activity_at!;
+	expect(startedAt).toBe(f.db.work.workAttemptGet(result.opRef)!.startedAt);
+	now += 5_000;
+	f.port.emitTool(result.sessionId, { toolName: "bash" });
+	await until(() => f.db.bindings.workLaneRows()[0]!.last_activity_at !== startedAt);
+	expect(f.db.bindings.workLaneRows()[0]!.last_activity_at).toBe(new Date(now).toISOString());
+	expect(f.job().attempts[0]?.endedAt).toBeUndefined();
+});
+
+test("transport failure ECONNRESET without errorStatus yields transport cause in lane notice", async () => {
+	const f = await fixture();
+	const result = await started(f, "a", origin);
+	f.port.status = async (input) => ({
+		operationRef: input.opRef,
+		status: { status: "failed", receiptState: "missing" },
+		summaryCompleted: true,
+	});
+	f.port.fetchWorkerOutput = async () => ({ status: "unavailable", code: "output_unavailable" });
+	f.port.fail(result.opRef, "private failure", { code: "sdk_failed" });
+	// Mock the transport failure
+	f.port.setFailedTransportCause(result.sessionId, {
+		kind: "transport",
+		nativeErrorCode: "ECONNRESET",
+		requestBytes: 1238792,
+		endpointClass: "custom",
+		retryMaxAttempts: 1,
+	});
+	await until(() => f.db.work.workAttemptOpen().length === 0);
+	const attempt = f.db.work.workAttemptGet(result.opRef);
+	expect(attempt?.terminal?.reasonCode).toBe("sdk_failed");
+	expect(attempt?.output?.transportCause).toEqual({
+		kind: "transport",
+		nativeErrorCode: "ECONNRESET",
+		requestBytes: 1238792,
+		endpointClass: "custom",
+		retryMaxAttempts: 1,
+	});
+	const notice = f.notices[0]?.text ?? "";
+	expect(notice).toContain("final_response_missing");
+	expect(notice).toContain("cause=transport");
+	expect(notice).toContain("ECONNRESET");
+	expect(notice).toContain("requestBytes=1238792");
+	expect(notice).toContain("retryMaxAttempts=1");
+	expect(notice).toContain("endpointClass=custom");
+});
+
+test("transport failure never leaks errorMessage secrets in lane notice", async () => {
+	const f = await fixture();
+	const result = await started(f, "a", origin);
+	f.port.status = async (input) => ({
+		operationRef: input.opRef,
+		status: { status: "failed", receiptState: "missing" },
+		summaryCompleted: true,
+	});
+	f.port.fetchWorkerOutput = async () => ({ status: "unavailable", code: "output_unavailable" });
+	f.port.fail(result.opRef, "private failure", { code: "sdk_failed" });
+	await until(() => f.db.work.workAttemptOpen().length === 0);
+	const attempt = f.db.work.workAttemptGet(result.opRef);
+	const notice = f.notices[0]?.text ?? "";
+	// Private error messages must never appear in lane notice
+	expect(notice).not.toContain("secret");
+	expect(notice).not.toContain("private");
+	expect(notice).not.toContain("authentication");
+});
+
+async function laneRepo(directory: string, branch: string, push: boolean) {
+	const env = {
+		...process.env,
+		GIT_AUTHOR_NAME: "t",
+		GIT_AUTHOR_EMAIL: "t@t",
+		GIT_COMMITTER_NAME: "t",
+		GIT_COMMITTER_EMAIL: "t@t",
+	};
+	const git = (cwd: string, ...args: string[]) => {
+		const run = Bun.spawnSync(["git", "-C", cwd, ...args], { env, stdout: "pipe", stderr: "pipe" });
+		if (run.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${run.stderr.toString()}`);
+		return run.stdout.toString().trim();
+	};
+	const remote = `${directory}-origin.git`;
+	cleanups.push(() => rm(remote, { recursive: true, force: true }));
+	git(directory, "init", "-q", "--bare", remote);
+	git(directory, "init", "-q", "-b", branch);
+	git(directory, "remote", "add", "origin", remote);
+	git(directory, "commit", "-q", "--allow-empty", "-m", "lane head");
+	if (push) git(directory, "push", "-q", "origin", branch);
+	return git(directory, "rev-parse", "HEAD");
+}
+
+type CheckStatusAnswer = Omit<CheckStatusSnapshot, "headSha"> & { readonly headSha?: string };
+
+function withHeadSha(
+	answer: CheckStatusAnswer | null | undefined,
+	cwd: string,
+): CheckStatusSnapshot | null | undefined {
+	if (answer === null || answer === undefined) return answer;
+	const headSha = answer.headSha ?? Bun.spawnSync(["git", "-C", cwd, "rev-parse", "HEAD"]).stdout.toString().trim();
+	return { ...answer, headSha };
+}
+
+function recordingCheckClient(answer: CheckStatusAnswer | null) {
+	const calls: Array<{ headSha: string; cwd: string }> = [];
+	const client: CheckStatusClient = {
+		async getCheckStatus(headSha, cwd) {
+			calls.push({ headSha, cwd });
+			return withHeadSha(answer, cwd);
+		},
+	};
+	return { calls, client };
+}
+
+async function settledReport(f: Awaited<ReturnType<typeof fixture>>, label = "completed") {
+	const result = await started(f, "a", origin);
+	f.port.complete(result.opRef, "done");
+	await until(() => f.notices.some((notice) => notice.text.includes(`[lane a] ${label}`)));
+	return f.notices.find((notice) => notice.text.includes(`[lane a] ${label}`))?.text ?? "";
+}
+
+test("#481 settled report of an unpushed lane carries its head and pushed=false when no PR is found", async () => {
+	const { calls, client } = recordingCheckClient(null);
+	const f = await fixture({ checkStatusClient: client, ownerTarget: () => origin });
+	const head = await laneRepo(f.directory, "fix/unpushed", false);
+	const text = await settledReport(f);
+	expect(text).toContain(`head=${head.slice(0, 12)}`);
+	expect(text).toContain("pushed=false");
+	expect(text).not.toContain("pr=");
+	expect(calls).toEqual([{ headSha: head, cwd: f.directory }]);
+});
+
+test("#481 settled report of a pushed lane without an open PR says pushed=true and no checks", async () => {
+	const { calls, client } = recordingCheckClient(null);
+	const f = await fixture({ checkStatusClient: client, ownerTarget: () => origin });
+	const head = await laneRepo(f.directory, "fix/no-pr", true);
+	const text = await settledReport(f);
+	expect(text).toContain(`head=${head.slice(0, 12)}`);
+	expect(text).toContain("pushed=true");
+	expect(text).not.toContain("checks=");
+	expect(calls).toEqual([{ headSha: head, cwd: f.directory }]);
+});
+
+test("#481 repo-backed bare clones detect pushed branches without remote-tracking refs", async () => {
+	const { bareRepo, cleanup } = await bareRepoFixture("bare-clone-push-check");
+	const { calls, client } = recordingCheckClient({ prNumber: 484, status: "green", failingChecks: [] });
+	try {
+		const f = await fixture({ checkStatusClient: client, ownerTarget: () => origin });
+		const name = "bare-push";
+		const result = await f.manager.start({ name, text: "work", repo: bareRepo });
+		if (!result.started) throw new Error("work did not start");
+		const job = f.job(name);
+		const branch = managedLaneBranchName(name);
+		const trackingRef = Bun.spawnSync(
+			["git", "-C", job.lane.repositoryPath!, "show-ref", "--verify", `refs/remotes/origin/${branch}`],
+			{ stdout: "pipe", stderr: "pipe" },
+		);
+		expect(trackingRef.exitCode).not.toBe(0);
+
+		const push = Bun.spawnSync(["git", "-C", job.lane.worktreePath, "push", "-u", "origin", branch], {
+			stdout: "pipe",
+			stderr: "pipe",
+		});
+		expect(push.exitCode).toBe(0);
+		const headSha = Bun.spawnSync(["git", "-C", job.lane.worktreePath, "rev-parse", "HEAD"]).stdout.toString().trim();
+
+		f.port.complete(result.opRef, "pushed");
+		await until(() => f.notices.some((notice) => notice.text.includes("[lane bare-push] completed")));
+		const report = f.notices.find((notice) => notice.text.includes("[lane bare-push] completed"))?.text ?? "";
+		expect(report).toContain("pushed=true");
+		expect(report).toContain("pr=484");
+		expect(report).toContain("checks=green");
+		expect(calls).toEqual([{ headSha, cwd: job.lane.worktreePath }]);
+	} finally {
+		await cleanup();
+	}
+});
+
+test("#481 a local checkout lane pushes to its configured origin push URL", async () => {
+	const { repoDir, bareRepo, cleanup } = await bareRepoFixture("checkout-push-target");
+	const { calls, client } = recordingCheckClient({ prNumber: 485, status: "green", failingChecks: [] });
+	const env = {
+		...process.env,
+		GIT_AUTHOR_NAME: "test",
+		GIT_AUTHOR_EMAIL: "test@test",
+		GIT_COMMITTER_NAME: "test",
+		GIT_COMMITTER_EMAIL: "test@test",
+	};
+	const git = (cwd: string, ...args: string[]) => {
+		const result = Bun.spawnSync(["git", "-C", cwd, ...args], { env, stdout: "pipe", stderr: "pipe" });
+		if (result.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr.toString()}`);
+		return result.stdout.toString().trim();
+	};
+	try {
+		const fetchUrl = "https://github.com/example/project.git";
+		git(repoDir, "remote", "add", "origin", fetchUrl);
+		git(repoDir, "remote", "set-url", "--push", "origin", bareRepo);
+
+		const f = await fixture({ checkStatusClient: client, ownerTarget: () => origin });
+		const name = "checkout-push";
+		const result = await f.manager.start({ name, text: "work", repo: repoDir });
+		if (!result.started) throw new Error("work did not start");
+		const job = f.job(name);
+		const branch = managedLaneBranchName(name);
+		expect(git(job.lane.worktreePath, "remote", "get-url", "origin")).toBe(fetchUrl);
+		expect(git(job.lane.worktreePath, "remote", "get-url", "--push", "origin")).toBe(bareRepo);
+		git(job.lane.worktreePath, "push", "-u", "origin", branch);
+		git(bareRepo, "show-ref", "--verify", `refs/heads/${branch}`);
+		const accidentalLocalPush = Bun.spawnSync(["git", "-C", repoDir, "show-ref", "--verify", `refs/heads/${branch}`], {
+			stdout: "pipe",
+			stderr: "pipe",
+		});
+		expect(accidentalLocalPush.exitCode).not.toBe(0);
+		const headSha = git(job.lane.worktreePath, "rev-parse", "HEAD");
+
+		f.port.complete(result.opRef, "pushed upstream");
+		await until(() => f.notices.some((notice) => notice.text.includes("[lane checkout-push] completed")));
+		const report = f.notices.find((notice) => notice.text.includes("[lane checkout-push] completed"))?.text ?? "";
+		expect(report).toContain("pushed=true");
+		expect(report).toContain("pr=485");
+		expect(report).toContain("checks=green");
+		expect(calls).toEqual([{ headSha, cwd: job.lane.worktreePath }]);
+	} finally {
+		await cleanup();
+	}
+});
+
+test("#550 local checkout lanes resolve relative origin fetch and push URLs against the source repository", async () => {
+	const { repoDir, bareRepo, cleanup } = await bareRepoFixture("relative-origin-url");
+	let pushRepo = await mkdtemp(join(tmpdir(), "relative-origin-push-"));
+	// Normalize path to resolve macOS /var -> /private/var symlink
+	pushRepo = await realpath(pushRepo);
+	const env = {
+		...process.env,
+		GIT_AUTHOR_NAME: "test",
+		GIT_AUTHOR_EMAIL: "test@test",
+		GIT_COMMITTER_NAME: "test",
+		GIT_COMMITTER_EMAIL: "test@test",
+	};
+	const git = (cwd: string, ...args: string[]) => {
+		const result = Bun.spawnSync(["git", "-C", cwd, ...args], { env, stdout: "pipe", stderr: "pipe" });
+		if (result.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr.toString()}`);
+		return result.stdout.toString().trim();
+	};
+	try {
+		Bun.spawnSync(["git", "init", "--bare", "-q", pushRepo], { env });
+		git(repoDir, "remote", "add", "origin", relative(repoDir, bareRepo));
+		git(repoDir, "remote", "set-url", "--push", "origin", relative(repoDir, pushRepo));
+		git(repoDir, "fetch", "origin");
+		const defaultBranch = git(repoDir, "branch", "--show-current");
+		const initialRemoteSha = git(repoDir, "rev-parse", `refs/remotes/origin/${defaultBranch}`);
+
+		const f = await fixture();
+		const name = "relative-remote";
+		const result = await f.manager.start({ name, text: "work", repo: repoDir });
+		if (!result.started) throw new Error("work did not start");
+		const worktreePath = f.job(name).lane.worktreePath;
+		const branch = managedLaneBranchName(name);
+		expect(git(worktreePath, "remote", "get-url", "origin")).toBe(bareRepo);
+		expect(git(worktreePath, "remote", "get-url", "--push", "origin")).toBe(pushRepo);
+		expect(git(worktreePath, "config", "--get", "remote.origin.fetch")).toBe("+refs/heads/*:refs/remotes/origin/*");
+		expect(git(worktreePath, "rev-parse", `refs/remotes/origin/${defaultBranch}`)).toBe(initialRemoteSha);
+		git(repoDir, "commit", "--allow-empty", "-m", "advance upstream");
+		const advancedSha = git(repoDir, "rev-parse", "HEAD");
+		git(repoDir, "push", bareRepo, `HEAD:refs/heads/${defaultBranch}`);
+		git(worktreePath, "fetch", "origin");
+		expect(git(worktreePath, "rev-parse", `refs/remotes/origin/${defaultBranch}`)).toBe(advancedSha);
+		git(worktreePath, "push", "-u", "origin", branch);
+		git(pushRepo, "show-ref", "--verify", `refs/heads/${branch}`);
+	} finally {
+		await cleanup();
+		await rm(pushRepo, { recursive: true, force: true });
+	}
+});
+
+test("#550 local checkout lanes preserve scp-like origin URLs", async () => {
+	const { repoDir, cleanup } = await bareRepoFixture("scp-origin-url");
+	const env = { ...process.env, GIT_AUTHOR_NAME: "test", GIT_AUTHOR_EMAIL: "test@test" };
+	const git = (cwd: string, ...args: string[]) => {
+		const result = Bun.spawnSync(["git", "-C", cwd, ...args], { env, stdout: "pipe", stderr: "pipe" });
+		if (result.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr.toString()}`);
+		return result.stdout.toString().trim();
+	};
+	try {
+		const fetchUrl = "git@github.com:example/project.git";
+		const pushUrl = "git@example.net:mirror/project.git";
+		git(repoDir, "remote", "add", "origin", fetchUrl);
+		git(repoDir, "remote", "set-url", "--push", "origin", pushUrl);
+
+		const f = await fixture();
+		const result = await f.manager.start({ name: "scp-origin", text: "work", repo: repoDir });
+		if (!result.started) throw new Error("work did not start");
+		const worktreePath = f.job("scp-origin").lane.worktreePath;
+		expect(git(worktreePath, "remote", "get-url", "origin")).toBe(fetchUrl);
+		expect(git(worktreePath, "remote", "get-url", "--push", "origin")).toBe(pushUrl);
+	} finally {
+		await cleanup();
+	}
+});
+
+test("#481 remote push probes are asynchronous and bounded", async () => {
+	const { bareRepo, cleanup } = await bareRepoFixture("bounded-remote-probe");
+	const { calls, client } = recordingCheckClient({ prNumber: 485, status: "red", failingChecks: ["lint"] });
+	const f = await fixture({ checkStatusClient: client, ownerTarget: () => origin });
+	let remoteRequests = 0;
+	const slowRemote = Bun.serve({
+		hostname: "127.0.0.1",
+		port: 0,
+		async fetch() {
+			remoteRequests++;
+			await Bun.sleep(250);
+			return new Response("remote unavailable", { status: 503 });
+		},
+	});
+	try {
+		const name = "slow-remote";
+		const result = await f.manager.start({ name, text: "work", repo: bareRepo });
+		if (!result.started) throw new Error("work did not start");
+		const setPushUrl = Bun.spawnSync(
+			[
+				"git",
+				"-C",
+				f.job(name).lane.worktreePath,
+				"remote",
+				"set-url",
+				"--push",
+				"origin",
+				`http://127.0.0.1:${slowRemote.port}/repo.git`,
+			],
+			{ stdout: "pipe", stderr: "pipe" },
+		);
+		expect(setPushUrl.exitCode).toBe(0);
+		let timerFired = false;
+		const timer = setTimeout(() => {
+			timerFired = true;
+		}, 50);
+		const start = Date.now();
+		f.port.complete(result.opRef, "remote probe");
+		const completionCallMs = Date.now() - start;
+		await Bun.sleep(100);
+		clearTimeout(timer);
+		expect(completionCallMs).toBeLessThan(100);
+		expect(timerFired).toBe(true);
+		await until(() => remoteRequests > 0);
+
+		await until(() => f.job(name).state === "awaiting_checks");
+		const report = f.notices.find((notice) => notice.text.includes("[lane slow-remote] attempt_ended"))?.text ?? "";
+		const headSha = Bun.spawnSync(["git", "-C", f.job(name).lane.worktreePath, "rev-parse", "HEAD"])
+			.stdout.toString()
+			.trim();
+		expect(report).toContain("pushed=unknown");
+		expect(report).toContain("pr=485");
+		expect(f.job(name).awaitingChecks?.headSha).toBe(headSha);
+		expect(calls.length).toBeGreaterThan(0);
+		expect(f.port.sends).toHaveLength(1);
+	} finally {
+		await slowRemote.stop(true);
+		await cleanup();
+	}
+});
+
+test("#481 settled report of a pushed lane with a red PR names the PR and failing checks", async () => {
+	const { client } = recordingCheckClient({ prNumber: 484, status: "red", failingChecks: ["lint", "test"] });
+	const f = await fixture({ checkStatusClient: client, ownerTarget: () => origin });
+	await laneRepo(f.directory, "fix/red", true);
+	const text = await settledReport(f, "attempt_ended");
+	expect(text).toContain("pushed=true");
+	expect(text).toContain("pr=484");
+	expect(text).toContain("checks=red(lint,test)");
+});
+
+test("#481 check rollup: latest named checks must all be terminal before settling", () => {
+	const run = (name: string, status: string, conclusion = "") => ({ __typename: "CheckRun", name, status, conclusion });
+	const headSha = "a".repeat(40);
+	expect(
+		classifyCheckRollup(1, headSha, [
+			run("lint", "COMPLETED", "FAILURE"),
+			run("lint", "COMPLETED", "FAILURE"),
+			run("test", "IN_PROGRESS"),
+		]),
+	).toEqual({ prNumber: 1, headSha, status: "pending", failingChecks: [] });
+	expect(
+		classifyCheckRollup(10, headSha, [
+			{ ...run("lint", "COMPLETED", "FAILURE"), startedAt: "2026-10-18T12:00:00Z" },
+			{ ...run("lint", "COMPLETED", "SUCCESS"), startedAt: "2026-10-18T12:01:00Z" },
+			run("test", "COMPLETED", "SUCCESS"),
+		]),
+	).toEqual({ prNumber: 10, headSha, status: "green", failingChecks: [] });
+	expect(
+		classifyCheckRollup(11, headSha, [
+			{ ...run("lint", "COMPLETED", "SUCCESS"), startedAt: "2026-10-18T12:00:00Z" },
+			{ ...run("lint", "COMPLETED", "FAILURE"), startedAt: "2026-10-18T12:01:00Z" },
+		]),
+	).toEqual({ prNumber: 11, headSha, status: "red", failingChecks: ["lint"] });
+	expect(
+		classifyCheckRollup(13, headSha, [
+			{
+				...run("ci", "COMPLETED", "FAILURE"),
+				checkSuite: { app: { id: "app-1" }, workflowRun: { workflow: { id: "workflow-1" } } },
+			},
+			{
+				...run("ci", "COMPLETED", "SUCCESS"),
+				checkSuite: { app: { id: "app-1" }, workflowRun: { workflow: { id: "workflow-2" } } },
+			},
+		]),
+	).toEqual({ prNumber: 13, headSha, status: "red", failingChecks: ["ci"] });
+	const sameNamedCheckRunAndStatus = [
+		{
+			...run("ci", "COMPLETED", "FAILURE"),
+			startedAt: "2026-10-18T12:00:00Z",
+			detailsUrl: "https://github.com/example/repo/actions/runs/104",
+		},
+		{
+			__typename: "StatusContext",
+			context: "ci",
+			state: "SUCCESS",
+			createdAt: "2026-10-18T12:01:00Z",
+		},
+	];
+	expect(classifyCheckRollup(12, headSha, sameNamedCheckRunAndStatus)).toEqual({
+		prNumber: 12,
+		headSha,
+		status: "red",
+		failingChecks: ["ci"],
+	});
+	expect(failedCheckLogTargets(sameNamedCheckRunAndStatus)).toEqual([{ runId: "104" }]);
+	expect(
+		failedCheckLogTargets([
+			{
+				...run("lint", "COMPLETED", "FAILURE"),
+				startedAt: "2026-10-18T12:00:00Z",
+				detailsUrl: "https://github.com/example/repo/actions/runs/100",
+			},
+			{
+				...run("lint", "COMPLETED", "FAILURE"),
+				startedAt: "2026-10-18T12:01:00Z",
+				detailsUrl: "https://github.com/example/repo/actions/runs/101",
+			},
+			{
+				...run("lint", "COMPLETED", "FAILURE"),
+				startedAt: "2026-10-18T12:02:00Z",
+				detailsUrl: "https://github.com/example/repo/actions/runs/102",
+			},
+			{
+				...run("lint", "COMPLETED", "FAILURE"),
+				startedAt: "2026-10-18T12:03:00Z",
+				detailsUrl: "https://github.com/example/repo/actions/runs/103",
+			},
+		]),
+	).toEqual([{ runId: "103" }]);
+	expect(classifyCheckRollup(2, headSha, [run("lint", "COMPLETED", "SUCCESS"), run("test", "QUEUED")]).status).toBe(
+		"pending",
+	);
+	expect(classifyCheckRollup(3, headSha, []).status).toBe("pending");
+	expect(
+		classifyCheckRollup(4, headSha, [
+			run("lint", "COMPLETED", "SUCCESS"),
+			{ __typename: "StatusContext", context: "ci/x", state: "SUCCESS" },
+		]).status,
+	).toBe("green");
+	expect(
+		classifyCheckRollup(5, headSha, [{ __typename: "StatusContext", context: "ci/x", state: "ERROR" }]).failingChecks,
+	).toEqual(["ci/x"]);
+	expect(classifyCheckRollup(6, headSha, [run("lint", "COMPLETED", "STALE")]).status).toBe("pending");
+	expect(classifyCheckRollup(7, headSha, [run("lint", "COMPLETED", "UNKNOWN")]).status).toBe("pending");
+	for (const conclusion of ["NEUTRAL", "SKIPPED"])
+		expect(classifyCheckRollup(9, headSha, [run("optional", "COMPLETED", conclusion)]).status).toBe("green");
+	expect(
+		failedCheckLogTargets([
+			{
+				status: "COMPLETED",
+				conclusion: "FAILURE",
+				detailsUrl: "https://github.com/example/repo/actions/runs/123/job/456",
+			},
+			{
+				status: "COMPLETED",
+				conclusion: "FAILURE",
+				detailsUrl: "https://github.com/example/repo/actions/runs/123junk",
+			},
+		]),
+	).toEqual([{ runId: "123", jobId: "456" }]);
+	expect(() => classifyCheckRollup(8, "invalid", [])).toThrow("PR head SHA is invalid");
+});
+
+async function writeGhCheckStub(
+	ghPath: string,
+	associated: readonly object[],
+	details: {
+		readonly number: number;
+		readonly headRefOid: string;
+		readonly state?: string;
+		readonly mergedAt?: string | null;
+		readonly statusCheckRollup?: readonly object[];
+		readonly hasNextPage?: boolean;
+	},
+	argsPath = `${ghPath}.args`,
+	branchCandidates: readonly object[] = [],
+): Promise<void> {
+	const script = [
+		"#!/bin/sh",
+		`if [ "$1" = api ] && [ "$2" = graphql ]; then printf 'api graphql\\n' >> ${JSON.stringify(argsPath)}; printf '%s' ${JSON.stringify(
+			JSON.stringify({
+				data: {
+					repository: {
+						pullRequest: {
+							...details,
+							state: details.state ?? "OPEN",
+							statusCheckRollup: {
+								contexts: {
+									nodes: details.statusCheckRollup ?? [],
+									pageInfo: { hasNextPage: details.hasNextPage ?? false },
+								},
+							},
+						},
+					},
+				},
+			}),
+		)}; elif [ "$1" = api ]; then printf '%s\\n' "$*" >> ${JSON.stringify(argsPath)}; if [ "$2" = "repos/{owner}/{repo}/pulls" ]; then printf '%s' ${JSON.stringify(JSON.stringify(branchCandidates))}; else printf '%s' ${JSON.stringify(JSON.stringify(associated))}; fi; fi`,
+		"",
+	].join("\n");
+	await writeFile(ghPath, script);
+	await chmod(ghPath, 0o755);
+}
+
+test("#628 resolves an exact pushed head even when its PR uses a different branch", async () => {
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-gh-checks-"));
+	cleanups.push(() => rm(directory, { recursive: true, force: true }));
+	const argsPath = join(directory, "args.txt");
+	const headSha = "a".repeat(40);
+	const ghPath = join(directory, "gh");
+	await writeGhCheckStub(
+		ghPath,
+		[
+			{
+				number: 626,
+				state: "open",
+				merged_at: null,
+				updated_at: "2026-10-19T04:00:00Z",
+				head: { ref: "feature/thread-shutup", sha: headSha },
+			},
+		],
+		{
+			number: 626,
+			headRefOid: headSha,
+			state: "OPEN",
+			mergedAt: null,
+			statusCheckRollup: [{ name: "lint", status: "COMPLETED", conclusion: "FAILURE" }],
+		},
+		argsPath,
+	);
+
+	const snapshot = await ghCheckStatusClient(1_000, ghPath).getCheckStatus(
+		headSha,
+		directory,
+		undefined,
+		"work/67772d69737375652d363235",
+	);
+	expect(snapshot).toMatchObject({
+		prNumber: 626,
+		headSha,
+		status: "red",
+		failingChecks: ["lint"],
+		prState: "open",
+		merged: false,
+	});
+	expect((await readFile(argsPath, "utf8")).trim().split("\n").sort()).toEqual(
+		[
+			`api repos/{owner}/{repo}/commits/${headSha}/pulls -X GET -F per_page=100`,
+			"api repos/{owner}/{repo}/pulls -X GET -F head={owner}:work/67772d69737375652d363235 -F state=all -F per_page=100",
+			"api graphql",
+		].sort(),
+	);
+});
+
+test("#628 re-queries the persisted PR directly after a head-branch PR closes", async () => {
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-gh-checks-"));
+	cleanups.push(() => rm(directory, { recursive: true, force: true }));
+	const argsPath = join(directory, "args.txt");
+	const headSha = "e".repeat(40);
+	const ghPath = join(directory, "gh");
+	await writeGhCheckStub(
+		ghPath,
+		[],
+		{ number: 631, headRefOid: headSha, state: "CLOSED", mergedAt: null, statusCheckRollup: [] },
+		argsPath,
+	);
+
+	const snapshot = await ghCheckStatusClient(1_000, ghPath).getCheckStatus(headSha, directory, 631, "work/lane");
+	expect(snapshot).toMatchObject({ prNumber: 631, headSha, prState: "closed", merged: false });
+	expect((await readFile(argsPath, "utf8")).trim().split("\n")).toEqual(["api graphql"]);
+});
+
+test("#595 GH check lookup keeps the lane branch as a SHA-checked PR candidate", async () => {
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-gh-checks-"));
+	cleanups.push(() => rm(directory, { recursive: true, force: true }));
+	const headSha = "b".repeat(40);
+	const ghPath = join(directory, "gh");
+	await writeGhCheckStub(
+		ghPath,
+		[],
+		{
+			number: 630,
+			headRefOid: headSha,
+			state: "OPEN",
+			mergedAt: null,
+			statusCheckRollup: [{ name: "ci", status: "IN_PROGRESS" }],
+		},
+		undefined,
+		[
+			{
+				number: 630,
+				head: { ref: "work/lane", sha: headSha },
+				state: "open",
+				merged_at: null,
+				updated_at: "2026-10-19T04:00:00Z",
+			},
+		],
+	);
+
+	const snapshot = await ghCheckStatusClient(1_000, ghPath).getCheckStatus(headSha, directory, undefined, "work/lane");
+	expect(snapshot).toMatchObject({ prNumber: 630, headSha, status: "pending", prState: "open", merged: false });
+});
+
+test("#595 GH check lookup chooses the lane-branch candidate deterministically for a shared head SHA", async () => {
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-gh-checks-"));
+	cleanups.push(() => rm(directory, { recursive: true, force: true }));
+	const headSha = "c".repeat(40);
+	const ghPath = join(directory, "gh");
+	await writeGhCheckStub(
+		ghPath,
+		[
+			{
+				number: 571,
+				state: "open",
+				updated_at: "2026-10-19T04:02:00Z",
+				head: { ref: "feature/other", sha: headSha },
+			},
+			{
+				number: 572,
+				state: "open",
+				updated_at: "2026-10-19T04:01:00Z",
+				head: { ref: "work/lane", sha: headSha },
+			},
+			{
+				number: 569,
+				state: "closed",
+				merged_at: null,
+				head: { ref: "work/lane", sha: headSha },
+			},
+		],
+		{
+			number: 572,
+			headRefOid: headSha,
+			state: "OPEN",
+			mergedAt: null,
+			statusCheckRollup: [{ name: "ci", status: "IN_PROGRESS" }],
+		},
+	);
+
+	const snapshot = await ghCheckStatusClient(1_000, ghPath).getCheckStatus(headSha, directory, undefined, "work/lane");
+	expect(snapshot).toMatchObject({ prNumber: 572, headSha, status: "pending", prState: "open", merged: false });
+});
+
+test("#595 GH check lookup breaks an exact-head PR tie by newest update then number", async () => {
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-gh-checks-"));
+	cleanups.push(() => rm(directory, { recursive: true, force: true }));
+	const headSha = "d".repeat(40);
+	const ghPath = join(directory, "gh");
+	await writeGhCheckStub(
+		ghPath,
+		[
+			{ number: 580, state: "open", updated_at: "2026-10-19T04:00:00Z", head: { ref: "feature/older", sha: headSha } },
+			{ number: 581, state: "open", updated_at: "2026-10-19T04:02:00Z", head: { ref: "feature/newer", sha: headSha } },
+			{ number: 579, state: "open", updated_at: "2026-10-19T04:02:00Z", head: { ref: "feature/tied", sha: headSha } },
+		],
+		{
+			number: 579,
+			headRefOid: headSha,
+			state: "OPEN",
+			mergedAt: null,
+			statusCheckRollup: [{ name: "ci", status: "IN_PROGRESS" }],
+		},
+	);
+
+	const snapshot = await ghCheckStatusClient(1_000, ghPath).getCheckStatus(headSha, directory, undefined, "work/lane");
+	expect(snapshot).toMatchObject({ prNumber: 579, headSha, status: "pending", prState: "open", merged: false });
+});
+
+test("#595 GH check lookup preserves the persisted PR over another open duplicate", async () => {
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-gh-checks-"));
+	cleanups.push(() => rm(directory, { recursive: true, force: true }));
+	const headSha = "e".repeat(40);
+	const ghPath = join(directory, "gh");
+	await writeGhCheckStub(
+		ghPath,
+		[
+			{ number: 574, state: "open", head: { ref: "work/lane", sha: headSha } },
+			{
+				number: 575,
+				state: "closed",
+				merged_at: "2026-10-14T12:00:00Z",
+				head: { ref: "feature/closed", sha: headSha },
+			},
+		],
+		{
+			number: 575,
+			headRefOid: headSha,
+			state: "CLOSED",
+			mergedAt: "2026-10-14T12:00:00Z",
+			statusCheckRollup: [{ name: "ci", status: "COMPLETED", conclusion: "SUCCESS" }],
+		},
+	);
+
+	const snapshot = await ghCheckStatusClient(1_000, ghPath).getCheckStatus(headSha, directory, 575);
+	expect(snapshot).toMatchObject({
+		prNumber: 575,
+		headSha,
+		status: "green",
+		prState: "closed",
+		merged: true,
+	});
+});
+
+test("#595 GH check lookup treats a full result page as ambiguous, with or without a match", async () => {
+	const directory = await mkdtemp(join(tmpdir(), "seoyu-gh-checks-"));
+	cleanups.push(() => rm(directory, { recursive: true, force: true }));
+	const headSha = "f".repeat(40);
+	const ghPath = join(directory, "gh");
+	const client = ghCheckStatusClient(1_000, ghPath);
+	const prResults = (count: number, includeExactHead = false) =>
+		Array.from({ length: count }, (_, index) => ({
+			number: index + 1,
+			state: "closed",
+			head: {
+				ref: `old/${index + 1}`,
+				sha: includeExactHead && index === 0 ? headSha : (index + 1).toString(16).padStart(40, "0"),
+			},
+		}));
+	const lookup = async (count: number, includeExactHead = false) => {
+		await writeGhCheckStub(ghPath, prResults(count, includeExactHead), { number: 1, headRefOid: headSha });
+		return client.getCheckStatus(headSha, directory);
+	};
+
+	expect(await lookup(99)).toBeNull();
+	expect(await lookup(100)).toBeUndefined();
+	expect(await lookup(100, true)).toBeUndefined();
+});
+
+/** A check client whose answer the test changes between polls. */
+function scriptedChecks(initial: CheckStatusAnswer | null | undefined) {
+	let answer = initial;
+	const calls: Array<{ headSha: string; cwd: string }> = [];
+	const requestedPrNumbers: Array<number | undefined> = [];
+	const client: CheckStatusClient = {
+		async getCheckStatus(headSha, cwd, prNumber) {
+			calls.push({ headSha, cwd });
+			requestedPrNumbers.push(prNumber);
+			return withHeadSha(answer, cwd);
+		},
+	};
+	return {
+		client,
+		calls,
+		requestedPrNumbers,
+		set(next: CheckStatusAnswer | null | undefined) {
+			answer = next;
+		},
+	};
+}
+
+/** Starts lane `a` on a pushed branch and completes its attempt into awaiting_checks. */
+async function awaitingLane(f: Awaited<ReturnType<typeof fixture>>, branch: string, name = "a", cwd = f.directory) {
+	const head = await laneRepo(cwd, branch, true);
+	const result = await started(f, name, origin);
+	f.port.complete(result.opRef, "done");
+	await until(() => f.job(name).state === "awaiting_checks");
+	return { head, sessionId: result.sessionId };
+}
+
+/** Runs recovery passes (each ends with one awaiting_checks poll) until `predicate` holds. */
+async function pollUntil(f: Awaited<ReturnType<typeof fixture>>, predicate: () => boolean): Promise<void> {
+	for (let i = 0; i < 200 && !predicate(); i++) {
+		await f.manager.recover();
+		await Bun.sleep(5);
+	}
+	expect(predicate()).toBe(true);
+}
+
+/** Runs `passes` complete recovery passes. */
+async function pollTimes(f: Awaited<ReturnType<typeof fixture>>, passes: number): Promise<void> {
+	for (let i = 0; i < passes; i++) {
+		await f.manager.recover();
+		await f.manager.recover();
+	}
+}
+
+function checksNotice(f: Awaited<ReturnType<typeof fixture>>, lead: string): string | undefined {
+	return f.notices.find((notice) => notice.text.startsWith(lead))?.text;
+}
+
+test("#481 a lane with pending PR checks reports an unfinished attempt and waits with its PR and head recorded", async () => {
+	const checks = scriptedChecks({ prNumber: 485, status: "pending", failingChecks: [] });
+	const f = await fixture({ checkStatusClient: checks.client, ownerTarget: () => origin });
+	const { head } = await awaitingLane(f, "fix/pending");
+	const job = f.job();
+	expect(job.awaitingChecks).toMatchObject({ prNumber: 485, headSha: head, retries: 0 });
+	const notice = checksNotice(f, "[lane a] attempt_ended");
+	expect(notice).toContain(`head=${head.slice(0, 12)}`);
+	expect(notice).toContain("pr=485");
+	expect(notice).toContain("checks=pending");
+});
+
+test("#481 multiple awaiting lanes poll GitHub concurrently", async () => {
+	let measure = false;
+	let active = 0;
+	let maximumActive = 0;
+	const client: CheckStatusClient = {
+		async getCheckStatus(headSha, cwd) {
+			if (measure) {
+				active++;
+				maximumActive = Math.max(maximumActive, active);
+				await Bun.sleep(50);
+				active--;
+			}
+			return {
+				prNumber: cwd.endsWith("second-repo") ? 502 : 501,
+				headSha,
+				status: "pending",
+				failingChecks: [],
+			};
+		},
+	};
+	const f = await fixture({ checkStatusClient: client, ownerTarget: () => origin });
+	const secondRepo = join(f.directory, "second-repo");
+	await mkdir(secondRepo);
+	await awaitingLane(f, "fix/concurrent-first", "a");
+	await awaitingLane(f, "fix/concurrent-second", "b", secondRepo);
+	measure = true;
+	await f.manager.recover();
+	expect(maximumActive).toBe(2);
+});
+
+test("#481 a temporary initial PR lookup failure stays durable until the PR is discovered", async () => {
+	const checks = scriptedChecks(undefined);
+	const f = await fixture({ checkStatusClient: checks.client, ownerTarget: () => origin });
+	const head = await laneRepo(f.directory, "fix/pr-appears-later", true);
+	const result = await started(f, "a", origin);
+	f.port.complete(result.opRef, "done");
+	await until(() => f.job().state === "awaiting_checks");
+	const since = f.job().awaitingChecks?.since;
+	expect(f.job().awaitingChecks).toMatchObject({ prNumber: null, headSha: head, retries: 0 });
+	checks.set({ prNumber: 497, status: "pending", failingChecks: [] });
+	await pollUntil(f, () => f.job().awaitingChecks?.prNumber === 497);
+	expect(f.job().state).toBe("awaiting_checks");
+	expect(f.job().awaitingChecks?.since).toBe(since);
+	expect(checks.calls.some((call) => call.headSha === head)).toBe(true);
+});
+
+test("#595 an initially unknown PR is found from the lane head and terminal-green checks settle on the first poll", async () => {
+	const checks = scriptedChecks(undefined);
+	const f = await fixture({ checkStatusClient: checks.client, ownerTarget: () => origin });
+	const { head } = await awaitingLane(f, "fix/review-only-head-lookup");
+	expect(f.job().awaitingChecks).toMatchObject({ prNumber: null, headSha: head });
+	checks.set({ prNumber: 595, headSha: head, status: "green", failingChecks: [] });
+	await pollUntil(f, () => f.job().state !== "awaiting_checks");
+	expect(f.job().state).toBe("done");
+	expect(f.job().awaitingChecks).toBeUndefined();
+	expect(checks.calls.at(-1)).toEqual({ headSha: head, cwd: f.job().lane.worktreePath });
+	expect(checksNotice(f, "[lane a] checks passed")).toContain(`head=${head.slice(0, 12)} pr=595 checks=green`);
+});
+
+test("#595 an exact PR head settles checks when its ref is not the worktree's local branch", async () => {
+	const checks = scriptedChecks({ prNumber: 599, status: "pending", failingChecks: [], prState: "open" });
+	const f = await fixture({ checkStatusClient: checks.client, ownerTarget: () => origin });
+	const head = await laneRepo(f.directory, "review/fork-head", false);
+	const result = await started(f, "a", origin);
+	f.port.complete(result.opRef, "review-only branch");
+	await until(() => f.job().state === "awaiting_checks");
+	expect(f.job().awaitingChecks).toMatchObject({ prNumber: 599, headSha: head });
+
+	checks.set({ prNumber: 599, headSha: head, status: "red", failingChecks: ["lint"], prState: "open" });
+	await pollUntil(f, () => f.port.sends.length === 2);
+	expect(f.job().awaitingChecks).toMatchObject({ prNumber: 599, retries: 1 });
+	checks.set({ prNumber: 599, headSha: head, status: "green", failingChecks: [], prState: "open" });
+	const repair = f.port.sends[1];
+	if (!repair) throw new Error("red checks did not start a repair attempt");
+	f.port.complete(repair.opRef, "checks fixed");
+	await until(() => f.job().state === "done");
+	expect(f.job().state).toBe("done");
+	expect(f.job().awaitingChecks).toBeUndefined();
+});
+
+test("#628 a successful no-PR lookup waits for the existing timeout, then permits resume", async () => {
+	let now = Date.parse("2026-10-19T00:00:00.000Z");
+	const checks = scriptedChecks(undefined);
+	const f = await fixture({ now: () => now, checkStatusClient: checks.client, ownerTarget: () => origin });
+	const { head } = await awaitingLane(f, "fix/review-without-pr");
+	expect(f.job().awaitingChecks).toMatchObject({ prNumber: null, headSha: head });
+	checks.set(null);
+	await pollTimes(f, 2);
+	expect(f.job().state).toBe("awaiting_checks");
+	now += 3_600_000 - 1;
+	await pollTimes(f, 2);
+	expect(f.job().state).toBe("awaiting_checks");
+	now++;
+	await pollUntil(f, () => f.job().state !== "awaiting_checks");
+	expect(f.job().state).toBe("attempt_ended");
+	expect(f.job().awaitingChecks).toBeUndefined();
+	expect(f.job().escalations.at(-1)).toContain("awaiting_checks ended: timeout after 60m");
+	expect(checksNotice(f, "[lane a] attempt_ended: awaiting_checks timeout")).toContain("pr=unknown");
+	const resumed = await f.manager.start({ name: "a", text: "continue after no-PR timeout", cwd: f.directory });
+	expect(resumed).toMatchObject({ started: true });
+});
+
+test("#481 awaiting_checks rejects a new external attempt while checks are pending", async () => {
+	const checks = scriptedChecks({ prNumber: 488, status: "pending", failingChecks: [] });
+	const f = await fixture({ checkStatusClient: checks.client, ownerTarget: () => origin });
+	await awaitingLane(f, "fix/reject-start-during-checks");
+	const held = await f.manager.start({ name: "a", text: "skip the check wait", cwd: f.directory });
+	expect(held).toMatchObject({ started: false, held: true, state: "awaiting_checks" });
+	expect(f.port.sends).toHaveLength(1);
+	checks.set({ prNumber: 488, status: "green", failingChecks: [] });
+	await pollUntil(f, () => f.job().state === "done");
+	const afterDone = await f.manager.start({ name: "a", text: "reopen completed work", cwd: f.directory });
+	expect(afterDone).toMatchObject({ started: false, held: true, state: "done" });
+	expect(f.port.sends).toHaveLength(1);
+});
+
+test("#481 a lane whose PR is already red at settle starts the bounded repair cycle", async () => {
+	const checks = scriptedChecks({ prNumber: 486, status: "red", failingChecks: ["test"] });
+	const f = await fixture({ checkStatusClient: checks.client, ownerTarget: () => origin });
+	await laneRepo(f.directory, "fix/red-pr", true);
+	const result = await started(f, "a", origin);
+	f.port.complete(result.opRef, "done");
+	await until(() => f.job().state === "awaiting_checks");
+	await pollUntil(f, () => f.port.sends.length === 2);
+	expect(f.job().state).toBe("running");
+	expect(f.job().awaitingChecks?.retries).toBe(1);
+	expect(f.port.sends[1]?.text).toContain("test");
+	expect(checksNotice(f, "[lane a] completed")).toBeUndefined();
+	expect(checksNotice(f, "[lane a] attempt_ended")).toContain("checks=red(test)");
+});
+
+test("#481 a lane whose HEAD is unpushed never waits for checks", async () => {
+	const checks = scriptedChecks(null);
+	const f = await fixture({ checkStatusClient: checks.client, ownerTarget: () => origin });
+	const head = await laneRepo(f.directory, "fix/unpushed-head", false);
+	const result = await started(f, "a", origin);
+	f.port.complete(result.opRef, "done");
+	await until(() => checksNotice(f, "[lane a] completed") !== undefined);
+	expect(f.job().state).toBe("attempt_ended");
+	expect(checksNotice(f, "[lane a] completed")).toContain("pushed=false");
+	expect(checks.calls).toEqual([{ headSha: head, cwd: f.directory }]);
+});
+
+test("#481 a failed PR lookup does not park a commit known to be unpushed", async () => {
+	const checks = scriptedChecks(undefined);
+	const f = await fixture({ checkStatusClient: checks.client, ownerTarget: () => origin });
+	const head = await laneRepo(f.directory, "fix/unpushed-lookup-failed", false);
+	const result = await started(f, "a", origin);
+	f.port.complete(result.opRef, "done");
+	await until(() => checksNotice(f, "[lane a] attempt_ended") !== undefined);
+	expect(f.job().state).toBe("attempt_ended");
+	expect(f.job().awaitingChecks).toBeUndefined();
+	expect(checksNotice(f, "[lane a] attempt_ended")).toContain("pushed=false");
+	expect(checks.calls).toEqual([{ headSha: head, cwd: f.directory }]);
+});
+
+test("#481 a detached checkout is not parked when no PR lookup can be attempted", async () => {
+	const checks = scriptedChecks(undefined);
+	const f = await fixture({ checkStatusClient: checks.client, ownerTarget: () => origin });
+	await laneRepo(f.directory, "fix/detached-head", true);
+	const result = await started(f, "a", origin);
+	const worktreePath = f.job().lane.worktreePath;
+	const checkout = Bun.spawnSync(["git", "-C", worktreePath, "checkout", "--detach", "HEAD"], {
+		stdout: "pipe",
+		stderr: "pipe",
+	});
+	expect(checkout.exitCode).toBe(0);
+	f.port.complete(result.opRef, "done");
+	await until(() => checksNotice(f, "[lane a] attempt_ended") !== undefined);
+	expect(f.job().state).toBe("attempt_ended");
+	expect(f.job().awaitingChecks).toBeUndefined();
+	expect(checks.calls).toEqual([]);
+});
+
+test("#595 completed lane with already-green remote-head checks settles without parking", async () => {
+	const checks = scriptedChecks({ prNumber: 496, status: "green", failingChecks: [], prState: "open" });
+	const f = await fixture({ checkStatusClient: checks.client, ownerTarget: () => origin });
+	const head = await laneRepo(f.directory, "fix/already-green", true);
+	const result = await started(f, "a", origin);
+	f.port.complete(result.opRef, "reviewed PR");
+	await until(() => f.job().state === "done");
+	expect(f.job().state).toBe("done");
+	expect(f.job().awaitingChecks).toBeUndefined();
+	expect(checksNotice(f, "[lane a] completed")).toContain(
+		`head=${head.slice(0, 12)} pushed=true remoteHead=${head.slice(0, 12)} pr=496 checks=green`,
+	);
+	expect(checks.calls).toEqual([{ headSha: head, cwd: f.directory }]);
+});
+
+test("#595 a green fast path cannot settle a different PR than the persisted checks cycle", async () => {
+	const checks = scriptedChecks({ prNumber: 596, status: "pending", failingChecks: [] });
+	const f = await fixture({ checkStatusClient: checks.client, ownerTarget: () => origin });
+	await awaitingLane(f, "fix/fast-path-pr-mismatch");
+	checks.set({ prNumber: 596, status: "red", failingChecks: ["lint"], prState: "open" });
+	await pollUntil(f, () => f.port.sends.length === 2);
+	expect(f.job().awaitingChecks?.prNumber).toBe(596);
+	checks.set({ prNumber: 597, status: "green", failingChecks: [], prState: "open" });
+	const repair = f.port.sends[1];
+	if (!repair) throw new Error("red checks did not start a repair attempt");
+	const noticesBefore = f.notices.length;
+	f.port.complete(repair.opRef, "finished repair");
+	await until(() => f.notices.length > noticesBefore);
+	expect(f.job().state).toBe("awaiting_checks");
+
+	await pollUntil(f, () => f.job().state !== "awaiting_checks");
+	expect(f.job().state).toBe("attempt_ended");
+	expect(checks.requestedPrNumbers.at(-1)).toBe(596);
+	expect(f.job().escalations.at(-1)).toContain("awaiting_checks ended: pr_closed pr=596");
+	const resumed = await f.manager.start({ name: "a", text: "resume after PR changed", cwd: f.directory });
+	expect(resumed).toMatchObject({ started: true });
+});
+
+test("#595 green checks on a closed, unmerged PR leave the lane resumable", async () => {
+	const checks = scriptedChecks({
+		prNumber: 598,
+		status: "green",
+		failingChecks: [],
+		prState: "closed",
+		merged: false,
+	});
+	const f = await fixture({ checkStatusClient: checks.client, ownerTarget: () => origin });
+	await laneRepo(f.directory, "fix/closed-unmerged-green", true);
+	const result = await started(f, "a", origin);
+	f.port.complete(result.opRef, "closed PR must not finalize lane");
+	await until(() => f.notices.some((notice) => notice.text.includes("[lane a] completed")));
+	expect(f.job().state).toBe("awaiting_checks");
+
+	await pollUntil(f, () => f.job().state !== "awaiting_checks");
+	expect(f.job().state).toBe("attempt_ended");
+	expect(f.job().escalations.at(-1)).toContain("awaiting_checks ended: pr_closed pr=598");
+	const resumed = await f.manager.start({ name: "a", text: "resume closed-PR work", cwd: f.directory });
+	expect(resumed).toMatchObject({ started: true });
+});
+
+test("#481 awaiting_checks: green checks settle the lane done and report the pass", async () => {
+	const checks = scriptedChecks({ prNumber: 487, status: "pending", failingChecks: [] });
+	const f = await fixture({ checkStatusClient: checks.client, ownerTarget: () => origin });
+	await awaitingLane(f, "fix/pending-to-green");
+	checks.set({ prNumber: 487, status: "green", failingChecks: [] });
+	await pollUntil(f, () => f.job().state !== "awaiting_checks");
+	expect(f.job().state).toBe("done");
+	expect(f.job().awaitingChecks).toBeUndefined();
+	expect(checksNotice(f, "[lane a] checks passed")).toContain("pr=487 checks=green");
+});
+
+test("#481 awaiting_checks: red checks re-steer the lane session with the failing check names and persist retry 1", async () => {
+	const checks = scriptedChecks({ prNumber: 490, status: "pending", failingChecks: [] });
+	const f = await fixture({ checkStatusClient: checks.client, ownerTarget: () => origin });
+	const { sessionId } = await awaitingLane(f, "fix/red-resteer");
+	const since = f.job().awaitingChecks?.since;
+	expect(f.port.sends).toHaveLength(1);
+	checks.set({
+		prNumber: 490,
+		status: "red",
+		failingChecks: ["unit-test", "lint-check"],
+		failureLogTail: "FAILED unit-test: expected 2, received 1",
+	});
+	await pollUntil(f, () => f.port.sends.length === 2);
+	const steer = f.port.sends[1];
+	expect(steer.sessionId).toBe(sessionId);
+	expect(steer.text).toContain("PR #490 checks failed");
+	expect(steer.text).toContain("unit-test, lint-check");
+	expect(steer.text).toContain("Failed log tail:\nFAILED unit-test: expected 2, received 1");
+	const job = parseLaneJobRecord(f.db.work.laneJobJson(laneJobIdentity("a").jobId)!);
+	expect(job.awaitingChecks?.retries).toBe(1);
+	expect(job.state).toBe("running");
+	expect(job.attempts.at(-1)?.opRef).toBe(steer.opRef);
+	checks.set({ prNumber: 490, status: "pending", failingChecks: [] });
+	f.port.complete(steer.opRef, "tried a fix");
+	await until(() => f.job().state === "awaiting_checks");
+	expect(f.job().awaitingChecks?.since).toBe(since);
+	expect(f.job().awaitingChecks?.retries).toBe(1);
+});
+
+test("#481 force-retiring a dead red-check retry clears its old checks cycle", async () => {
+	const checks = scriptedChecks({ prNumber: 498, status: "pending", failingChecks: [] });
+	const f = await fixture({ checkStatusClient: checks.client, ownerTarget: () => origin });
+	const { sessionId } = await awaitingLane(f, "fix/retire-red-retry");
+	checks.set({ prNumber: 498, status: "red", failingChecks: ["unit-test"] });
+	await pollUntil(f, () => f.port.sends.length === 2);
+	expect(f.job().awaitingChecks?.retries).toBe(1);
+	f.port.setSessionState(sessionId, { live: false });
+	expect(await f.lanes.retireAllDead()).toEqual({ count: 1, names: ["a"] });
+	expect(f.job().state).toBe("attempt_ended");
+	expect(f.job().awaitingChecks).toBeUndefined();
+	expect(checksNotice(f, "[lane a] completed")).toBeUndefined();
+	expect(checksNotice(f, "[lane a] attempt_ended")).toContain("pr=498 checks=pending");
+});
+
+test("retiring a lane awaiting checks ends its checks cycle so red checks cannot re-steer it", async () => {
+	const checks = scriptedChecks({ prNumber: 7385, status: "pending", failingChecks: [] });
+	const f = await fixture({ checkStatusClient: checks.client, ownerTarget: () => origin });
+	await awaitingLane(f, "fix/retire-awaiting-red");
+	expect(f.job().state).toBe("awaiting_checks");
+	expect(await f.lanes.retire("a", "operator")).toMatchObject({ retired: true });
+	expect(f.job().state).toBe("attempt_ended");
+	expect(f.job().awaitingChecks).toBeUndefined();
+	await until(() => f.notices.length === 2);
+	expect(f.notices[1]?.text).toContain("awaiting_checks lane retired before checks settled");
+	checks.set({ prNumber: 7385, status: "red", failingChecks: ["unit-test"] });
+	await pollTimes(f, 3);
+	expect(f.port.sends).toHaveLength(1);
+});
+
+test("a retirement whose session.close fails on a live session keeps the checks cycle monitored", async () => {
+	const checks = scriptedChecks({ prNumber: 7386, status: "pending", failingChecks: [] });
+	const f = await fixture({ checkStatusClient: checks.client, ownerTarget: () => origin });
+	const { sessionId } = await awaitingLane(f, "fix/retire-close-fails");
+	f.port.setSessionState(sessionId, { live: true });
+	f.port.close = async () => {
+		throw new Error("broker unavailable");
+	};
+	expect(await f.lanes.retire("a", "operator")).toMatchObject({ retired: false });
+	expect(f.job().state).toBe("awaiting_checks");
+	expect(f.job().awaitingChecks).toBeDefined();
+	checks.set({ prNumber: 7386, status: "red", failingChecks: ["unit-test"] });
+	await pollUntil(f, () => f.port.sends.length === 2);
+	expect(f.port.sends[1]?.text).toContain("PR #7386 checks failed");
+});
+
+test("#595 force-retiring a lane awaiting checks clears the hold and allows resume", async () => {
+	const checks = scriptedChecks({ prNumber: 598, status: "pending", failingChecks: [] });
+	const f = await fixture({ checkStatusClient: checks.client, ownerTarget: () => origin });
+	const { sessionId } = await awaitingLane(f, "fix/retire-awaiting-checks");
+	expect(f.job().state).toBe("awaiting_checks");
+	f.port.setSessionState(sessionId, { live: false });
+	expect(await f.lanes.forceRetire("a")).toMatchObject({ retired: true, forced: true });
+	expect(f.job().state).toBe("attempt_ended");
+	expect(f.job().awaitingChecks).toBeUndefined();
+	expect(f.job().escalations.at(-1)).toContain("awaiting_checks ended: lane force-retired before checks settled");
+	const resumed = await f.manager.start({
+		name: "a",
+		text: "continue after retirement",
+		cwd: f.directory,
+		resume: true,
+	});
+	expect(resumed).toMatchObject({ started: true });
+});
+
+for (const retirement of ["automatic", "force"] as const) {
+	test(`audit: ${retirement} dead-lane retirement reports the ended checks cycle to its parent`, async () => {
+		const checks = scriptedChecks({ prNumber: 598, status: "pending", failingChecks: [] });
+		const f = await fixture({ checkStatusClient: checks.client, ownerTarget: () => origin });
+		const { head, sessionId } = await awaitingLane(f, `fix/${retirement}-retire-checks-report`);
+		await until(() => f.notices.length === 1);
+		const opRef = f.job().attempts.at(-1)!.opRef;
+		const savedRuntime = f.db.work.workAttemptGet(opRef)!;
+		expect(savedRuntime).toMatchObject({ terminal: { reasonCode: "end_turn" } });
+		expect(savedRuntime.settledAt).not.toBeNull();
+		const originalRow = f.db.outbox.rows()[0]!;
+		expect(originalRow.delivery_id).toBe(savedRuntime.deliveryId);
+		expect(f.notices[0]?.text).toContain("checks=pending");
+		const close = f.port.close.bind(f.port);
+		let admittedBeforeClose = false;
+		f.port.close = async (input) => {
+			expect(f.job().state).toBe("attempt_ended");
+			expect(f.job().awaitingChecks).toBeUndefined();
+			expect(f.db.outbox.rows()).toHaveLength(2);
+			admittedBeforeClose = true;
+			return close(input);
+		};
+		f.port.setSessionState(sessionId, { live: false });
+		if (retirement === "automatic") expect(await f.lanes.retireAllDead()).toEqual({ count: 1, names: ["a"] });
+		else expect(await f.lanes.forceRetire("a")).toMatchObject({ retired: true, forced: true });
+		expect(admittedBeforeClose).toBe(true);
+		expect(f.db.work.workAttemptGet(opRef)).toEqual(savedRuntime);
+		const rows = f.db.outbox.rows();
+		expect(rows).toHaveLength(2);
+		expect(rows.find((row) => row.delivery_id === originalRow.delivery_id)).toEqual(originalRow);
+		expect(new Set(rows.map((row) => row.delivery_id)).size).toBe(2);
+		await until(() => f.notices.length === 2);
+		expect(f.notices[1]?.deliveryId).not.toBe(savedRuntime.deliveryId);
+		expect(f.notices[1]?.text).toContain("awaiting_checks lane force-retired before checks settled");
+		expect(f.notices[1]?.text).toContain(`head=${head.slice(0, 12)} pr=598`);
+		expect(await f.lanes.forceRetire("a")).toMatchObject({ retired: false });
+		await f.manager.recover();
+		await f.restart();
+		expect(await f.lanes.retireAllDead()).toEqual({ count: 0, names: [] });
+		expect(f.db.outbox.rows()).toEqual(rows);
+		expect(f.notices).toHaveLength(2);
+		expect(f.db.work.workAttemptGet(opRef)).toEqual(savedRuntime);
+	});
+}
+
+test("ended checks retirement admits a distinct report to the bound persona inbox", async () => {
+	const checks = scriptedChecks({ prNumber: 598, status: "pending", failingChecks: [] });
+	const nudges: string[] = [];
+	const f = await fixture({
+		checkStatusClient: checks.client,
+		ownerTarget: () => origin,
+		notifyPersona: (key) => nudges.push(key),
+	});
+	f.db.transaction((tx) => f.db.bindings.bind(tx, originKey(origin), crypto.randomUUID()));
+	const { sessionId } = await awaitingLane(f, "fix/retire-checks-persona");
+	await until(() => nudges.length === 1);
+	const runtime = f.db.work.workAttemptGet(f.job().attempts.at(-1)!.opRef)!;
+	expect(f.db.inbox.pendingOldest(originKey(origin))?.message_id).toBe(runtime.reportId);
+	f.port.setSessionState(sessionId, { live: false });
+	expect(await f.lanes.forceRetire("a")).toMatchObject({ retired: true });
+	expect(f.db.inbox.pendingCount(originKey(origin))).toBe(2);
+	expect(f.db.inbox.messageExists(runtime.reportId)).toBe(true);
+	await until(() => nudges.length === 2);
+	expect(nudges).toEqual([originKey(origin), originKey(origin)]);
+	expect(f.db.outbox.rows()).toHaveLength(0);
+	expect(f.notices).toHaveLength(0);
+	await f.restart();
+	expect(f.db.inbox.pendingCount(originKey(origin))).toBe(2);
+	expect(f.db.work.workAttemptGet(runtime.opRef)).toEqual(runtime);
+});
+
+test("ended checks retirement routes a distinct conclusion through the nested lane parent", async () => {
+	const checks = scriptedChecks({ prNumber: 598, status: "pending", failingChecks: [] });
+	const f = await fixture({ allowNested: () => true, checkStatusClient: checks.client, ownerTarget: () => origin });
+	const head = await laneRepo(f.directory, "fix/retire-checks-nested", true);
+	const parent = await started(f, "parent", origin);
+	const child = await f.manager.start({
+		name: "child",
+		text: "child work",
+		cwd: f.directory,
+		callerSessionId: parent.sessionId,
+	});
+	if (!child.started) throw new Error("child did not start");
+	f.port.complete(child.opRef, "child result");
+	await until(
+		() =>
+			f.job("child").state === "awaiting_checks" && f.db.work.laneReportsByParent("parent")[0]?.state === "consumed",
+	);
+	const runtime = f.db.work.workAttemptGet(child.opRef)!;
+	const first = f.db.work.laneReportsByParent("parent")[0]!;
+	await f.manager.recover();
+	// Recovery is already registered; isolate callback lock ordering from recovery's parent drain.
+	f.lanes.setRecoveryGate(async () => {});
+	f.port.setSessionState(child.sessionId, { live: false });
+	const releaseParent = deferred<void>();
+	let parentLocked = false;
+	const parentLock = f.port.runExclusive(workSessionKey("parent"), async () => {
+		parentLocked = true;
+		await releaseParent.promise;
+	});
+	let retirement: ReturnType<typeof f.lanes.forceRetire> | undefined;
+	try {
+		await until(() => parentLocked);
+		let retired = false;
+		retirement = f.lanes.forceRetire("child").then((result) => {
+			retired = result.retired;
+			return result;
+		});
+		// The synchronous settlement callback must not await the parent's held lock.
+		await until(() => retired);
+		expect(f.job("child").state).toBe("attempt_ended");
+		expect(f.db.work.laneReportsByParent("parent")).toHaveLength(2);
+	} finally {
+		releaseParent.resolve();
+		await parentLock;
+		await retirement;
+		f.lanes.setRecoveryGate(() => f.manager.recover());
+	}
+	await until(() => f.db.work.laneReportsByParent("parent").filter((row) => row.state === "consumed").length === 2);
+	const reports = f.db.work.laneReportsByParent("parent");
+	const conclusion = reports.find((row) => row.report_id !== first.report_id)!;
+	expect(conclusion.child_op_ref).not.toBe(child.opRef);
+	expect(conclusion.body).toContain("lane force-retired before checks settled");
+	expect(conclusion.body).toContain(`head=${head.slice(0, 12)} pr=598`);
+	expect(f.db.work.workAttemptGet(child.opRef)).toEqual(runtime);
+	expect(f.db.outbox.rows()).toHaveLength(0);
+	await f.restart();
+	expect(f.db.work.laneReportsByParent("parent")).toEqual(reports);
+});
+
+for (const mode of ["run", "no-target", "silent"] as const) {
+	for (const conclusion of ["forced", "normal"] as const) {
+		test(`ended checks ${conclusion} conclusion preserves ${mode} report suppression`, async () => {
+			const checks = scriptedChecks({ prNumber: 598, status: "pending", failingChecks: [] });
+			const nudges: string[] = [];
+			const f = await fixture({ checkStatusClient: checks.client, notifyPersona: (key) => nudges.push(key) });
+			await laneRepo(f.directory, `fix/checks-${conclusion}-${mode}`, true);
+			if (mode !== "no-target") f.setOwnerTarget(origin);
+			let run: ReturnType<typeof f.manager.run> | undefined;
+			if (mode === "run") run = f.manager.run({ name: "a", text: "work", cwd: f.directory }, {});
+			else await f.manager.start({ name: "a", text: "work", cwd: f.directory });
+			await until(() => f.port.sends.length === 1);
+			const { opRef, sessionId } = f.port.sends[0]!;
+			f.port.complete(opRef, mode === "silent" ? "[SILENT]" : "done");
+			if (run) await run;
+			await until(() => f.job().state === "awaiting_checks");
+			const runtime = f.db.work.workAttemptGet(opRef)!;
+			if (mode === "silent") expect(runtime.output.knownSilence).not.toBeNull();
+			else expect(runtime.parent).toBeNull();
+			if (conclusion === "forced") {
+				f.port.setSessionState(sessionId, { live: false });
+				expect(await f.lanes.forceRetire("a")).toMatchObject({ retired: true });
+			} else {
+				checks.set({ prNumber: 598, status: "green", failingChecks: [] });
+				await pollUntil(f, () => f.job().state === "done");
+			}
+			expect(f.job().awaitingChecks).toBeUndefined();
+			await f.restart();
+			expect(f.db.work.workAttemptGet(opRef)).toEqual(runtime);
+			expect(f.db.outbox.rows()).toHaveLength(0);
+			expect(f.db.inbox.pendingCount(originKey(origin))).toBe(0);
+			expect(f.notices).toHaveLength(0);
+			expect(nudges).toHaveLength(0);
+		});
+	}
+}
+
+test("ended checks retirement requires dead or disowned proof, not unknown liveness", async () => {
+	const checks = scriptedChecks({ prNumber: 598, status: "pending", failingChecks: [] });
+	const f = await fixture({ checkStatusClient: checks.client, ownerTarget: () => origin });
+	await awaitingLane(f, "fix/retire-checks-unknown");
+	await until(() => f.notices.length === 1);
+	const job = f.job();
+	const binding = f.db.bindings.getSessionRecord(workSessionKey("a"));
+	const runtime = f.db.work.workAttemptGet(job.attempts.at(-1)!.opRef);
+	const rows = f.db.outbox.rows();
+	for (const live of [true, undefined]) {
+		f.port.liveness = async () => ({ live, disowned: false });
+		expect(await f.lanes.forceRetire("a")).toMatchObject({ retired: false });
+		expect(await f.lanes.retireAllDead()).toEqual({ count: 0, names: [] });
+	}
+	expect(f.job()).toEqual(job);
+	expect(f.db.bindings.getSessionRecord(workSessionKey("a"))).toEqual(binding);
+	expect(f.db.work.workAttemptGet(runtime!.opRef)).toEqual(runtime);
+	expect(f.db.outbox.rows()).toEqual(rows);
+	expect(f.notices).toHaveLength(1);
+	expect(f.port.closes).toHaveLength(0);
+});
+
+test("ended checks force retirement fences an already in-flight green GitHub poll", async () => {
+	const checks = scriptedChecks({ prNumber: 598, status: "pending", failingChecks: [] });
+	const f = await fixture({ checkStatusClient: checks.client, ownerTarget: () => origin });
+	const { head, sessionId } = await awaitingLane(f, "fix/retire-checks-stale-poll");
+	await until(() => f.notices.length === 1);
+	let entered = false;
+	const release = deferred<void>();
+	checks.client.getCheckStatus = async () => {
+		entered = true;
+		await release.promise;
+		return { prNumber: 598, headSha: head, status: "green", failingChecks: [] };
+	};
+	const poll = f.manager.recover();
+	let retirement: ReturnType<typeof f.lanes.forceRetire> | undefined;
+	try {
+		await until(() => entered);
+		// The poll is explicitly registered above. Do not wait for its held network read again.
+		f.lanes.setRecoveryGate(async () => {});
+		f.port.setSessionState(sessionId, { live: false });
+		let retired = false;
+		retirement = f.lanes.forceRetire("a").then((result) => {
+			retired = result.retired;
+			return result;
+		});
+		await until(() => retired);
+		expect(await retirement).toMatchObject({ retired: true });
+		expect(f.db.outbox.rows()).toHaveLength(2);
+	} finally {
+		release.resolve();
+		await poll;
+		await retirement;
+		f.lanes.setRecoveryGate(() => f.manager.recover());
+	}
+	await until(() => f.notices.length === 2);
+	expect(f.job().state).toBe("attempt_ended");
+	expect(checksNotice(f, "[lane a] checks passed")).toBeUndefined();
+	await f.restart();
+	expect(f.db.outbox.rows()).toHaveLength(2);
+	expect(f.notices).toHaveLength(2);
+});
+
+test("#481 awaiting_checks: the third red result settles the lane failed with the red checks in its report", async () => {
+	const red: CheckStatusAnswer = { prNumber: 491, status: "red", failingChecks: ["unit-test", "lint-check"] };
+	const checks = scriptedChecks({ prNumber: 491, status: "pending", failingChecks: [] });
+	const f = await fixture({ checkStatusClient: checks.client, ownerTarget: () => origin });
+	await awaitingLane(f, "fix/red-exhausted");
+	checks.set(red);
+	for (const retry of [1, 2]) {
+		await pollUntil(f, () => f.port.sends.length === retry + 1);
+		expect(f.job().awaitingChecks?.retries).toBe(retry);
+		// The re-steered attempt ends while its PR is still red: the lane parks again.
+		f.port.complete(f.port.sends[retry].opRef, "tried a fix");
+		await until(() => f.job().state === "awaiting_checks");
+	}
+	await pollUntil(f, () => f.job().state !== "awaiting_checks");
+	const job = f.job();
+	expect(job.state).toBe("awaiting_operator");
+	expect(job.awaitingChecks).toBeUndefined();
+	expect(job.escalations.at(-1)).toContain(
+		"awaiting_checks failed: checks=red(unit-test,lint-check) after 2 re-steers",
+	);
+	expect(f.port.sends).toHaveLength(3);
+	const report = checksNotice(f, "[lane a] failed");
+	expect(report).toContain("checks=red(unit-test,lint-check)");
+	expect(report).toContain("pr=491");
+	const resumed = await f.manager.start({
+		name: "a",
+		text: "resume after exhausted red checks",
+		cwd: f.job().lane.worktreePath,
+		resume: true,
+	});
+	expect(resumed).toMatchObject({ started: true });
+	expect(f.job().state).toBe("running");
+});
+
+test("#481 awaiting_checks: past one hour on the injected clock the lane settles with a timeout", async () => {
+	let now = Date.parse("2026-10-13T00:00:00.000Z");
+	const checks = scriptedChecks({ prNumber: 492, status: "pending", failingChecks: [] });
+	const f = await fixture({ now: () => now, checkStatusClient: checks.client, ownerTarget: () => origin });
+	await awaitingLane(f, "fix/timeout");
+	now += 3_600_000 - 1;
+	await pollTimes(f, 2);
+	expect(f.job().state).toBe("awaiting_checks");
+	now += 1;
+	await pollUntil(f, () => f.job().state !== "awaiting_checks");
+	const job = f.job();
+	expect(job.state).toBe("attempt_ended");
+	expect(job.escalations.at(-1)).toContain("awaiting_checks ended: timeout after 60m");
+	expect(checksNotice(f, "[lane a] attempt_ended: awaiting_checks timeout")).toContain("pr=492");
+	expect(f.port.sends).toHaveLength(1);
+});
+
+test("#481 awaiting_checks: a closed PR settles the lane with pr_closed", async () => {
+	const checks = scriptedChecks({ prNumber: 493, status: "pending", failingChecks: [] });
+	const f = await fixture({ checkStatusClient: checks.client, ownerTarget: () => origin });
+	await awaitingLane(f, "fix/pr-closed");
+	checks.set({ prNumber: 493, status: "pending", failingChecks: [], prState: "closed", merged: false });
+	await pollUntil(f, () => f.job().state !== "awaiting_checks");
+	const job = f.job();
+	expect(job.state).toBe("attempt_ended");
+	expect(job.escalations.at(-1)).toContain("awaiting_checks ended: pr_closed pr=493");
+	expect(checksNotice(f, "[lane a] attempt_ended: awaiting_checks pr_closed")).toContain("pr=493");
+	expect(f.port.sends).toHaveLength(1);
+});
+
+test("#481 awaiting_checks: a HEAD other than the recorded one settles the lane with head_moved", async () => {
+	const checks = scriptedChecks({ prNumber: 494, status: "pending", failingChecks: [] });
+	const f = await fixture({ checkStatusClient: checks.client, ownerTarget: () => origin });
+	const { head } = await awaitingLane(f, "fix/head-moved");
+	const env = {
+		...process.env,
+		GIT_COMMITTER_NAME: "t",
+		GIT_COMMITTER_EMAIL: "t@t",
+		GIT_AUTHOR_NAME: "t",
+		GIT_AUTHOR_EMAIL: "t@t",
+	};
+	for (const args of [
+		["commit", "-q", "--allow-empty", "-m", "outside push"],
+		["push", "-q", "origin", "fix/head-moved"],
+	])
+		expect(Bun.spawnSync(["git", "-C", f.directory, ...args], { env }).exitCode).toBe(0);
+	const moved = Bun.spawnSync(["git", "-C", f.directory, "rev-parse", "HEAD"]).stdout.toString().trim();
+	expect(moved).not.toBe(head);
+	await pollUntil(f, () => f.job().state !== "awaiting_checks");
+	const job = f.job();
+	expect(job.state).toBe("attempt_ended");
+	expect(job.escalations.at(-1)).toContain(
+		`awaiting_checks ended: head_moved from=${head.slice(0, 12)} to=${moved.slice(0, 12)}`,
+	);
+	expect(checksNotice(f, "[lane a] attempt_ended: awaiting_checks head_moved")).toContain("pr=494");
+	expect(f.port.sends).toHaveLength(1);
+});
+
+test("#481 awaiting_checks binds a green rollup to the remote PR head, not the stale local checkout", async () => {
+	const checks = scriptedChecks({ prNumber: 496, status: "pending", failingChecks: [] });
+	const f = await fixture({ checkStatusClient: checks.client, ownerTarget: () => origin });
+	const { head } = await awaitingLane(f, "fix/remote-head-moved");
+	const branch = Bun.spawnSync(["git", "-C", f.job().lane.worktreePath, "branch", "--show-current"])
+		.stdout.toString()
+		.trim();
+	const env = {
+		...process.env,
+		GIT_AUTHOR_NAME: "test",
+		GIT_AUTHOR_EMAIL: "test@test",
+		GIT_COMMITTER_NAME: "test",
+		GIT_COMMITTER_EMAIL: "test@test",
+	};
+	const worktree = f.job().lane.worktreePath;
+	expect(
+		Bun.spawnSync(["git", "-C", worktree, "commit", "-q", "--allow-empty", "-m", "move PR head"], { env }).exitCode,
+	).toBe(0);
+	const remoteHead = Bun.spawnSync(["git", "-C", worktree, "rev-parse", "HEAD"]).stdout.toString().trim();
+	expect(Bun.spawnSync(["git", "-C", worktree, "push", "-q", "origin", branch]).exitCode).toBe(0);
+	expect(Bun.spawnSync(["git", "-C", worktree, "reset", "-q", "--hard", head]).exitCode).toBe(0);
+	checks.set({ prNumber: 496, headSha: remoteHead, status: "green", failingChecks: [] });
+	await pollUntil(f, () => f.job().state !== "awaiting_checks");
+	expect(f.job().state).toBe("attempt_ended");
+	expect(f.job().awaitingChecks).toBeUndefined();
+	expect(f.job().escalations.at(-1)).toContain(
+		`awaiting_checks ended: head_moved from=${head.slice(0, 12)} to=${remoteHead.slice(0, 12)}`,
+	);
+	expect(checksNotice(f, "[lane a] attempt_ended: awaiting_checks head_moved")).toContain("pr=496");
+	expect(f.port.sends).toHaveLength(1);
+});
+
+test("#481 waits when GitHub check metadata still reports the prior head", async () => {
+	const checks = scriptedChecks({ prNumber: 501, status: "pending", failingChecks: [] });
+	const f = await fixture({ checkStatusClient: checks.client, ownerTarget: () => origin });
+	const { head } = await awaitingLane(f, "fix/gh-head-lag");
+	checks.set({ prNumber: 501, headSha: "0".repeat(40), status: "green", failingChecks: [] });
+	await pollTimes(f, 3);
+	expect(f.job().state).toBe("awaiting_checks");
+	expect(f.port.sends).toHaveLength(1);
+	expect(checksNotice(f, "[lane a] checks passed")).toBeUndefined();
+	checks.set({ prNumber: 501, headSha: head, status: "green", failingChecks: [] });
+	await pollUntil(f, () => f.job().state === "done");
+});
+
+test("#481 a merged PR settles successfully even when its source branch was deleted", async () => {
+	const checks = scriptedChecks({ prNumber: 502, status: "pending", failingChecks: [] });
+	const f = await fixture({ checkStatusClient: checks.client, ownerTarget: () => origin });
+	const branch = "fix/merged-source-deleted";
+	const { head } = await awaitingLane(f, branch);
+	expect(Bun.spawnSync(["git", "-C", f.directory, "push", "-q", "origin", "--delete", branch]).exitCode).toBe(0);
+	checks.set({ prNumber: 502, headSha: head, status: "pending", failingChecks: [], prState: "closed", merged: true });
+	await pollUntil(f, () => f.job().state === "done");
+	expect(checksNotice(f, "[lane a] checks passed")).toContain("pr=502");
+});
+
+test("#481 initial settlement discovers a merged PR whose source branch was already deleted", async () => {
+	const checks = scriptedChecks({
+		prNumber: 504,
+		status: "pending",
+		failingChecks: [],
+		prState: "closed",
+		merged: true,
+	});
+	const f = await fixture({ checkStatusClient: checks.client, ownerTarget: () => origin });
+	const branch = "fix/deleted-before-settle";
+	const head = await laneRepo(f.directory, branch, true);
+	const result = await started(f, "a", origin);
+	expect(Bun.spawnSync(["git", "-C", f.directory, "push", "-q", "origin", "--delete", branch]).exitCode).toBe(0);
+	f.port.complete(result.opRef, "merged deliverable");
+	await pollUntil(f, () => f.job().state === "done");
+	expect(f.job().attempts[0]?.opRef).toBe(result.opRef);
+	expect(checksNotice(f, "[lane a] checks passed")).toContain(`head=${head.slice(0, 12)} pr=504`);
+});
+
+test("#481 an exact merged PR snapshot settles before later source-branch movement", async () => {
+	const checks = scriptedChecks({ prNumber: 503, status: "pending", failingChecks: [] });
+	const f = await fixture({ checkStatusClient: checks.client, ownerTarget: () => origin });
+	const branch = "fix/merged-source-advanced";
+	const { head } = await awaitingLane(f, branch);
+	const env = {
+		...process.env,
+		GIT_AUTHOR_NAME: "test",
+		GIT_AUTHOR_EMAIL: "test@test",
+		GIT_COMMITTER_NAME: "test",
+		GIT_COMMITTER_EMAIL: "test@test",
+	};
+	const advanced = Bun.spawnSync(
+		["git", "-C", f.directory, "commit", "-q", "--allow-empty", "-m", "reuse merged branch"],
+		{ env, stdout: "pipe", stderr: "pipe" },
+	);
+	expect(advanced.exitCode).toBe(0);
+	const advancedHead = Bun.spawnSync(["git", "-C", f.directory, "rev-parse", "HEAD"]).stdout.toString().trim();
+	expect(Bun.spawnSync(["git", "-C", f.directory, "push", "-q", "origin", branch]).exitCode).toBe(0);
+	expect(Bun.spawnSync(["git", "-C", f.directory, "reset", "-q", "--hard", head]).exitCode).toBe(0);
+	checks.set({ prNumber: 503, headSha: head, status: "pending", failingChecks: [], prState: "closed", merged: true });
+	await pollUntil(f, () => f.job().state === "done");
+	expect(checks.calls.at(-1)?.headSha).toBe(head);
+	expect(checks.requestedPrNumbers.at(-1)).toBe(503);
+	expect(checksNotice(f, "[lane a] checks passed")).toContain(
+		`pr=503 checks=green prHead=${head.slice(0, 12)} remoteHead=${advancedHead.slice(0, 12)}`,
+	);
+});
+
+test("#481 an exact merged PR snapshot wins over later local HEAD movement", async () => {
+	const checks = scriptedChecks({ prNumber: 505, status: "pending", failingChecks: [] });
+	const f = await fixture({ checkStatusClient: checks.client, ownerTarget: () => origin });
+	const branch = "fix/merged-local-advanced";
+	const { head } = await awaitingLane(f, branch);
+	const env = {
+		...process.env,
+		GIT_AUTHOR_NAME: "test",
+		GIT_AUTHOR_EMAIL: "test@test",
+		GIT_COMMITTER_NAME: "test",
+		GIT_COMMITTER_EMAIL: "test@test",
+	};
+	const advanced = Bun.spawnSync(
+		["git", "-C", f.directory, "commit", "-q", "--allow-empty", "-m", "unrelated local commit"],
+		{ env, stdout: "pipe", stderr: "pipe" },
+	);
+	expect(advanced.exitCode).toBe(0);
+	const advancedHead = Bun.spawnSync(["git", "-C", f.directory, "rev-parse", "HEAD"]).stdout.toString().trim();
+	expect(advancedHead).not.toBe(head);
+	checks.set({ prNumber: 505, headSha: head, status: "pending", failingChecks: [], prState: "closed", merged: true });
+	await pollUntil(f, () => f.job().state === "done");
+	expect(checksNotice(f, "[lane a] checks passed")).toContain(`head=${head.slice(0, 12)} pr=505`);
+});
+
+test("#481 green checks cannot settle after the remote branch advances beyond the local head", async () => {
+	const checks = scriptedChecks({ prNumber: 499, status: "pending", failingChecks: [] });
+	const f = await fixture({ checkStatusClient: checks.client, ownerTarget: () => origin });
+	const { head } = await awaitingLane(f, "fix/remote-ref-moved");
+	const worktree = f.job().lane.worktreePath;
+	const branch = Bun.spawnSync(["git", "-C", worktree, "branch", "--show-current"]).stdout.toString().trim();
+	const env = {
+		...process.env,
+		GIT_AUTHOR_NAME: "test",
+		GIT_AUTHOR_EMAIL: "test@test",
+		GIT_COMMITTER_NAME: "test",
+		GIT_COMMITTER_EMAIL: "test@test",
+	};
+	const commit = Bun.spawnSync(["git", "-C", worktree, "commit", "-q", "--allow-empty", "-m", "advance remote"], {
+		env,
+		stdout: "pipe",
+		stderr: "pipe",
+	});
+	expect(commit.exitCode).toBe(0);
+	const remoteHead = Bun.spawnSync(["git", "-C", worktree, "rev-parse", "HEAD"]).stdout.toString().trim();
+	expect(Bun.spawnSync(["git", "-C", worktree, "push", "-q", "origin", branch]).exitCode).toBe(0);
+	expect(Bun.spawnSync(["git", "-C", worktree, "reset", "-q", "--hard", head]).exitCode).toBe(0);
+	checks.set({ prNumber: 499, headSha: head, status: "green", failingChecks: [] });
+	await pollUntil(f, () => f.job().state !== "awaiting_checks");
+	expect(f.job().state).toBe("attempt_ended");
+	expect(f.job().escalations.at(-1)).toContain(
+		`awaiting_checks ended: head_moved from=${head.slice(0, 12)} to=${remoteHead.slice(0, 12)}`,
+	);
+	expect(checksNotice(f, "[lane a] attempt_ended: awaiting_checks head_moved")).toContain(
+		`prHead=${head.slice(0, 12)} remoteHead=${remoteHead.slice(0, 12)}`,
+	);
+});
+
+test("#481 checks on the old PR head cannot settle a new local commit that was not pushed", async () => {
+	const checks = scriptedChecks({ prNumber: 497, status: "pending", failingChecks: [] });
+	const f = await fixture({ checkStatusClient: checks.client, ownerTarget: () => origin });
+	const { head } = await awaitingLane(f, "fix/unpushed-new-head");
+	const env = {
+		...process.env,
+		GIT_COMMITTER_NAME: "t",
+		GIT_COMMITTER_EMAIL: "t@t",
+		GIT_AUTHOR_NAME: "t",
+		GIT_AUTHOR_EMAIL: "t@t",
+	};
+	expect(
+		Bun.spawnSync(["git", "-C", f.directory, "commit", "-q", "--allow-empty", "-m", "local only"], { env }).exitCode,
+	).toBe(0);
+	const localHead = Bun.spawnSync(["git", "-C", f.directory, "rev-parse", "HEAD"]).stdout.toString().trim();
+	checks.set({ prNumber: 497, headSha: head, status: "green", failingChecks: [] });
+	await pollUntil(f, () => f.job().state !== "awaiting_checks");
+	expect(f.job().state).toBe("attempt_ended");
+	expect(f.job().escalations.at(-1)).toContain(
+		`awaiting_checks ended: head_moved from=${head.slice(0, 12)} to=${localHead.slice(0, 12)}`,
+	);
+	expect(f.port.sends).toHaveLength(1);
+});
+
+test("#481 awaiting_checks: checks temporarily unavailable keep the lane waiting", async () => {
+	const checks = scriptedChecks({ prNumber: 495, status: "pending", failingChecks: [] });
+	const f = await fixture({ checkStatusClient: checks.client, ownerTarget: () => origin });
+	await awaitingLane(f, "fix/checks-unavailable");
+	const before = f.job();
+	const lookups = checks.calls.length;
+	const notices = f.notices.length;
+	checks.set(undefined);
+	await pollTimes(f, 3);
+	expect(checks.calls.length).toBeGreaterThan(lookups);
+	const job = f.job();
+	expect(job.state).toBe("awaiting_checks");
+	expect(job.awaitingChecks).toEqual(before.awaitingChecks);
+	expect(job.escalations).toEqual(before.escalations);
+	expect(f.port.sends).toHaveLength(1);
+	expect(f.notices).toHaveLength(notices);
+});
+
+test("#407: laneLastCommits reads each distinct worktree once, concurrently, null for non-repos", async () => {
+	const repo = await mkdtemp(join(tmpdir(), "lane-commit-"));
+	const missing = join(repo, "does-not-exist");
+	try {
+		const git = (...args: string[]) =>
+			Bun.spawnSync(["git", "-C", repo, ...args], {
+				env: {
+					...process.env,
+					GIT_AUTHOR_NAME: "t",
+					GIT_AUTHOR_EMAIL: "t@t",
+					GIT_COMMITTER_NAME: "t",
+					GIT_COMMITTER_EMAIL: "t@t",
+				},
+			});
+		git("init", "-q");
+		git("commit", "-q", "--allow-empty", "-m", "lane head");
+		const spawn = spyOn(Bun, "spawn");
+		const commits = await laneLastCommits([repo, missing, repo, repo], 2);
+		expect(spawn).toHaveBeenCalledTimes(2);
+		spawn.mockRestore();
+		expect(commits.get(repo)?.subject).toBe("lane head");
+		expect(commits.get(repo)?.sha).toMatch(/^[0-9a-f]{40}$/);
+		expect(commits.get(missing)).toBeNull();
+	} finally {
+		await rm(repo, { recursive: true, force: true });
+	}
+});
+
+test("work.start with repo creates an encoded worktree path from a bare git repo", async () => {
+	// Create a bare git repo to test against
+	const repoDir = await mkdtemp(join(tmpdir(), "test-repo-"));
+	const bareRepo = await mkdtemp(join(tmpdir(), "bare-repo-"));
+	try {
+		const git = (...args: string[]) =>
+			Bun.spawnSync(["git", "-C", repoDir, ...args], {
+				env: {
+					...process.env,
+					GIT_AUTHOR_NAME: "test",
+					GIT_AUTHOR_EMAIL: "test@test",
+					GIT_COMMITTER_NAME: "test",
+					GIT_COMMITTER_EMAIL: "test@test",
+				},
+			});
+
+		// Initialize a regular repo
+		git("init", "-q");
+		git("config", "user.name", "test");
+		git("config", "user.email", "test@test");
+		git("commit", "-q", "--allow-empty", "-m", "initial commit");
+
+		// Create a bare clone
+		Bun.spawnSync(["git", "clone", "--bare", repoDir, bareRepo], {
+			stdout: "ignore",
+			stderr: "ignore",
+		});
+
+		const f = await fixture();
+		const laneRoot = f.seoyuHome;
+		const result = await f.manager.start({
+			name: "worktree-test",
+			text: "work",
+			cwd: f.directory,
+			repo: bareRepo,
+		});
+
+		expect(result.started).toBe(true);
+		const job = f.job("worktree-test");
+		expect(job.lane.worktreePath).toBe(managedLaneWorktreePath(laneRoot, "worktree-test"));
+		expect(job.lane.worktreePath.startsWith(join(laneRoot, "lanes"))).toBe(true);
+		expect(job.lane.repository).toBe(bareRepo);
+		expect(job.lane.repositoryPath).toBe(managedLaneRepositoryPath(laneRoot, "worktree-test"));
+
+		// Verify worktree was created with proper branch
+		const branchResult = Bun.spawnSync(["git", "-C", job.lane.worktreePath, "rev-parse", "--abbrev-ref", "HEAD"], {
+			stdout: "pipe",
+		});
+		expect(branchResult.exitCode).toBe(0);
+		const branch = branchResult.stdout?.toString().trim();
+		expect(branch).toBe(managedLaneBranchName("worktree-test"));
+		const originUrl = Bun.spawnSync(["git", "-C", job.lane.worktreePath, "remote", "get-url", "origin"], {
+			stdout: "pipe",
+		});
+		expect(originUrl.stdout?.toString().trim()).toBe(repoDir);
+	} finally {
+		await rm(repoDir, { recursive: true, force: true });
+		await rm(bareRepo, { recursive: true, force: true });
+	}
+});
+
+test("case-distinct lane names create distinct encoded worktree directories", async () => {
+	const { bareRepo, cleanup } = await bareRepoFixture("case-distinct-worktrees");
+	try {
+		const f = await fixture();
+		for (const name of ["Foo", "foo"]) {
+			const result = await f.manager.start({ name, text: "work", repo: bareRepo });
+			if (!result.started) throw new Error(`lane ${name} did not start`);
+			expect(f.job(name).lane.worktreePath).toBe(managedLaneWorktreePath(f.seoyuHome, name));
+		}
+		expect(f.job("Foo").lane.worktreePath).not.toBe(f.job("foo").lane.worktreePath);
+	} finally {
+		await cleanup();
+	}
+});
+
+test("work.start normalizes a nested local repository path to its checkout root", async () => {
+	const { repoDir, cleanup } = await bareRepoFixture("nested-repo-path");
+	try {
+		const nestedPath = join(repoDir, "src");
+		await mkdir(nestedPath);
+		const f = await fixture();
+		const name = "nested-repo-path";
+		const result = await f.manager.start({ name, text: "work", repo: nestedPath });
+		if (!result.started) throw new Error("work did not start");
+		const job = f.job(name);
+		const sourceHead = Bun.spawnSync(["git", "-C", repoDir, "rev-parse", "HEAD"], {
+			stdout: "pipe",
+			stderr: "pipe",
+		});
+		expect(sourceHead.exitCode).toBe(0);
+		expect(job.baselineSha).toBe(sourceHead.stdout?.toString().trim());
+		expect(job.lane.repository).toBe(nestedPath);
+		const originUrl = Bun.spawnSync(["git", "-C", job.lane.worktreePath, "remote", "get-url", "origin"], {
+			stdout: "pipe",
+			stderr: "pipe",
+		});
+		expect(originUrl.stdout?.toString().trim()).toBe(repoDir);
+	} finally {
+		await cleanup();
+	}
+});
+
+test("work.start with invalid repo throws invalid_params with git stderr", async () => {
+	const f = await fixture();
+	const invalidRepo = "/nonexistent/repo";
+
+	await expect(
+		f.manager.start({
+			name: "bad-repo",
+			text: "work",
+			cwd: f.directory,
+			repo: invalidRepo,
+		}),
+	).rejects.toMatchObject({
+		code: "invalid_params",
+		detail: {
+			reasonCode: "repo_not_git",
+		},
+	});
+
+	// Verify no worktree was created
+	const job = f.db.work.laneJobJson(laneJobIdentity("bad-repo").jobId);
+	expect(job).toBeUndefined();
+});
+
+test("work.start with special characters in lane name uses hex-encoded branch name", async () => {
+	const { bareRepo, cleanup } = await bareRepoFixture("special-char-lane-name");
+	try {
+		const f = await fixture();
+		const name = "bad..name";
+		const result = await f.manager.start({ name, text: "work", repo: bareRepo });
+		if (!result.started) throw new Error("work did not start");
+		const job = f.job(name);
+		const branchResult = Bun.spawnSync(
+			["git", "-C", job.lane.repositoryPath!, "show-ref", "--verify", `refs/heads/${managedLaneBranchName(name)}`],
+			{ stdout: "pipe", stderr: "pipe" },
+		);
+		expect(branchResult.exitCode).toBe(0);
+	} finally {
+		await cleanup();
+	}
+});
+
+test("repo-bound work.start retains its created worktree after bind failure so retry reuses it", async () => {
+	const repoDir = await mkdtemp(join(tmpdir(), "test-repo-bind-retry-"));
+	const bareRepo = await mkdtemp(join(tmpdir(), "bare-repo-bind-retry-"));
+	try {
+		const git = (...args: string[]) =>
+			Bun.spawnSync(["git", "-C", repoDir, ...args], {
+				env: {
+					...process.env,
+					GIT_AUTHOR_NAME: "test",
+					GIT_AUTHOR_EMAIL: "test@test",
+					GIT_COMMITTER_NAME: "test",
+					GIT_COMMITTER_EMAIL: "test@test",
+				},
+			});
+		git("init", "-q");
+		git("config", "user.name", "test");
+		git("config", "user.email", "test@test");
+		git("commit", "-q", "--allow-empty", "-m", "initial commit");
+		Bun.spawnSync(["git", "clone", "--bare", repoDir, bareRepo], { stdout: "ignore", stderr: "ignore" });
+
+		const f = await fixture();
+		const bind = f.port.bind.bind(f.port);
+		let failFirstBind = true;
+		f.port.bind = async (input) => {
+			if (failFirstBind) {
+				failFirstBind = false;
+				throw new GjcCliUnavailableError("broker unavailable");
+			}
+			return await bind(input);
+		};
+		const input = { name: "bind-retry", text: "work", cwd: f.directory, repo: bareRepo };
+
+		await expect(f.manager.start(input)).rejects.toMatchObject({
+			code: "verb_failed",
+			detail: { reasonCode: "bind_failed", cause: "broker_unavailable" },
+		});
+		const worktreePath = join(f.seoyuHome, "lanes", Buffer.from("bind-retry", "utf8").toString("hex"));
+		const retainedWorktree = Bun.spawnSync(["git", "-C", worktreePath, "rev-parse", "--show-toplevel"], {
+			stdout: "pipe",
+			stderr: "pipe",
+		});
+		expect(retainedWorktree.exitCode).toBe(0);
+		expect(retainedWorktree.stdout?.toString().trim()).toBe(worktreePath);
+		expect(f.job("bind-retry")).toMatchObject({ lane: { worktreePath }, attempts: [] });
+
+		const retried = await f.manager.start(input);
+		expect(retried.started).toBe(true);
+		expect(f.job("bind-retry").lane.worktreePath).toBe(worktreePath);
+	} finally {
+		await rm(repoDir, { recursive: true, force: true });
+		await rm(bareRepo, { recursive: true, force: true });
+	}
+});
+
+test("work.start with repo and base parameter creates worktree from specified base", async () => {
+	const repoDir = await mkdtemp(join(tmpdir(), "test-repo-base-"));
+	const bareRepo = await mkdtemp(join(tmpdir(), "bare-repo-base-"));
+	try {
+		const git = (...args: string[]) =>
+			Bun.spawnSync(["git", "-C", repoDir, ...args], {
+				env: {
+					...process.env,
+					GIT_AUTHOR_NAME: "test",
+					GIT_AUTHOR_EMAIL: "test@test",
+					GIT_COMMITTER_NAME: "test",
+					GIT_COMMITTER_EMAIL: "test@test",
+				},
+			});
+
+		// Initialize a regular repo with branches
+		git("init", "-q");
+		git("config", "user.name", "test");
+		git("config", "user.email", "test@test");
+		git("commit", "-q", "--allow-empty", "-m", "initial commit");
+		git("checkout", "-q", "-b", "dev");
+		git("commit", "-q", "--allow-empty", "-m", "dev commit");
+
+		// Create a bare clone
+		Bun.spawnSync(["git", "clone", "--bare", repoDir, bareRepo], {
+			stdio: ["ignore", "ignore", "ignore"],
+		});
+
+		const f = await fixture();
+		const result = await f.manager.start({
+			name: "base-test",
+			text: "work",
+			cwd: f.directory,
+			repo: bareRepo,
+			base: "dev",
+		});
+
+		expect(result.started).toBe(true);
+		const job = f.job("base-test");
+		expect(job.lane.repository).toBe(bareRepo);
+
+		// Verify worktree was created from dev branch
+		const logResult = Bun.spawnSync(["git", "-C", job.lane.worktreePath, "log", "-1", "--format=%s"], {
+			stdout: "pipe",
+		});
+		expect(logResult.stdout?.toString().trim()).toBe("dev commit");
+	} finally {
+		await rm(repoDir, { recursive: true, force: true });
+		await rm(bareRepo, { recursive: true, force: true });
+	}
+});
+
+test("issue #480: operator retire cleans up worktree and branch", async () => {
+	// Create a bare git repo to test against
+	const repoDir = await mkdtemp(join(tmpdir(), "test-repo-retire-"));
+	const bareRepo = await mkdtemp(join(tmpdir(), "bare-repo-retire-"));
+	try {
+		const git = (...args: string[]) =>
+			Bun.spawnSync(["git", "-C", repoDir, ...args], {
+				env: {
+					...process.env,
+					GIT_AUTHOR_NAME: "test",
+					GIT_AUTHOR_EMAIL: "test@test",
+					GIT_COMMITTER_NAME: "test",
+					GIT_COMMITTER_EMAIL: "test@test",
+				},
+			});
+
+		git("init", "-q");
+		git("config", "user.name", "test");
+		git("config", "user.email", "test@test");
+		git("commit", "-q", "--allow-empty", "-m", "initial");
+
+		Bun.spawnSync(["git", "clone", "--bare", repoDir, bareRepo], {
+			stdout: "ignore",
+			stderr: "ignore",
+		});
+
+		const f = await fixture();
+		const result = await f.manager.start({
+			name: "retire-test",
+			text: "work",
+			cwd: f.directory,
+			repo: bareRepo,
+		});
+		if (!result.started) throw new Error("work did not start");
+
+		const job = f.job("retire-test");
+		const worktreePath = job.lane.worktreePath;
+		expect(worktreePath).toBeDefined();
+
+		// Verify worktree exists
+		const existsBefore = Bun.spawnSync(["git", "-C", worktreePath, "rev-parse", "--git-dir"], {
+			stdout: "pipe",
+		});
+		expect(existsBefore.exitCode).toBe(0);
+
+		// Complete the work and retire the lane
+		f.port.complete(result.opRef, "test complete");
+		await until(() => f.db.work.workAttemptOpen().length === 0);
+
+		const retireOutcome = await f.lanes.retire("retire-test", "operator");
+		expect(retireOutcome.retired).toBe(true);
+
+		// Verify worktree was deleted
+		const exitsAfter = Bun.spawnSync(["git", "-C", worktreePath, "rev-parse", "--git-dir"], {
+			stdout: "pipe",
+			stderr: "pipe",
+		});
+		expect(exitsAfter.exitCode).not.toBe(0);
+
+		// Verify branch was deleted
+		const branchCheck = Bun.spawnSync(["git", "-C", bareRepo, "show-ref", "work/retire-test"], {
+			stdout: "pipe",
+			stderr: "pipe",
+		});
+		expect(branchCheck.exitCode).not.toBe(0);
+	} finally {
+		await rm(repoDir, { recursive: true, force: true });
+		await rm(bareRepo, { recursive: true, force: true });
+	}
+});
+
+test("issue #480: cleanup failure on operator retire fails the retirement", async () => {
+	const repoDir = await mkdtemp(join(tmpdir(), "test-repo-cleanup-fail-"));
+	const bareRepo = await mkdtemp(join(tmpdir(), "bare-repo-cleanup-fail-"));
+	try {
+		const git = (...args: string[]) =>
+			Bun.spawnSync(["git", "-C", repoDir, ...args], {
+				env: {
+					...process.env,
+					GIT_AUTHOR_NAME: "test",
+					GIT_AUTHOR_EMAIL: "test@test",
+					GIT_COMMITTER_NAME: "test",
+					GIT_COMMITTER_EMAIL: "test@test",
+				},
+			});
+
+		git("init", "-q");
+		git("config", "user.name", "test");
+		git("config", "user.email", "test@test");
+		git("commit", "-q", "--allow-empty", "-m", "initial");
+
+		Bun.spawnSync(["git", "clone", "--bare", repoDir, bareRepo], {
+			stdout: "ignore",
+			stderr: "ignore",
+		});
+
+		const f = await fixture();
+		const result = await f.manager.start({
+			name: "cleanup-fail",
+			text: "work",
+			cwd: f.directory,
+			repo: bareRepo,
+		});
+		expect(result.started).toBe(true);
+
+		if (!result.started) throw new Error("work did not start");
+		const job = f.job("cleanup-fail");
+		const repository = job.lane.repositoryPath;
+
+		// Complete the work
+		f.port.complete(result.opRef, "test complete");
+		await until(() => f.db.work.workAttemptOpen().length === 0);
+
+		// Remove the managed bare repository so git cannot unlink its registered worktree.
+		if (repository) await rm(repository, { recursive: true, force: true });
+
+		// Attempt to retire should fail due to cleanup failure
+		const retireOutcome = await f.lanes.retire("cleanup-fail", "operator");
+		expect(retireOutcome.retired).toBe(false);
+		if (!retireOutcome.retired) {
+			expect(retireOutcome.reason).toContain("worktree cleanup failed");
+		}
+	} finally {
+		await rm(repoDir, { recursive: true, force: true });
+		await rm(bareRepo, { recursive: true, force: true });
+	}
+});
+
+test("issue #480: session binding uses worktree path, not input cwd", async () => {
+	const repoDir = await mkdtemp(join(tmpdir(), "test-repo-session-bind-"));
+	const bareRepo = await mkdtemp(join(tmpdir(), "bare-repo-session-bind-"));
+	try {
+		const git = (...args: string[]) =>
+			Bun.spawnSync(["git", "-C", repoDir, ...args], {
+				env: {
+					...process.env,
+					GIT_AUTHOR_NAME: "test",
+					GIT_AUTHOR_EMAIL: "test@test",
+					GIT_COMMITTER_NAME: "test",
+					GIT_COMMITTER_EMAIL: "test@test",
+				},
+			});
+
+		git("init", "-q");
+		git("config", "user.name", "test");
+		git("config", "user.email", "test@test");
+		git("commit", "-q", "--allow-empty", "-m", "initial");
+
+		Bun.spawnSync(["git", "clone", "--bare", repoDir, bareRepo], {
+			stdout: "ignore",
+			stderr: "ignore",
+		});
+
+		// Create fixture first, then set up bind tracking
+		const f = await fixture();
+		const bindCalls: SessionBindInput[] = [];
+		// Spy on port.bind to capture the input
+		const originalBind = f.port.bind.bind(f.port);
+		f.port.bind = async (input: SessionBindInput) => {
+			bindCalls.push(input);
+			return originalBind(input);
+		};
+
+		const result = await f.manager.start({
+			name: "session-bind-test",
+			text: "work",
+			cwd: f.directory, // This is the input cwd
+			repo: bareRepo,
+		});
+
+		expect(result.started).toBe(true);
+		const job = f.job("session-bind-test");
+		const worktreePath = job.lane.worktreePath;
+
+		// Verify that the bind call received the worktree path, not the input cwd
+		const bindCall = bindCalls[bindCalls.length - 1]; // Last bind call should be for our lane
+		expect(bindCall?.repo).toBe(worktreePath);
+		expect(bindCall?.repo).not.toBe(f.directory);
+	} finally {
+		await rm(repoDir, { recursive: true, force: true });
+		await rm(bareRepo, { recursive: true, force: true });
+	}
+});
+
+test("issue #480: a lane cwd inside the service checkout is refused", async () => {
+	const f = await fixture();
+	const inside = join(f.serviceDirectory, "packages", "gateway");
+	await mkdir(inside, { recursive: true });
+	for (const cwd of [f.serviceDirectory, inside, join(f.serviceDirectory, "not-yet-created")]) {
+		await expect(f.manager.start({ name: "a", text: "work", cwd })).rejects.toMatchObject({
+			code: "invalid_params",
+			detail: { reasonCode: "cwd_inside_service_dir", name: "a" },
+		});
+	}
+	expect(f.port.binds).toHaveLength(0);
+	expect(f.port.sends).toHaveLength(0);
+});
+
+test("issue #480: a generated worktree inside the service checkout is refused", async () => {
+	const { bareRepo, cleanup } = await bareRepoFixture("svc-worktree");
+	try {
+		const f = await fixture();
+		const manager = await f.restart({ laneRoot: join(f.serviceDirectory, "lanes-root") });
+		await expect(manager.start({ name: "a", text: "work", cwd: f.directory, repo: bareRepo })).rejects.toMatchObject({
+			code: "invalid_params",
+			detail: { reasonCode: "cwd_inside_service_dir" },
+		});
+	} finally {
+		await cleanup();
+	}
+});
+
+test("issue #480: re-starting a repo-bound lane is matched by repository, not by the caller cwd", async () => {
+	const { bareRepo, cleanup } = await bareRepoFixture("rebind");
+	try {
+		const f = await fixture();
+		const first = await f.manager.start({ name: "a", text: "work", cwd: f.directory, repo: bareRepo });
+		expect(first.started).toBe(true);
+		// Same repository from the same caller cwd: the lane is recognized (its attempt is still
+		// open), not rejected as a cwd mismatch against the generated worktree path.
+		await expect(f.manager.start({ name: "a", text: "again", cwd: f.directory, repo: bareRepo })).rejects.toMatchObject(
+			{ detail: { reasonCode: "attempt_open" } },
+		);
+		// A different repository for the same lane name is a mismatch.
+		await expect(
+			f.manager.start({ name: "a", text: "again", cwd: f.directory, repo: `${bareRepo}-other` }),
+		).rejects.toMatchObject({ detail: { reasonCode: "lane_repository_mismatch" } });
+	} finally {
+		await cleanup();
+	}
+});
+
+test("issue #480: the production service directory is this source checkout, not the bun runtime", () => {
+	const root = Bun.spawnSync(["git", "-C", import.meta.dir, "rev-parse", "--show-toplevel"])
+		.stdout.toString()
+		.trim();
+	expect(getServiceDirectory()).toBe(root);
+	expect(getServiceDirectory()).not.toBe(dirname(process.execPath));
+});
+
+test("#439 work-lane status reads use relay when tail is attached to avoid CLI spawns", async () => {
+	const f = await fixture();
+	const result = await started(f);
+	for (let i = 0; i < 5; i++) {
+		const readsBefore = f.port.statusReads.filter((read) => read.opRef === result.opRef).length;
+		f.port.emitTool(result.sessionId, { toolName: "bash" });
+		await until(() => f.port.statusReads.filter((read) => read.opRef === result.opRef).length > readsBefore);
+	}
+	const statusReads = f.port.statusReads.filter((r) => r.opRef === result.opRef);
+	expect(statusReads.length).toBeGreaterThanOrEqual(5);
+	expect(statusReads.every((read) => read.relayUsed)).toBe(true);
+});
+
+test("#439 explicit work.status reads use the active observer relay", async () => {
+	const f = await fixture({ pollMs: 60_000 });
+	const result = await started(f);
+	await until(() => f.port.statusReads.some((read) => read.opRef === result.opRef && read.relayUsed));
+	const readsBefore = f.port.statusReads.length;
+	const status = await f.manager.status({ name: "a" });
+	expect(status.attempt?.opRef).toBe(result.opRef);
+	const statusReads = f.port.statusReads.slice(readsBefore).filter((read) => read.opRef === result.opRef);
+	expect(statusReads).toHaveLength(1);
+	expect(statusReads[0]?.relayUsed).toBe(true);
+});
+
+test("#439 relay transport failure triggers exactly one CLI fallback per status call", async () => {
+	const f = await fixture();
+	const result = await started(f);
+	const originalStatus = f.port.status.bind(f.port);
+	// Track call sequence for specific opRef
+	let relayCalls = 0;
+	let fallbackCalls = 0;
+	// Inject relay transport failure on first relay attempt
+	f.port.status = async (input) => {
+		const isRelay = input.relay !== undefined;
+		if (input.opRef === result.opRef) {
+			if (isRelay && relayCalls++ === 0) {
+				throw new RelayClosedError(input.sessionId, "test relay failure", true);
+			}
+			if (!isRelay) {
+				fallbackCalls++;
+			}
+		}
+		return originalStatus(input);
+	};
+	// Trigger one status poll cycle
+	f.port.emitTool(result.sessionId, { toolName: "bash" });
+	await until(() => fallbackCalls > 0);
+	// With relay failure, should have triggered both relay attempt and CLI fallback
+	expect(relayCalls).toBeGreaterThanOrEqual(1);
+	expect(fallbackCalls).toBe(1);
+});
+
+test("#439 relay non-transport failure is not caught as transport failure", async () => {
+	const f = await fixture();
+	const result = await started(f);
+	const originalStatus = f.port.status.bind(f.port);
+	// Track whether relay was called and if fallback was attempted
+	let relayErrorThrown = false;
+	let fallbackCalled = false;
+	// Inject a non-transport error (regular Error, not RelayClosedError)
+	f.port.status = async (input) => {
+		const isRelay = input.relay !== undefined;
+		if (input.opRef === result.opRef) {
+			if (isRelay && !relayErrorThrown) {
+				relayErrorThrown = true;
+				// This error is NOT a transport failure (not RelayClosedError)
+				throw new Error("non-transport relay error");
+			}
+			if (!isRelay) {
+				fallbackCalled = true;
+			}
+		}
+		return originalStatus(input);
+	};
+	// Trigger one status poll cycle
+	f.port.emitTool(result.sessionId, { toolName: "bash" });
+	await until(() => f.port.statusReads.some((read) => read.opRef === result.opRef));
+	// Non-transport error should not trigger fallback
+	expect(relayErrorThrown).toBe(true);
+	expect(fallbackCalled).toBe(false);
+	expect(f.port.statusReads.filter((read) => read.opRef === result.opRef).every((read) => read.relayUsed)).toBe(true);
+});
+
+test("work.start resolves origin bases from local remote-tracking refs", async () => {
+	const { repoDir, bareRepo, cleanup } = await bareRepoFixture("remote-tracking-base");
+	const env = {
+		...process.env,
+		GIT_AUTHOR_NAME: "test",
+		GIT_AUTHOR_EMAIL: "test@test",
+		GIT_COMMITTER_NAME: "test",
+		GIT_COMMITTER_EMAIL: "test@test",
+	};
+	const git = (...args: string[]) => {
+		const result = Bun.spawnSync(["git", "-C", repoDir, ...args], { env, stdout: "pipe", stderr: "pipe" });
+		if (result.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr.toString()}`);
+		return result.stdout.toString().trim();
+	};
+	try {
+		const defaultBranch = git("branch", "--show-current");
+		git("remote", "add", "origin", bareRepo);
+		git("push", "-q", "-u", "origin", defaultBranch);
+		git("checkout", "-q", "-b", "dev");
+		git("commit", "-q", "--allow-empty", "-m", "remote-only dev commit");
+		git("push", "-q", "-u", "origin", "dev");
+		const remoteDevSha = git("rev-parse", "refs/remotes/origin/dev");
+		git("checkout", "-q", defaultBranch);
+		git("branch", "-D", "dev");
+		const localDevBranch = Bun.spawnSync(["git", "-C", repoDir, "show-ref", "--verify", "refs/heads/dev"], {
+			stdout: "pipe",
+			stderr: "pipe",
+		});
+		expect(localDevBranch.exitCode).not.toBe(0);
+
+		const f = await fixture();
+		const result = await f.manager.start({
+			name: "remote-tracking-base",
+			text: "work",
+			repo: repoDir,
+			base: "origin/dev",
+		});
+		if (!result.started) throw new Error("work did not start");
+		const job = f.job("remote-tracking-base");
+		expect(job.baselineSha).toBe(remoteDevSha);
+		expect(git("rev-parse", "refs/remotes/origin/dev")).toBe(remoteDevSha);
+		const worktreeHead = Bun.spawnSync(["git", "-C", job.lane.worktreePath, "rev-parse", "HEAD"], {
+			stdout: "pipe",
+			stderr: "pipe",
+		});
+		expect(worktreeHead.stdout?.toString().trim()).toBe(remoteDevSha);
+	} finally {
+		await cleanup();
+	}
+});
+
+test("work.start defaults to origin/HEAD when its branch exists only as a remote-tracking ref", async () => {
+	const { repoDir, bareRepo, cleanup } = await bareRepoFixture("remote-default-base");
+	const env = {
+		...process.env,
+		GIT_AUTHOR_NAME: "test",
+		GIT_AUTHOR_EMAIL: "test@test",
+		GIT_COMMITTER_NAME: "test",
+		GIT_COMMITTER_EMAIL: "test@test",
+	};
+	const git = (...args: string[]) => {
+		const result = Bun.spawnSync(["git", "-C", repoDir, ...args], { env, stdout: "pipe", stderr: "pipe" });
+		if (result.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${result.stderr.toString()}`);
+		return result.stdout.toString().trim();
+	};
+	try {
+		const defaultBranch = git("branch", "--show-current");
+		git("remote", "add", "origin", bareRepo);
+		git("push", "-q", "-u", "origin", defaultBranch);
+		git("remote", "set-head", "origin", defaultBranch);
+		expect(git("symbolic-ref", "refs/remotes/origin/HEAD")).toBe(`refs/remotes/origin/${defaultBranch}`);
+		const remoteDefaultSha = git("rev-parse", `refs/remotes/origin/${defaultBranch}`);
+		const currentBranch = `${defaultBranch}-current`;
+		git("checkout", "-q", "-b", currentBranch);
+		git("commit", "-q", "--allow-empty", "-m", "current local branch");
+		git("branch", "-D", defaultBranch);
+		const deletedLocalDefault = Bun.spawnSync(
+			["git", "-C", repoDir, "show-ref", "--verify", `refs/heads/${defaultBranch}`],
+			{ env, stdout: "pipe", stderr: "pipe" },
+		);
+		expect(deletedLocalDefault.exitCode).not.toBe(0);
+
+		const f = await fixture();
+		const result = await f.manager.start({ name: "remote-default-base", text: "work", repo: repoDir });
+		if (!result.started) throw new Error("work did not start");
+		const job = f.job("remote-default-base");
+		expect(job.baselineSha).toBe(remoteDefaultSha);
+		expect(git("rev-parse", `refs/remotes/origin/${defaultBranch}`)).toBe(remoteDefaultSha);
+		const managedDefaultSha = Bun.spawnSync(["git", "rev-parse", "--verify", `refs/heads/${defaultBranch}^{commit}`], {
+			cwd: job.lane.repositoryPath,
+			env,
+			stdout: "pipe",
+			stderr: "pipe",
+		});
+		expect(managedDefaultSha.exitCode).toBe(0);
+		expect(managedDefaultSha.stdout?.toString().trim()).toBe(remoteDefaultSha);
+		const worktreeHead = Bun.spawnSync(["git", "-C", job.lane.worktreePath, "rev-parse", "HEAD"], {
+			stdout: "pipe",
+			stderr: "pipe",
+		});
+		expect(worktreeHead.stdout?.toString().trim()).toBe(remoteDefaultSha);
+	} finally {
+		await cleanup();
+	}
+});
+
+test("issue #480: operator retire cleans up worktree and branch", async () => {
+	// Create a bare git repo to test against
+	const repoDir = await mkdtemp(join(tmpdir(), "test-repo-retire-"));
+	const bareRepo = await mkdtemp(join(tmpdir(), "bare-repo-retire-"));
+	try {
+		const git = (...args: string[]) =>
+			Bun.spawnSync(["git", "-C", repoDir, ...args], {
+				env: {
+					...process.env,
+					GIT_AUTHOR_NAME: "test",
+					GIT_AUTHOR_EMAIL: "test@test",
+					GIT_COMMITTER_NAME: "test",
+					GIT_COMMITTER_EMAIL: "test@test",
+				},
+			});
+
+		git("init", "-q");
+		git("config", "user.name", "test");
+		git("config", "user.email", "test@test");
+		git("commit", "-q", "--allow-empty", "-m", "initial");
+
+		Bun.spawnSync(["git", "clone", "--bare", repoDir, bareRepo], {
+			stdout: "ignore",
+			stderr: "ignore",
+		});
+
+		const f = await fixture();
+		const result = await f.manager.start({
+			name: "retire-test",
+			text: "work",
+			cwd: f.directory,
+			repo: bareRepo,
+		});
+		if (!result.started) throw new Error("work did not start");
+
+		const job = f.job("retire-test");
+		const worktreePath = job.lane.worktreePath;
+		const repositoryPath = job.lane.repositoryPath!;
+		expect(worktreePath).toBeDefined();
+		const branchBefore = Bun.spawnSync(
+			["git", "-C", repositoryPath, "show-ref", "--verify", `refs/heads/${managedLaneBranchName("retire-test")}`],
+			{ stdout: "pipe", stderr: "pipe" },
+		);
+		expect(branchBefore.exitCode).toBe(0);
+
+		// Verify worktree exists
+		const existsBefore = Bun.spawnSync(["git", "-C", worktreePath, "rev-parse", "--git-dir"], {
+			stdout: "pipe",
+		});
+		expect(existsBefore.exitCode).toBe(0);
+
+		// Complete the work and retire the lane
+		f.port.complete(result.opRef, "test complete");
+		await until(() => f.db.work.workAttemptOpen().length === 0);
+
+		const retireOutcome = await f.lanes.retire("retire-test", "operator");
+		expect(retireOutcome.retired).toBe(true);
+
+		// Verify worktree was deleted
+		const exitsAfter = Bun.spawnSync(["git", "-C", worktreePath, "rev-parse", "--git-dir"], {
+			stdout: "pipe",
+			stderr: "pipe",
+		});
+		expect(exitsAfter.exitCode).not.toBe(0);
+
+		// The per-lane bare repository is removed with the worktree and branch.
+		expect(await Bun.file(join(repositoryPath, "HEAD")).exists()).toBe(false);
+	} finally {
+		await rm(repoDir, { recursive: true, force: true });
+		await rm(bareRepo, { recursive: true, force: true });
+	}
+});
+
+test("issue #480: cleanup failure on operator retire fails the retirement", async () => {
+	const repoDir = await mkdtemp(join(tmpdir(), "test-repo-cleanup-fail-"));
+	const bareRepo = await mkdtemp(join(tmpdir(), "bare-repo-cleanup-fail-"));
+	try {
+		const git = (...args: string[]) =>
+			Bun.spawnSync(["git", "-C", repoDir, ...args], {
+				env: {
+					...process.env,
+					GIT_AUTHOR_NAME: "test",
+					GIT_AUTHOR_EMAIL: "test@test",
+					GIT_COMMITTER_NAME: "test",
+					GIT_COMMITTER_EMAIL: "test@test",
+				},
+			});
+
+		git("init", "-q");
+		git("config", "user.name", "test");
+		git("config", "user.email", "test@test");
+		git("commit", "-q", "--allow-empty", "-m", "initial");
+
+		Bun.spawnSync(["git", "clone", "--bare", repoDir, bareRepo], {
+			stdout: "ignore",
+			stderr: "ignore",
+		});
+
+		const f = await fixture();
+		const result = await f.manager.start({
+			name: "cleanup-fail",
+			text: "work",
+			cwd: f.directory,
+			repo: bareRepo,
+		});
+		expect(result.started).toBe(true);
+
+		if (!result.started) throw new Error("work did not start");
+		const job = f.job("cleanup-fail");
+		const repository = job.lane.repositoryPath;
+
+		// Complete the work
+		f.port.complete(result.opRef, "test complete");
+		await until(() => f.db.work.workAttemptOpen().length === 0);
+
+		// Remove the managed bare repository so git cannot unlink its registered worktree.
+		if (repository) await rm(repository, { recursive: true, force: true });
+
+		// Attempt to retire should fail due to cleanup failure
+		const retireOutcome = await f.lanes.retire("cleanup-fail", "operator");
+		expect(retireOutcome.retired).toBe(false);
+		if (!retireOutcome.retired) {
+			expect(retireOutcome.reason).toContain("worktree cleanup failed");
+		}
+	} finally {
+		await rm(repoDir, { recursive: true, force: true });
+		await rm(bareRepo, { recursive: true, force: true });
+	}
+});
+
+test("issue #480: operator retire refuses a persisted repository path outside its managed lane directory", async () => {
+	const { bareRepo, cleanup } = await bareRepoFixture("repository-path-corruption");
+	try {
+		const f = await fixture();
+		const name = "corrupt-repository-path";
+		const result = await f.manager.start({ name, text: "work", repo: bareRepo });
+		if (!result.started) throw new Error("work did not start");
+		const managedRepositoryPath = f.job(name).lane.repositoryPath!;
+		const unrelatedDirectory = join(f.directory, "unrelated-repository");
+		await mkdir(unrelatedDirectory);
+		const sentinelPath = join(unrelatedDirectory, "keep.txt");
+		await Bun.write(sentinelPath, "preserve");
+
+		f.port.complete(result.opRef, "test complete");
+		await until(() => f.db.work.workAttemptOpen().length === 0);
+
+		const job = f.job(name);
+		const corrupted = { ...job, lane: { ...job.lane, repositoryPath: unrelatedDirectory } };
+		f.db.transaction((tx) =>
+			f.db.work.putLaneJob(tx, {
+				jobId: corrupted.jobId,
+				laneKey: `work-${name}`,
+				state: corrupted.state,
+				createdAt: corrupted.createdAt,
+				updatedAt: corrupted.updatedAt,
+				lane: { branch: corrupted.lane.branch, worktreePath: corrupted.lane.worktreePath },
+				json: JSON.stringify(corrupted),
+			}),
+		);
+
+		const retired = await f.lanes.retire(name, "operator");
+		expect(retired.retired).toBe(false);
+		if (!retired.retired) expect(retired.reason).toContain("worktree cleanup failed");
+		expect(await Bun.file(sentinelPath).text()).toBe("preserve");
+		expect(await Bun.file(join(managedRepositoryPath, "HEAD")).exists()).toBe(true);
+	} finally {
+		await cleanup();
+	}
+});
+
+test("issue #480: operator retire tolerates an externally removed worktree", async () => {
+	const { bareRepo, cleanup } = await bareRepoFixture("external-worktree-removal");
+	try {
+		const f = await fixture();
+		const name = "external-removal";
+		const result = await f.manager.start({ name, text: "work", cwd: f.directory, repo: bareRepo });
+		if (!result.started) throw new Error("work did not start");
+		const job = f.job(name);
+		const repositoryPath = job.lane.repositoryPath!;
+
+		f.port.complete(result.opRef, "test complete");
+		await until(() => f.db.work.workAttemptOpen().length === 0);
+
+		// Simulate an external rm -rf: the worktree directory disappears but Git
+		// still has its administrative entry until `worktree prune` runs.
+		await rm(job.lane.worktreePath, { recursive: true, force: true });
+		const staleRegistration = Bun.spawnSync(["git", "worktree", "list", "--porcelain"], {
+			cwd: repositoryPath,
+			stdout: "pipe",
+			stderr: "pipe",
+		});
+		expect(staleRegistration.exitCode).toBe(0);
+		const registeredPaths = staleRegistration.stdout
+			?.toString()
+			.split(/\r?\n/)
+			.filter((line) => line.startsWith("worktree "))
+			.map((line) => line.slice("worktree ".length).replace(/\\/g, "/"));
+		expect(registeredPaths?.includes(managedLaneWorktreePath(f.seoyuHome, name).replace(/\\/g, "/"))).toBe(true);
+
+		const retired = await f.lanes.retire(name, "operator");
+		expect(retired.retired).toBe(true);
+		expect(await Bun.file(join(repositoryPath, "HEAD")).exists()).toBe(false);
+	} finally {
+		await cleanup();
+	}
+});
+
+test("issue #480: force retire preserves worktree and branch for resume", async () => {
+	const repoDir = await mkdtemp(join(tmpdir(), "test-repo-force-retire-"));
+	const bareRepo = await mkdtemp(join(tmpdir(), "bare-repo-force-retire-"));
+	try {
+		const git = (...args: string[]) =>
+			Bun.spawnSync(["git", "-C", repoDir, ...args], {
+				env: {
+					...process.env,
+					GIT_AUTHOR_NAME: "test",
+					GIT_AUTHOR_EMAIL: "test@test",
+					GIT_COMMITTER_NAME: "test",
+					GIT_COMMITTER_EMAIL: "test@test",
+				},
+			});
+
+		git("init", "-q");
+		git("config", "user.name", "test");
+		git("config", "user.email", "test@test");
+		git("commit", "-q", "--allow-empty", "-m", "initial");
+
+		Bun.spawnSync(["git", "clone", "--bare", repoDir, bareRepo], {
+			stdout: "ignore",
+			stderr: "ignore",
+		});
+
+		const f = await fixture({ hostLostGraceMs: 20 });
+		const result = await f.manager.start({
+			name: "force-retire-test",
+			text: "work",
+			cwd: f.directory,
+			repo: bareRepo,
+		});
+		expect(result.started).toBe(true);
+
+		if (!result.started) throw new Error("work did not start");
+		const job = f.job("force-retire-test");
+		const worktreePath = job.lane.worktreePath;
+		const repositoryPath = job.lane.repositoryPath!;
+		const unpushedCommit = Bun.spawnSync(
+			[
+				"git",
+				"-C",
+				worktreePath,
+				"-c",
+				"user.name=test",
+				"-c",
+				"user.email=test@test",
+				"commit",
+				"--allow-empty",
+				"-m",
+				"unpushed work",
+			],
+			{ stdout: "pipe", stderr: "pipe" },
+		);
+		expect(unpushedCommit.exitCode).toBe(0);
+
+		// Simulate host loss by making session unavailable and marking as dead
+		const originalStatus = f.port.status;
+		f.port.status = async () => {
+			throw new Error("Session unavailable");
+		};
+		f.port.setSessionState(result.sessionId, { live: false });
+
+		// Force retire must preserve the managed worktree and branch.
+		const retireOutcome = await f.lanes.forceRetire("force-retire-test");
+		expect(retireOutcome.retired).toBe(true);
+		f.port.status = originalStatus;
+
+		// The durable job record still points to this worktree; forced retirement
+		// must not discard its unpushed branch or make the lane unusable.
+		const existsAfter = Bun.spawnSync(["git", "-C", worktreePath, "rev-parse", "--git-dir"], {
+			stdout: "pipe",
+			stderr: "pipe",
+		});
+		expect(existsAfter.exitCode).toBe(0);
+		const headSubject = Bun.spawnSync(["git", "-C", worktreePath, "log", "-1", "--format=%s"], { stdout: "pipe" });
+		expect(headSubject.stdout?.toString().trim()).toBe("unpushed work");
+
+		const branchCheck = Bun.spawnSync(
+			["git", "-C", repositoryPath, "show-ref", "--verify", `refs/heads/${managedLaneBranchName("force-retire-test")}`],
+			{
+				stdout: "pipe",
+				stderr: "pipe",
+			},
+		);
+		expect(branchCheck.exitCode).toBe(0);
+
+		const resumed = await f.manager.start({ name: "force-retire-test", text: "continue", resume: true });
+		expect(resumed).toMatchObject({ started: true });
+	} finally {
+		await rm(repoDir, { recursive: true, force: true });
+		await rm(bareRepo, { recursive: true, force: true });
+	}
+});
+
+test("issue #480: session binding uses worktree path, not input cwd", async () => {
+	const repoDir = await mkdtemp(join(tmpdir(), "test-repo-session-bind-"));
+	const bareRepo = await mkdtemp(join(tmpdir(), "bare-repo-session-bind-"));
+	try {
+		const git = (...args: string[]) =>
+			Bun.spawnSync(["git", "-C", repoDir, ...args], {
+				env: {
+					...process.env,
+					GIT_AUTHOR_NAME: "test",
+					GIT_AUTHOR_EMAIL: "test@test",
+					GIT_COMMITTER_NAME: "test",
+					GIT_COMMITTER_EMAIL: "test@test",
+				},
+			});
+
+		git("init", "-q");
+		git("config", "user.name", "test");
+		git("config", "user.email", "test@test");
+		git("commit", "-q", "--allow-empty", "-m", "initial");
+
+		Bun.spawnSync(["git", "clone", "--bare", repoDir, bareRepo], {
+			stdout: "ignore",
+			stderr: "ignore",
+		});
+
+		// Create fixture first, then set up bind tracking
+		const f = await fixture();
+		const bindCalls: SessionBindInput[] = [];
+		// Spy on port.bind to capture the input
+		const originalBind = f.port.bind.bind(f.port);
+		f.port.bind = async (input: SessionBindInput) => {
+			bindCalls.push(input);
+			return originalBind(input);
+		};
+
+		const result = await f.manager.start({
+			name: "session-bind-test",
+			text: "work",
+			cwd: f.directory, // This is the input cwd
+			repo: bareRepo,
+		});
+
+		expect(result.started).toBe(true);
+		const job = f.job("session-bind-test");
+		const worktreePath = job.lane.worktreePath;
+
+		// Verify that the bind call received the worktree path, not the input cwd
+		const bindCall = bindCalls[bindCalls.length - 1]; // Last bind call should be for our lane
+		expect(bindCall?.repo).toBe(worktreePath);
+		expect(bindCall?.repo).not.toBe(f.directory);
+	} finally {
+		await rm(repoDir, { recursive: true, force: true });
+		await rm(bareRepo, { recursive: true, force: true });
+	}
+});
+
+test("issue #480: all-dead retirement preserves the worktree", async () => {
+	const repoDir = await mkdtemp(join(tmpdir(), "test-repo-all-dead-"));
+	const bareRepo = await mkdtemp(join(tmpdir(), "bare-repo-all-dead-"));
+	try {
+		const git = (...args: string[]) =>
+			Bun.spawnSync(["git", "-C", repoDir, ...args], {
+				env: {
+					...process.env,
+					GIT_AUTHOR_NAME: "test",
+					GIT_AUTHOR_EMAIL: "test@test",
+					GIT_COMMITTER_NAME: "test",
+					GIT_COMMITTER_EMAIL: "test@test",
+				},
+			});
+
+		git("init", "-q");
+		git("config", "user.name", "test");
+		git("config", "user.email", "test@test");
+		git("commit", "-q", "--allow-empty", "-m", "initial");
+
+		Bun.spawnSync(["git", "clone", "--bare", repoDir, bareRepo], {
+			stdout: "ignore",
+			stderr: "ignore",
+		});
+
+		const f = await fixture();
+		const result = await f.manager.start({
+			name: "all-dead-test",
+			text: "work",
+			cwd: f.directory,
+			repo: bareRepo,
+		});
+
+		if (!result.started) throw new Error("work did not start");
+		const job = f.job("all-dead-test");
+		const worktreePath = job.lane.worktreePath;
+		const repositoryPath = job.lane.repositoryPath!;
+
+		// Verify worktree exists before force retire
+		const existsBefore = Bun.spawnSync(["git", "-C", worktreePath, "rev-parse", "--git-dir"], {
+			stdout: "pipe",
+			stderr: "pipe",
+		});
+		expect(existsBefore.exitCode).toBe(0);
+
+		// Make the session dead so it qualifies for all-dead retirement
+		f.port.setSessionState(result.sessionId, { live: false });
+
+		// Unattended all-dead retirement preserves the durable worktree.
+		const retireOutcome = await f.lanes.forceRetire("all-dead-test");
+		expect(retireOutcome.retired).toBe(true);
+
+		const existsAfter = Bun.spawnSync(["git", "-C", worktreePath, "rev-parse", "--git-dir"], {
+			stdout: "pipe",
+			stderr: "pipe",
+		});
+		expect(existsAfter.exitCode).toBe(0);
+		expect(await Bun.file(join(repositoryPath, "HEAD")).exists()).toBe(true);
+	} finally {
+		await rm(repoDir, { recursive: true, force: true });
+		await rm(bareRepo, { recursive: true, force: true });
+	}
+});
+
+async function bareRepoFixture(
+	prefix: string,
+): Promise<{ repoDir: string; bareRepo: string; cleanup: () => Promise<void> }> {
+	let repoDir = await mkdtemp(join(tmpdir(), `${prefix}-src-`));
+	let bareRepo = await mkdtemp(join(tmpdir(), `${prefix}-bare-`));
+	// Normalize paths to resolve macOS /var -> /private/var symlink
+	repoDir = await realpath(repoDir);
+	bareRepo = await realpath(bareRepo);
+	const env = {
+		...process.env,
+		GIT_AUTHOR_NAME: "test",
+		GIT_AUTHOR_EMAIL: "test@test",
+		GIT_COMMITTER_NAME: "test",
+		GIT_COMMITTER_EMAIL: "test@test",
+	};
+	Bun.spawnSync(["git", "-C", repoDir, "init", "-q"], { env });
+	Bun.spawnSync(["git", "-C", repoDir, "commit", "-q", "--allow-empty", "-m", "initial"], { env });
+	Bun.spawnSync(["git", "clone", "-q", "--bare", repoDir, bareRepo], { env });
+	return {
+		repoDir,
+		bareRepo,
+		cleanup: async () => {
+			await rm(repoDir, { recursive: true, force: true });
+			await rm(bareRepo, { recursive: true, force: true });
+		},
+	};
+}
+
+test("issue #480: a lane cwd inside the service checkout is refused", async () => {
+	const f = await fixture();
+	const inside = join(f.serviceDirectory, "packages", "gateway");
+	await mkdir(inside, { recursive: true });
+	for (const cwd of [f.serviceDirectory, inside, join(f.serviceDirectory, "not-yet-created")]) {
+		await expect(f.manager.start({ name: "a", text: "work", cwd })).rejects.toMatchObject({
+			code: "invalid_params",
+			detail: { reasonCode: "cwd_inside_service_dir", name: "a" },
+		});
+	}
+	expect(f.port.binds).toHaveLength(0);
+	expect(f.port.sends).toHaveLength(0);
+});
+
+test("issue #480: a generated worktree inside the service checkout is refused", async () => {
+	const { bareRepo, cleanup } = await bareRepoFixture("svc-worktree");
+	try {
+		const f = await fixture();
+		const manager = await f.restart({ laneRoot: join(f.serviceDirectory, "lanes-root") });
+		await expect(manager.start({ name: "a", text: "work", cwd: f.directory, repo: bareRepo })).rejects.toMatchObject({
+			code: "invalid_params",
+			detail: { reasonCode: "cwd_inside_service_dir" },
+		});
+		expect(await Bun.file(managedLaneRepositoryPath(join(f.serviceDirectory, "lanes-root"), "a")).exists()).toBe(false);
+	} finally {
+		await cleanup();
+	}
+});
+
+test("issue #480: a managed repository symlink into the service checkout is refused", async () => {
+	const { bareRepo, cleanup } = await bareRepoFixture("svc-repository");
+	try {
+		const f = await fixture();
+		const laneRoot = join(f.seoyuHome, "lanes-root");
+		await mkdir(laneRoot, { recursive: true });
+		await symlink(f.serviceDirectory, join(laneRoot, "repositories"));
+		const manager = await f.restart({ laneRoot });
+		await expect(manager.start({ name: "a", text: "work", repo: bareRepo })).rejects.toMatchObject({
+			code: "invalid_params",
+			detail: { reasonCode: "cwd_inside_service_dir" },
+		});
+		expect(f.port.binds).toHaveLength(0);
+		expect(await Bun.file(join(f.serviceDirectory, "a")).exists()).toBe(false);
+	} finally {
+		await cleanup();
+	}
+});
+
+test("issue #480: re-starting a repo-bound lane is matched by repository, not by the caller cwd", async () => {
+	const { bareRepo, cleanup } = await bareRepoFixture("rebind");
+	try {
+		const f = await fixture();
+		const first = await f.manager.start({ name: "a", text: "work", cwd: f.directory, repo: bareRepo });
+		expect(first.started).toBe(true);
+		// Same repository from the same caller cwd: the lane is recognized (its attempt is still
+		// open), not rejected as a cwd mismatch against the generated worktree path.
+		await expect(f.manager.start({ name: "a", text: "again", cwd: f.directory, repo: bareRepo })).rejects.toMatchObject(
+			{ detail: { reasonCode: "attempt_open" } },
+		);
+		// A different repository for the same lane name is a mismatch.
+		await expect(
+			f.manager.start({ name: "a", text: "again", cwd: f.directory, repo: `${bareRepo}-other` }),
+		).rejects.toMatchObject({ detail: { reasonCode: "lane_repository_mismatch" } });
+	} finally {
+		await cleanup();
+	}
+});
+
+test("issue #480: the production service directory is this source checkout, not the bun runtime", () => {
+	const root = Bun.spawnSync(["git", "-C", import.meta.dir, "rev-parse", "--show-toplevel"])
+		.stdout.toString()
+		.trim();
+	expect(getServiceDirectory()).toBe(root);
+	expect(getServiceDirectory()).not.toBe(dirname(process.execPath));
+});
+
+test("issue #579: a compiled binary resolves the service directory from its own path, not the virtual module root", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "gw-579-"));
+	try {
+		const entry = join(dir, "entry.ts");
+		await writeFile(
+			entry,
+			`import { getServiceDirectory } from ${JSON.stringify(join(import.meta.dir, "../src/orchestrator/work-lane"))};\nconsole.log(getServiceDirectory());\n`,
+		);
+		const outfile = join(dir, "probe");
+		const build = Bun.spawnSync([process.execPath, "build", "--compile", entry, "--outfile", outfile]);
+		expect(build.exitCode).toBe(0);
+		if (process.platform === "darwin") {
+			const sign = Bun.spawnSync(["codesign", "--force", "--sign", "-", outfile]);
+			expect(sign.exitCode).toBe(0);
+		}
+		const run = Bun.spawnSync([outfile], { cwd: dir });
+		expect(run.exitCode).toBe(0);
+		const resolved = run.stdout.toString().trim();
+		expect(resolved).toBe(await realpath(dir));
+		expect(() => assertOutsideServiceDirectory(resolved, join(tmpdir(), "elsewhere"), "probe")).not.toThrow();
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+}, 60_000);
+
+/** The next bind waits until released, as a slow clone, broker wait or bind does; later binds pass through. */
+function gateBind(f: Awaited<ReturnType<typeof fixture>>) {
+	const original = f.port.bind.bind(f.port);
+	let release!: () => void;
+	let fail: ((error: Error) => void) | undefined;
+	const gate = new Promise<void>((resolve, reject) => {
+		release = resolve;
+		fail = reject;
+	});
+	let entered = false;
+	f.port.bind = async (input: SessionBindInput) => {
+		if (entered) return original(input);
+		entered = true;
+		await gate;
+		return original(input);
+	};
+	return { release, fail: (error: Error) => fail?.(error), entered: () => entered };
+}
+
+test("#707: a fresh lane start is visible as admitting before its record exists, and a same-name retry does not start it twice", async () => {
+	const f = await fixture();
+	const gate = gateBind(f);
+	const first = f.manager.start({ name: "slow", text: "work", cwd: f.directory });
+	await pollUntil(f, gate.entered);
+	// The caller timed out here; the start was accepted and is still being admitted.
+	const admitting = await f.manager.status({ name: "slow" });
+	expect(admitting).toMatchObject({
+		jobId: laneJobIdentity("slow").jobId,
+		state: "admitting",
+		attempt: null,
+		op: null,
+	});
+	expect(admitting.admission?.startedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+	expect(await f.manager.start({ name: "slow", text: "work", cwd: f.directory })).toMatchObject({
+		started: false,
+		held: true,
+		state: "admitting",
+	});
+	gate.release();
+	expect(await first).toMatchObject({ started: true, jobId: laneJobIdentity("slow").jobId });
+	expect(f.port.binds).toHaveLength(1);
+	expect(f.port.sends).toHaveLength(1);
+	const admitted = await f.manager.status({ name: "slow" });
+	expect(admitted.state).toBe("running");
+	expect(admitted.admission).toBeUndefined();
+});
+
+test("#707: a failed fresh admission is reported by status until the name is started again", async () => {
+	const f = await fixture();
+	const gate = gateBind(f);
+	const first = f.manager.start({ name: "doomed", text: "work", cwd: f.directory });
+	await pollUntil(f, gate.entered);
+	gate.fail(new Error("bind exploded"));
+	await expect(first).rejects.toMatchObject({ detail: { reasonCode: "bind_failed" } });
+	expect(f.db.work.laneJobJson(laneJobIdentity("doomed").jobId)).toBeUndefined();
+	const failed = await f.manager.status({ name: "doomed" });
+	expect(failed).toMatchObject({ state: "admission_failed", attempt: null, op: null });
+	expect(failed.admission?.failedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+	expect(failed.admission?.reason).toContain("work lane bind failed");
+	// A failed admission does not hold the name: a new start admits it normally.
+	const retried = await f.manager.start({ name: "doomed", text: "work", cwd: f.directory });
+	expect(retried.started).toBe(true);
+	expect((await f.manager.status({ name: "doomed" })).admission).toBeUndefined();
+	await expect(f.manager.status({ name: "never-started" })).rejects.toMatchObject({
+		detail: { reasonCode: "unknown_work_lane" },
+	});
+});
+
+test("#604: an operator directive reaches a running lane before its next step and every later lane start", async () => {
+	const f = await fixture();
+	await started(f, "running");
+	const added = await f.manager.directive({ action: "add", text: "Do not render video or run TTS on this host." });
+	expect(added.propagated).toEqual([{ name: "running", steered: true }]);
+	expect(added.directives).toHaveLength(1);
+	const [directive] = added.directives;
+	expect(directive).toMatchObject({ scope: "owner", text: "Do not render video or run TTS on this host." });
+	expect(directive!.id).toMatch(/^wd-[0-9a-f]{8}$/);
+	expect(f.port.steers).toHaveLength(1);
+	expect(f.port.steers[0]!.text).toContain("New standing directive from your operator");
+	expect(f.port.steers[0]!.text).toContain(`- (${directive!.id}) Do not render video or run TTS on this host.`);
+	// A lane started afterwards carries it ahead of its task.
+	await started(f, "later");
+	const laterSend = f.port.sends.at(-1)!;
+	expect(laterSend.text.startsWith("[Standing directives from your operator.")).toBe(true);
+	expect(laterSend.text).toContain(`- (${directive!.id}) Do not render video or run TTS on this host.`);
+	expect(laterSend.text.endsWith("\n\nwork")).toBe(true);
+	// Removed directives stop applying.
+	expect((await f.manager.directive({ action: "remove", id: directive!.id })).directives).toEqual([]);
+	const g = await fixture();
+	const removed = await g.manager.directive({ action: "add", text: "temporary" });
+	expect(removed.propagated).toEqual([]);
+	await g.manager.directive({ action: "remove", id: removed.directives[0]!.id });
+	await started(g, "after-removal");
+	expect(g.port.sends.at(-1)!.text).toBe("work");
+});
+
+test("#604: a conversation's directive binds only the lanes that conversation started, and lanes cannot set one", async () => {
+	const f = await fixture();
+	const personaKey = originKey(origin);
+	f.db.transaction((tx) => f.db.bindings.bindAtEpoch(tx, personaKey, "persona-session", 0));
+	const own = await f.manager.start({
+		name: "own",
+		text: "work",
+		cwd: f.directory,
+		callerSessionId: "persona-session",
+	});
+	if (!own.started) throw new Error("unexpected hold");
+	await started(f, "other");
+	const added = await f.manager.directive({
+		action: "add",
+		text: "seoyu work stops at issues; no fix lanes.",
+		callerSessionId: "persona-session",
+	});
+	expect(added.propagated).toEqual([{ name: "own", steered: true }]);
+	expect(added.directives.map((directive) => directive.scope)).toEqual([personaKey]);
+	expect(f.port.steers.map((steer) => steer.sessionId)).toEqual([own.sessionId]);
+	// The host operator sees every directive; the other conversation's lane got none.
+	expect((await f.manager.directive({ action: "list" })).directives).toHaveLength(1);
+	const laneSession = f.db.bindings.getSessionRecord(workSessionKey("other"))!.sessionId;
+	await expect(
+		f.manager.directive({ action: "add", text: "lanes cannot widen or narrow this", callerSessionId: laneSession }),
+	).rejects.toMatchObject({ detail: { reasonCode: "directive_from_lane" } });
+	await expect(f.manager.directive({ action: "remove", id: "wd-00000000" })).rejects.toMatchObject({
+		detail: { reasonCode: "unknown_directive" },
+	});
+});

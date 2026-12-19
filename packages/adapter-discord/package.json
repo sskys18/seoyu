@@ -1,0 +1,21 @@
+{
+	"name": "@gajae-gateway/adapter-discord",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./src/main.ts"
+	},
+	"scripts": {
+		"start": "bun run src/main.ts",
+		"test": "bun test"
+	},
+	"dependencies": {
+		"@gajae-gateway/images": "workspace:*",
+		"@gajae-gateway/home": "workspace:*",
+		"@gajae-gateway/log": "workspace:*",
+		"@gajae-gateway/protocol": "workspace:*",
+		"@gajae-gateway/sdk": "workspace:*",
+		"discord.js": "^14.25.1"
+	}
+}

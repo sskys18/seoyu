@@ -9,6 +9,7 @@ import pytest
 from ops import release_verify
 
 SOURCE_COMMIT = "a" * 40
+PLATFORM = "linux-arm64"
 
 
 def isolated_env(home):
@@ -76,6 +77,7 @@ def manifest_for(case):
     return {
         "schema": release_verify.SCHEMA,
         "sourceCommit": SOURCE_COMMIT,
+        "platform": PLATFORM,
         "artifacts": {
             name: hashlib.sha256((case["artifacts"] / name).read_bytes()).hexdigest()
             for name in release_verify.ARTIFACT_NAMES
@@ -110,48 +112,58 @@ def release_case(tmp_path):
     return case
 
 
-def verify(case, *, source_commit=SOURCE_COMMIT):
+def verify(case, *, source_commit=SOURCE_COMMIT, platform=PLATFORM):
     return release_verify.verify_release(
         case["manifest"],
         case["signature"],
         case["artifacts"],
         case["public_key"],
         expected_source_commit=source_commit,
+        expected_platform=platform,
     )
 
 
-def test_verifies_signed_source_archive_and_exact_artifact_set(
+def test_verifies_signature_identity_source_platform_and_exact_artifact_set(
     release_case,
 ):
     result = verify(release_case)
 
     assert result == release_verify.ReleaseVerification(
         source_commit=SOURCE_COMMIT,
-        artifact_count=1,
+        platform=PLATFORM,
+        artifact_count=7,
     )
 
 
 @pytest.mark.parametrize(
-    ("source_commit", "message"),
+    ("source_commit", "platform", "message"),
     [
-        ("b" * 40, "source commit mismatch"),
-        ("A" * 40, "invalid expected source commit"),
+        ("b" * 40, PLATFORM, "source commit mismatch"),
+        (SOURCE_COMMIT, "linux-x64", "release platform mismatch"),
+        ("A" * 40, PLATFORM, "invalid expected source commit"),
+        (SOURCE_COMMIT, "freebsd-x64", "unsupported expected platform"),
     ],
 )
-def test_rejects_wrong_expected_source_commit(release_case, source_commit, message):
+def test_rejects_wrong_expected_identity(
+    release_case, source_commit, platform, message
+):
     with pytest.raises(release_verify.ReleaseVerificationError, match=message):
-        verify(release_case, source_commit=source_commit)
+        verify(release_case, source_commit=source_commit, platform=platform)
 
 
-@pytest.mark.parametrize("change", ["extra", "missing", "bad_digest", "extra_field"])
+@pytest.mark.parametrize(
+    "change", ["extra", "missing", "bad_digest", "bad_platform", "extra_field"]
+)
 def test_rejects_manifest_substitution_and_malformed_fields(release_case, change):
     document = manifest_for(release_case)
     if change == "extra":
-        document["artifacts"]["untrusted.tar"] = "0" * 64
+        document["artifacts"]["seoyu-untrusted"] = "0" * 64
     elif change == "missing":
-        del document["artifacts"][release_verify.SOURCE_ARCHIVE]
+        del document["artifacts"]["seoyu-admin"]
     elif change == "bad_digest":
-        document["artifacts"][release_verify.SOURCE_ARCHIVE] = "not-a-sha256"
+        document["artifacts"]["seoyu"] = "not-a-sha256"
+    elif change == "bad_platform":
+        document["platform"] = "linux-x86"
     else:
         document["comment"] = "unsigned extension fields are not accepted"
     signed_json(release_case, document)
@@ -162,8 +174,12 @@ def test_rejects_manifest_substitution_and_malformed_fields(release_case, change
 
 def test_rejects_duplicate_manifest_keys(release_case):
     raw = (
-        b'{"schema":"seoyu-release/2","schema":"seoyu-release/2",'
-        b'"sourceCommit":"' + SOURCE_COMMIT.encode() + b'","artifacts":{}}'
+        b'{"schema":"seoyu-release/1","schema":"seoyu-release/1",'
+        b'"sourceCommit":"'
+        + SOURCE_COMMIT.encode()
+        + b'","platform":"'
+        + PLATFORM.encode()
+        + b'","artifacts":{}}'
     )
     sign_manifest(release_case, raw)
 
@@ -233,16 +249,14 @@ def test_rejects_symlinked_manifest_signature_or_trusted_key(release_case, input
 
 
 def test_rejects_symlinked_artifact_and_artifact_directory(release_case, tmp_path):
-    archive = release_case["artifacts"] / release_verify.SOURCE_ARCHIVE
-    archive.unlink()
-    outside_archive = tmp_path / "outside-source.tar"
-    outside_archive.write_bytes(b"outside archive")
-    archive.symlink_to(outside_archive)
+    binary = release_case["artifacts"] / "seoyu"
+    binary.unlink()
+    binary.symlink_to(release_case["artifacts"] / "source.tar")
     with pytest.raises(release_verify.ReleaseVerificationError, match="unsafe"):
         verify(release_case)
 
-    archive.unlink()
-    archive.write_bytes(b"synthetic test artifact: source.tar")
+    binary.unlink()
+    binary.write_bytes(b"synthetic test artifact: seoyu")
     real_directory = release_case["artifacts"]
     link_directory = tmp_path / "artifact-directory-link"
     real_directory.rename(tmp_path / "actual-artifacts")
@@ -255,8 +269,8 @@ def test_rejects_symlinked_artifact_and_artifact_directory(release_case, tmp_pat
 
 
 def test_rejects_artifact_content_substitution(release_case):
-    (release_case["artifacts"] / release_verify.SOURCE_ARCHIVE).write_bytes(
-        b"substituted source archive"
+    (release_case["artifacts"] / "seoyu-slack").write_bytes(
+        b"substituted synthetic binary"
     )
 
     with pytest.raises(
@@ -266,7 +280,7 @@ def test_rejects_artifact_content_substitution(release_case):
 
 
 def test_rejects_unlisted_release_artifacts(release_case):
-    (release_case["artifacts"] / "seoyu").write_bytes(b"unexpected bundled binary")
+    (release_case["artifacts"] / "unlisted-synthetic-binary").write_bytes(b"unlisted")
 
     with pytest.raises(
         release_verify.ReleaseVerificationError, match="artifact set mismatch"
@@ -287,12 +301,15 @@ def test_cli_reports_verified_identity_without_artifact_contents(release_case, c
             str(release_case["public_key"]),
             "--source-commit",
             SOURCE_COMMIT,
+            "--platform",
+            PLATFORM,
         ]
     )
 
     assert result == 0
     assert json.loads(capsys.readouterr().out) == {
-        "artifact_count": 1,
+        "artifact_count": 7,
+        "platform": PLATFORM,
         "source_commit": SOURCE_COMMIT,
         "status": "verified",
     }

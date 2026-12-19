@@ -1,9 +1,11 @@
-"""Verify a local ``seoyu-release/2`` manifest and its portable source archive.
+"""Verify a local ``seoyu-release/1`` manifest and its seven release artifacts.
 
-The manifest has exactly ``schema``, ``sourceCommit``, and ``artifacts`` fields.
-``artifacts`` maps only ``source.tar`` to a lowercase SHA-256 digest.
-Verification needs an external Ed25519 public key and OpenSSH
-``ssh-keygen -Y verify``; it never extracts or executes the archive.
+The manifest has exactly ``schema``, ``sourceCommit``, ``platform``, and
+``artifacts`` fields. ``artifacts`` maps the six fixed Seoyu executable names
+and ``source.tar`` to lowercase SHA-256 digests. Verification needs an external
+Ed25519 public key and OpenSSH ``ssh-keygen -Y verify``; it never extracts or
+executes an artifact. Supported platforms are ``linux-x64``, ``linux-arm64``,
+and ``darwin-arm64``.
 """
 
 from __future__ import annotations
@@ -26,11 +28,20 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-SCHEMA = "seoyu-release/2"
+SCHEMA = "seoyu-release/1"
 NAMESPACE = "seoyu-release"
 SIGNER_IDENTITY = "seoyu-release"
+SUPPORTED_PLATFORMS = frozenset({"linux-x64", "linux-arm64", "darwin-arm64"})
+BINARY_NAMES = (
+    "seoyu",
+    "seoyu-gateway",
+    "seoyu-discord",
+    "seoyu-telegram",
+    "seoyu-slack",
+    "seoyu-admin",
+)
 SOURCE_ARCHIVE = "source.tar"
-ARTIFACT_NAMES = (SOURCE_ARCHIVE,)
+ARTIFACT_NAMES = (*BINARY_NAMES, SOURCE_ARCHIVE)
 MANIFEST_MAX_BYTES = 64 * 1024
 SIGNATURE_MAX_BYTES = 64 * 1024
 PUBLIC_KEY_MAX_BYTES = 4 * 1024
@@ -45,6 +56,7 @@ class ReleaseVerificationError(ValueError):
 @dataclass(frozen=True)
 class ReleaseVerification:
     source_commit: str
+    platform: str
     artifact_count: int
 
 
@@ -61,7 +73,7 @@ def _reject_constant(_value: str) -> None:
     raise ReleaseVerificationError("malformed release manifest")
 
 
-def _parse_manifest(raw: bytes) -> tuple[str, dict[str, str]]:
+def _parse_manifest(raw: bytes) -> tuple[str, str, dict[str, str]]:
     try:
         manifest = json.loads(
             raw.decode("utf-8"),
@@ -74,6 +86,7 @@ def _parse_manifest(raw: bytes) -> tuple[str, dict[str, str]]:
     if type(manifest) is not dict or set(manifest) != {
         "schema",
         "sourceCommit",
+        "platform",
         "artifacts",
     }:
         raise ReleaseVerificationError("malformed release manifest")
@@ -81,12 +94,15 @@ def _parse_manifest(raw: bytes) -> tuple[str, dict[str, str]]:
         raise ReleaseVerificationError("unsupported release manifest schema")
 
     source_commit = manifest["sourceCommit"]
+    platform = manifest["platform"]
     artifacts = manifest["artifacts"]
     if (
         not isinstance(source_commit, str)
         or _COMMIT_RE.fullmatch(source_commit) is None
     ):
         raise ReleaseVerificationError("invalid source commit")
+    if not isinstance(platform, str) or platform not in SUPPORTED_PLATFORMS:
+        raise ReleaseVerificationError("unsupported release platform")
     if type(artifacts) is not dict or set(artifacts) != set(ARTIFACT_NAMES):
         raise ReleaseVerificationError("release artifact set mismatch")
     if any(
@@ -95,7 +111,7 @@ def _parse_manifest(raw: bytes) -> tuple[str, dict[str, str]]:
         for name in ARTIFACT_NAMES
     ):
         raise ReleaseVerificationError("invalid artifact SHA-256")
-    return source_commit, artifacts
+    return source_commit, platform, artifacts
 
 
 def _read_regular_file(
@@ -299,8 +315,9 @@ def verify_release(
     trusted_public_key_path: str | os.PathLike[str],
     *,
     expected_source_commit: str,
+    expected_platform: str,
 ) -> ReleaseVerification:
-    """Verify a signed exact manifest and its sole ``source.tar`` artifact.
+    """Verify a signed exact manifest and all seven named artifacts.
 
     The trusted Ed25519 public key is supplied out of band. The manifest and
     signature are each limited to 64 KiB, the key to 4 KiB, and signature
@@ -313,6 +330,12 @@ def verify_release(
         or _COMMIT_RE.fullmatch(expected_source_commit) is None
     ):
         raise ReleaseVerificationError("invalid expected source commit")
+    if (
+        not isinstance(expected_platform, str)
+        or expected_platform not in SUPPORTED_PLATFORMS
+    ):
+        raise ReleaseVerificationError("unsupported expected platform")
+
     manifest = _read_regular_file(
         manifest_path, label="release manifest", maximum=MANIFEST_MAX_BYTES
     )
@@ -325,9 +348,11 @@ def verify_release(
         maximum=PUBLIC_KEY_MAX_BYTES,
     )
     _verify_signature(manifest, signature, public_key)
-    source_commit, expected_digests = _parse_manifest(manifest)
+    source_commit, platform, expected_digests = _parse_manifest(manifest)
     if not hmac.compare_digest(source_commit, expected_source_commit):
         raise ReleaseVerificationError("source commit mismatch")
+    if platform != expected_platform:
+        raise ReleaseVerificationError("release platform mismatch")
 
     directory_fd = _open_artifact_directory(artifacts_dir)
     try:
@@ -341,6 +366,7 @@ def verify_release(
         os.close(directory_fd)
     return ReleaseVerification(
         source_commit=source_commit,
+        platform=platform,
         artifact_count=len(ARTIFACT_NAMES),
     )
 
@@ -354,6 +380,7 @@ def _parser() -> argparse.ArgumentParser:
         "--trusted-public-key", type=Path, required=True, metavar="PATH"
     )
     parser.add_argument("--source-commit", required=True, metavar="SHA")
+    parser.add_argument("--platform", required=True, metavar="PLATFORM")
     return parser
 
 
@@ -366,6 +393,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             arguments.artifacts_dir,
             arguments.trusted_public_key,
             expected_source_commit=arguments.source_commit,
+            expected_platform=arguments.platform,
         )
     except ReleaseVerificationError:
         print(
