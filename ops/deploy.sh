@@ -17,7 +17,38 @@
 set -euo pipefail
 : "${SEOYU_ROOT:?SEOYU_ROOT must name this checkout}"
 : "${SEOYU_PRIVATE:?SEOYU_PRIVATE must name the private state directory}"
-export SEOYU_ROOT SEOYU_PRIVATE
+: "${SEOYU_PROFILE:?SEOYU_PROFILE must name the private settings file}"
+export SEOYU_ROOT SEOYU_PRIVATE SEOYU_PROFILE
+
+# render_launchagent <template> <out>: fill @SEOYU_ROOT@ and @HOME@ and give the job the three private locations it reads.
+# Placeholders that sb-install fills later (@SB_*@) are left in place; any other unknown token aborts.
+render_launchagent() {
+  /usr/bin/python3 - "$1" "$2" <<'PY'
+import os, plistlib, re, sys
+source, destination = sys.argv[1:]
+root = os.environ["SEOYU_ROOT"]
+with open(source, "rb") as stream:
+    plist = plistlib.load(stream)
+def fill(value):
+    if isinstance(value, str):
+        value = value.replace("@SEOYU_ROOT@", root).replace("@HOME@", os.environ["HOME"])
+        unknown = set(re.findall(r"@[A-Z0-9_]+@", value)) - {"@SB_INSTALLED@", "@SB_MANIFEST_SHA256@"}
+        if unknown:
+            raise SystemExit(f"{source}: unknown placeholder {sorted(unknown)}")
+        return value
+    if isinstance(value, list):
+        return [fill(item) for item in value]
+    if isinstance(value, dict):
+        return {key: fill(item) for key, item in value.items()}
+    return value
+plist = fill(plist)
+environment = plist.setdefault("EnvironmentVariables", {})
+for name in ("SEOYU_ROOT", "SEOYU_PROFILE", "SEOYU_PRIVATE"):
+    environment[name] = os.environ[name]
+with open(destination, "wb") as stream:
+    plistlib.dump(plist, stream)
+PY
+}
 
 install_knowledge_runtime() {
   python3 - "$@" <<'PY'
@@ -1962,15 +1993,19 @@ if [ "$T" = mac-launchagents ]; then
     mac/ops/io.seoyu.ops-maintain.plist
     mac/inventory/io.seoyu.ops-inventory.plist mac/ai-work/io.seoyu.efforts-usage.plist
     mac/sessions-events/io.seoyu.efforts-sessions.plist mac/gjc-search/io.seoyu.ops-search.plist
-    mac/youtube-collab/io.seoyu.sources-youtube.plist"
+    mac/youtube-collab/io.seoyu.sources-youtube.plist mac/daily/io.seoyu.daily.plist"
+  # seoyu-daily is compiled so Login Items shows its name and Full Disk Access can be granted to it.
+  /usr/bin/cc -O2 -o "$ROOT/mac/bin/seoyu-daily" "$ROOT/mac/bin/seoyu-daily.c" || { echo "ABORT: cannot build seoyu-daily" >&2; exit 1; }
   BAK="$ROOT/evidence/ops/launchagents-bak/$(date +%Y%m%d-%H%M%S)"; : > "$MLOCK.new"
+  RENDER="$ROOT/evidence/ops/launchagents-render"; rm -rf "$RENDER"; mkdir -p "$RENDER"
   for s in $SRCS; do
-    plutil -lint -s "$ROOT/$s" || { echo "ABORT: invalid plist $s" >&2; exit 1; }
-    for k in StandardOutPath StandardErrorPath; do mkdir -p "$(dirname "$(plutil -extract "$k" raw "$ROOT/$s")")"; done
+    render_launchagent "$ROOT/$s" "$RENDER/$(basename "$s")" || { echo "ABORT: cannot render $s" >&2; exit 1; }
+    plutil -lint -s "$RENDER/$(basename "$s")" || { echo "ABORT: invalid plist $s" >&2; exit 1; }
+    for k in StandardOutPath StandardErrorPath; do mkdir -p "$(dirname "$(plutil -extract "$k" raw "$RENDER/$(basename "$s")")")"; done
   done
   for s in $SRCS; do
     L=$(basename "$s" .plist); DST="$LA/$L.plist"
-    SRC="$ROOT/$s"
+    SRC="$RENDER/$L.plist"
     if [ -f "$DST" ] && cmp -s "$SRC" "$DST"; then
       echo "same    $L"
     else

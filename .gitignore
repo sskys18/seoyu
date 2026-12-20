@@ -16,3 +16,6 @@ __pycache__/
 .venv/
 /.worktrees
 dist-*/
+/var/
+/backup/
+/mac/bin/seoyu-daily

@@ -35,7 +35,7 @@ done
 (cd "$DEST" && shasum -a 256 "${NAMES[@]}" > SHA256SUMS.new && mv SHA256SUMS.new SHA256SUMS && shasum -a 256 -c SHA256SUMS >/dev/null)
 DIGEST=$(shasum -a 256 "$DEST/SHA256SUMS" | cut -d' ' -f1)
 /usr/bin/python3 - "$DEST/sb-publish.template.plist" "$PLIST" "$DIGEST" "$DEST" <<'PY'
-import plistlib, sys
+import os, plistlib, re, sys
 source, destination, digest, dest = sys.argv[1:]
 with open(source, 'rb') as stream:
     plist = plistlib.load(stream)
@@ -44,6 +44,11 @@ for marker in ('@SB_MANIFEST_SHA256@', '@SB_INSTALLED@'):
     if command.count(marker) != 1:
         raise SystemExit(f'invalid plist placeholder {marker}')
 plist['ProgramArguments'][2] = command.replace('@SB_MANIFEST_SHA256@', digest).replace('@SB_INSTALLED@', dest)
+rendered = plistlib.dumps(plist).replace(b'@SEOYU_ROOT@', os.environ['SEOYU_ROOT'].encode())
+if re.search(rb'@[A-Z0-9_]+@', rendered):
+    raise SystemExit('unfilled plist placeholder')
+plist = plistlib.loads(rendered)
+plist.setdefault('EnvironmentVariables', {}).update({name: os.environ[name] for name in ('SEOYU_ROOT', 'SEOYU_PROFILE', 'SEOYU_PRIVATE')})
 with open(destination, 'wb') as stream:
     plistlib.dump(plist, stream)
 PY

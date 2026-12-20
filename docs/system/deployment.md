@@ -22,7 +22,7 @@ Nothing owner-specific is stored in this repository. Every job reads three thing
 | `SEOYU_PROFILE` | One JSON file matching `config/settings.schema.json`: chat and bot IDs, hosts, SSH target and key path, login hints, GitHub users, Slack identifiers and private work roots. No secrets; tokens stay in the host keychain or secret store. |
 | `SEOYU_PRIVATE` | Owner-only directory with deploy locks (`locks/deployed-*.sha256`, `locks/documented.sha256`), host crontabs (`crontab/<host>`) and the private runbooks the docs gate checks (`docs/system/*.md`). |
 
-A job fails and names the missing key when the profile lacks a value it needs; there are no built-in defaults for private data. Launch agents and units ship as templates: `ops/deploy.sh` substitutes `@SEOYU_ROOT@`, `@OWNER_CHAT_ID@` and the other `@NAME@` tokens at install time.
+A job fails and names the missing key when the profile lacks a value it needs; there are no built-in defaults for private data. Launch agents and units ship as templates. `ops/deploy.sh mac-launchagents` fills `@SEOYU_ROOT@` and `@HOME@`, adds `SEOYU_ROOT`, `SEOYU_PROFILE` and `SEOYU_PRIVATE` to each job's environment, builds `mac/bin/seoyu-daily` from its C source, and stages the plists in `~/Library/LaunchAgents` without loading them. Any other unfilled `@NAME@` token aborts the install.
 
 ## Deploying
 
