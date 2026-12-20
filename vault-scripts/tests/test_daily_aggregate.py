@@ -8,6 +8,8 @@ import unittest
 from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parents[1]
+SCRATCH = SCRIPTS.parent / "evidence/test-evidence/vault-scripts"
+SCRATCH.mkdir(parents=True, exist_ok=True)
 sys.path.insert(0, str(SCRIPTS))
 import _day_inputs
 import aggregate
@@ -35,12 +37,12 @@ class AggregateTests(unittest.TestCase):
         self.assertFalse(result["cost_known"])
 
     def test_git_scan_is_cached_per_kst_day_and_alias_revision(self):
-        daily_scripts = Path.home() / ".gjc/agent/skills/daily/scripts"
+        daily_scripts = SCRIPTS.parent / "mac/skills/daily/scripts"
         sys.path.insert(0, str(daily_scripts))
         spec = importlib.util.spec_from_file_location("git_scan_test", SCRIPTS / "git-scan.py")
         scan = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(scan)
-        root = Path(__file__).resolve().parents[3] / ".gjc"
+        root = SCRATCH
         with tempfile.TemporaryDirectory(dir=root) as directory:
             vault = Path(directory)
             aliases = vault / "aliases.yaml"
@@ -59,7 +61,7 @@ class AggregateTests(unittest.TestCase):
                 self.assertEqual(count.call_count, 4)
 
     def test_cutoffs_corrections_and_expiration(self):
-        root = Path(__file__).resolve().parents[3] / ".gjc"
+        root = SCRATCH
         with tempfile.TemporaryDirectory(dir=root) as directory:
             vault = Path(directory)
             today = dt.date(2026, 12, 5)
