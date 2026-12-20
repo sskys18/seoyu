@@ -248,6 +248,10 @@ fi
 # Audit after Daily and its report, independently retried without delaying the report.
 if [ -f "$DAILY_DONE" ] && [ ! -f "$CLEANUP_DONE" ]; then
   CLEANUP_SUM="$D/$TODAY.cleanup.$$.summary"
+  # Daily's commit invalidates the index; rebuild it once here so the audit's parallel searches do not each wait
+  # out a full re-projection on the writer lock
+  /usr/bin/perl -e 'alarm shift; exec @ARGV' 900 "$SEOYU_ROOT/var/knowledge/runtime/bin/knowledge" refresh --json > /dev/null 2>> "$LOG"
+  log "knowledge refresh exit $?"
   log "vault cleanup start"
   agent "$V" "$CLEANUP_LOG" "/skill:vault-cleanup. Run the documented read-only audit only after the completed Daily. Never edit, move, stage, commit, push or send messages. Write an audit summary to $CLEANUP_SUM, with first line exactly STATUS: ok only after all required audit steps succeed; otherwise STATUS: partial."
   RC=$?

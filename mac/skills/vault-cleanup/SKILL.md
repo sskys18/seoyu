@@ -33,6 +33,8 @@ Use `"$KNOWLEDGE" inventory --json` to discover the installed corpus. Read, insp
 "$KNOWLEDGE" search operational "query" --json
 ```
 
+Run `"$KNOWLEDGE" refresh --json` once before searching. After a vault change it re-projects the whole corpus (several minutes) under the writer lock; searches on an unchanged vault return in seconds, so a search that waits is a refresh in progress, not a hang.
+
 Use `overview` for Home, MOC, and topic navigation; `evidence` for authored/source support; `operational` for eligible project and area context. Do not issue an unscoped search. Ordinary authored `Project/`, `Area/`, work, and career material is eligible knowledge when the launcher says so. Do not classify it as local-only or demand repeated per-note permission. Do not infer that a project is complete, and do not conflate Herdr with Travel.
 
 Never retrieve, summarize, cite, or export secrets, raw runtime evidence, `.git/`, `.gjc/`, `.trash/`, templates, `_workspace/`, script/config bodies, `Calendar/Daily/runs/`, `Calendar/Logs/`, `Efforts/**/records/`, or sealed Tracking sections within project notes. Do not inspect protected bodies to decide eligibility. Inventory may report only the exclusion status needed to explain a boundary. Protect source URLs, authored prose, TODOs, record seals, and runtime evidence.
