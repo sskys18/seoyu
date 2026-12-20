@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>Label</key>
-	<string>io.seoyu.seoyu-agent-backup</string>
+	<string>io.seoyu.seoyu-backup</string>
 	<key>ProgramArguments</key>
 	<array>
 		<string>@SEOYU_ROOT@/mac/bin/seoyu-backup</string>

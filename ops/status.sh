@@ -1,5 +1,5 @@
 #!/bin/bash
-# Mac-side watch (launchd io.seoyu.seoyu-agent-status, every 15 min). Only what gajae-way on OCI cannot do itself;
+# Mac-side watch (launchd io.seoyu.ops-status, every 15 min). Only what gajae-way on OCI cannot do itself;
 # component health and gajae-way job failures are reported by ops/health.sh on OCI. Notices go to the owner DM.
 #   [Collect] OCI unreachable / back         the OCI host unreachable >= 30 min (gajae-way runs there, so it cannot
 #                                             report its own outage), and when it is back

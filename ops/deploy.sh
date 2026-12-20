@@ -2001,6 +2001,7 @@ if [ "$T" = mac-launchagents ]; then
   for s in $SRCS; do
     render_launchagent "$ROOT/$s" "$RENDER/$(basename "$s")" || { echo "ABORT: cannot render $s" >&2; exit 1; }
     plutil -lint -s "$RENDER/$(basename "$s")" || { echo "ABORT: invalid plist $s" >&2; exit 1; }
+    [ "$(plutil -extract Label raw "$RENDER/$(basename "$s")").plist" = "$(basename "$s")" ] || { echo "ABORT: $s Label differs from its file name" >&2; exit 1; }
     for k in StandardOutPath StandardErrorPath; do mkdir -p "$(dirname "$(plutil -extract "$k" raw "$RENDER/$(basename "$s")")")"; done
   done
   for s in $SRCS; do
